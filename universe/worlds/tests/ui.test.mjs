@@ -29046,6 +29046,11 @@ const Rp18UiSuite = Object.freeze({
     ReplyOptionUseFirst: '#composer-reply-option-use-0',
     ReplyOptionsRefresh: '#composer-reply-options-refresh',
     ReplyOptionsDismiss: '#composer-reply-options-dismiss',
+    DiscussBtn: '#composer-discuss-btn',
+    DiscussPanel: '#composer-discuss',
+    DiscussMoveBtn: '#composer-discuss-move-btn',
+    InlineEditor: '.inline-editor',
+    Textarea: 'textarea',
     SuggestEventBtn: '#composer-suggest-event-btn',
     EventSuggestion: '#composer-event-suggestion',
     EventAnotherBtn: '#composer-event-another-btn',
@@ -29116,7 +29121,9 @@ const Rp18UiSuite = Object.freeze({
     PostTurnsCamp1: 'POST /api/campaigns/camp-1/turns',
     PostRegenerateCamp1: 'POST /api/campaigns/camp-1/turns/regenerate',
     DeleteLastTurnCamp1: 'DELETE /api/campaigns/camp-1/turns/last',
+    PatchTurnTwoCamp1: 'PATCH /api/campaigns/camp-1/turns/turn-edit-2',
     PostRepliesCamp1: 'POST /api/campaigns/camp-1/muse/replies',
+    PostDiscussCamp1: 'POST /api/campaigns/camp-1/muse/discuss',
     PostBookPassCamp1: 'POST /api/campaigns/camp-1/memory/book-pass',
     GetMemoryCamp1: 'GET /api/campaigns/camp-1/memory',
     PostMuseCamp1: 'POST /api/campaigns/camp-1/memory/muse',
@@ -29144,6 +29151,7 @@ const Rp18UiSuite = Object.freeze({
     Send: 'Send',
     Regenerate: 'Regenerate',
     Delete: 'Delete',
+    Edit: 'Edit',
     DeleteTurnConfirm: 'Delete Turn',
     DeleteContinueTitle: 'Delete last continuation turn?',
     SuggestEvent: 'Suggest event',
@@ -29168,6 +29176,34 @@ const Rp18UiSuite = Object.freeze({
   ReplyOptionsSetTwo: Object.freeze([
     Object.freeze({ label: 'Dry humor', text: '"You always greet guests with a drawn latch?"' }),
   ]),
+  DiscussFixtures: Object.freeze({
+    Path: '/api/campaigns/camp-1/muse/discuss',
+    Question: 'How do I press Dorn without causing a brawl?',
+    CurrentDraft: 'I slide the key across the bar.',
+    FlashbackDraft: Object.freeze({
+      mode: 'told',
+      povCharacterId: 'char-player',
+      eraLabel: 'Three winters ago',
+      location: 'South Pier',
+      castIds: Object.freeze(['char-player']),
+    }),
+    ExchangeQuestion: 'What should I notice first?',
+    ExchangeSay: 'Focus on the ink stain on his cuff.',
+    ExchangeDraft: '*I glance at his wrist before answering.*',
+    SayReply: 'Offer him an exit before you name the ledger.',
+    DraftReply: '"You can still walk out before the bell rings."',
+    BadOptionValue: 'unexpected',
+    EditTurnOneId: 'turn-edit-1',
+    EditTurnTwoId: 'turn-edit-2',
+    EditBeatTwoId: 'beat-edit-2',
+    EditTurnOneText: 'I knock on the shuttered door.',
+    EditTurnTwoText: 'Dorn unbolts the latch from inside.',
+    EditedTurnTwoText: 'Dorn unbolts the latch and keeps a hand on his belt.',
+    UserRole: 'user',
+    AssistantRole: 'assistant',
+    BeatKindNarration: 'narration',
+    TurnTimestamp: '2026-12-26T12:00:00.000Z',
+  }),
   BookPassSummaries: Object.freeze({
     Updated: Object.freeze({
       ran: true,
@@ -29730,6 +29766,251 @@ describe('RP #18 Task 5 UI (9 slots, bookPassInterval, Go on..., Suggest a reply
     }
     await turnAbortSuggestPromise;
     assert.equal(trayEl.classList.contains(suite.ClassHidden), true);
+  });
+
+  it('posts museDiscuss payloads, rejects unknown options, drops stale results on campaign switch, and clears Talk it over on turn edit or delete while keeping reply options', async (testContext) => {
+    const suite = Rp18UiSuite;
+    const discussFixtures = suite.DiscussFixtures;
+    const directCalls = [];
+    const directApi = new WorldsApi({
+      baseUrl: suite.BaseUrl,
+      csrfToken: suite.Csrf,
+      fetchImpl: async (url, init) => {
+        const parsed = new URL(url, suite.BaseUrl);
+        directCalls.push({
+          path: parsed.pathname,
+          body: JSON.parse(init.body),
+        });
+        return jsonResponse(suite.StatusOk, {
+          say: discussFixtures.SayReply,
+          draft: discussFixtures.DraftReply,
+        });
+      },
+    });
+
+    const baseResult = await directApi.museDiscuss(suite.CampaignOneId);
+    assert.equal(baseResult.say, discussFixtures.SayReply);
+    assert.equal(baseResult.draft, discussFixtures.DraftReply);
+    assert.equal(directCalls.length, suite.One);
+    assert.equal(directCalls[suite.Zero].path, discussFixtures.Path);
+    assert.deepEqual(directCalls[suite.Zero].body, {
+      question: suite.Empty,
+      exchanges: [],
+    });
+
+    const fullExchanges = [
+      {
+        question: discussFixtures.ExchangeQuestion,
+        say: discussFixtures.ExchangeSay,
+        draft: discussFixtures.ExchangeDraft,
+      },
+    ];
+    await directApi.museDiscuss(suite.CampaignOneId, {
+      question: discussFixtures.Question,
+      exchanges: fullExchanges,
+      currentDraft: discussFixtures.CurrentDraft,
+      flashbackDraft: discussFixtures.FlashbackDraft,
+    });
+    assert.equal(directCalls.length, suite.Two);
+    assert.deepEqual(directCalls[suite.One].body, {
+      question: discussFixtures.Question,
+      exchanges: fullExchanges,
+      currentDraft: discussFixtures.CurrentDraft,
+      flashbackDraft: discussFixtures.FlashbackDraft,
+    });
+
+    await assert.rejects(
+      () => directApi.museDiscuss(suite.CampaignOneId, { bogusKey: discussFixtures.BadOptionValue }),
+      TypeError,
+    );
+
+    let discussGate = null;
+    let discussSignal = null;
+    let holdNextDiscuss = false;
+    let editCalls = suite.Zero;
+    let deleteCalls = suite.Zero;
+    const initialTurns = [
+      {
+        id: discussFixtures.EditTurnOneId,
+        campaignId: suite.CampaignOneId,
+        seq: suite.One,
+        role: discussFixtures.UserRole,
+        mode: TurnMode.Normal,
+        rawText: discussFixtures.EditTurnOneText,
+        beats: [],
+        createdAt: discussFixtures.TurnTimestamp,
+      },
+      {
+        id: discussFixtures.EditTurnTwoId,
+        campaignId: suite.CampaignOneId,
+        seq: suite.Two,
+        role: discussFixtures.AssistantRole,
+        mode: TurnMode.Normal,
+        rawText: discussFixtures.EditTurnTwoText,
+        beats: [
+          {
+            id: discussFixtures.EditBeatTwoId,
+            kind: discussFixtures.BeatKindNarration,
+            speakerName: suite.NarratorName,
+            text: discussFixtures.EditTurnTwoText,
+          },
+        ],
+        createdAt: discussFixtures.TurnTimestamp,
+      },
+    ];
+
+    const harness = createBrowserHarness({
+      secondCampaign: true,
+      turnsByCampaign: {
+        [suite.CampaignOneId]: initialTurns,
+        [suite.CampaignTwoId]: [],
+      },
+      routeOverride: async (request) => {
+        const routeKey = `${request.method}${suite.RouteSep}${request.path}`;
+        if (routeKey === suite.Routes.PostDiscussCamp1) {
+          if (holdNextDiscuss) {
+            discussSignal = request.signal;
+            discussGate = createDeferred();
+            return await discussGate.promise;
+          }
+          return {
+            status: suite.StatusOk,
+            body: { say: discussFixtures.SayReply, draft: discussFixtures.DraftReply },
+          };
+        }
+        if (routeKey === suite.Routes.PostRepliesCamp1) {
+          return {
+            status: suite.StatusOk,
+            body: { options: suite.ReplyOptionsSetOne },
+          };
+        }
+        if (routeKey === suite.Routes.PatchTurnTwoCamp1) {
+          editCalls += suite.One;
+          return {
+            status: suite.StatusOk,
+            body: {
+              turn: {
+                ...initialTurns[suite.One],
+                rawText: discussFixtures.EditedTurnTwoText,
+                beats: [
+                  {
+                    ...initialTurns[suite.One].beats[suite.Zero],
+                    text: discussFixtures.EditedTurnTwoText,
+                  },
+                ],
+              },
+              fixedFindings: [],
+            },
+          };
+        }
+        if (routeKey === suite.Routes.DeleteLastTurnCamp1) {
+          deleteCalls += suite.One;
+          return {
+            status: suite.StatusOk,
+            body: {
+              deletedUserTurnId: discussFixtures.EditTurnOneId,
+              deletedAssistantTurnId: discussFixtures.EditTurnTwoId,
+              restoredSceneState: BrowserCampaign.sceneState,
+              restoredEncounterNpcs: [],
+              restoredHooks: [],
+            },
+          };
+        }
+        return null;
+      },
+    });
+    testContext.after(() => {
+      harness.app.destroy();
+    });
+
+    await harness.app.init();
+
+    const discussBtn = harness.shell.querySelector(suite.Selector.DiscussBtn);
+    const discussPanel = harness.shell.querySelector(suite.Selector.DiscussPanel);
+    const moveBtn = harness.shell.querySelector(suite.Selector.DiscussMoveBtn);
+    const suggestBtn = harness.shell.querySelector(suite.Selector.SuggestRepliesBtn);
+    const replyTray = harness.shell.querySelector(suite.Selector.ReplyOptions);
+    const chatEl = harness.shell.querySelector(suite.Selector.ChatView);
+
+    await discussBtn.dispatchEvent(suite.Event.Click);
+    holdNextDiscuss = true;
+    const pendingDiscuss = moveBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => discussGate !== null);
+    await harness.app.selectCampaign(suite.CampaignTwoId);
+    assert.equal(discussSignal.aborted, true);
+    discussGate.resolve({
+      status: suite.StatusOk,
+      body: { say: discussFixtures.SayReply, draft: discussFixtures.DraftReply },
+    });
+    await pendingDiscuss;
+    assert.equal(discussPanel.classList.contains(suite.ClassHidden), true);
+
+    holdNextDiscuss = false;
+    await harness.app.selectCampaign(suite.CampaignOneId);
+    await discussBtn.dispatchEvent(suite.Event.Click);
+    await moveBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => discussPanel.textContent.includes(discussFixtures.SayReply));
+    assert.equal(discussPanel.classList.contains(suite.ClassHidden), false);
+
+    const editBtns = chatEl
+      .querySelectorAll(suite.Selector.Button)
+      .filter((btn) => btn.textContent === suite.Labels.Edit);
+    await editBtns[editBtns.length - suite.One].dispatchEvent(suite.Event.Click);
+    const editorForm = chatEl.querySelector(suite.Selector.InlineEditor);
+    const editArea = editorForm.querySelector(suite.Selector.Textarea);
+    editArea.value = discussFixtures.EditedTurnTwoText;
+    await editArea.dispatchEvent(suite.Event.Input);
+    await editorForm.dispatchEvent(suite.Event.Submit);
+    await waitForUiSyncCondition(() => editCalls === suite.One);
+    assert.equal(discussPanel.classList.contains(suite.ClassHidden), true);
+
+    await suggestBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => !replyTray.classList.contains(suite.ClassHidden));
+    const editBtnsTwo = chatEl
+      .querySelectorAll(suite.Selector.Button)
+      .filter((btn) => btn.textContent === suite.Labels.Edit);
+    await editBtnsTwo[editBtnsTwo.length - suite.One].dispatchEvent(suite.Event.Click);
+    const editorFormTwo = chatEl.querySelector(suite.Selector.InlineEditor);
+    const editAreaTwo = editorFormTwo.querySelector(suite.Selector.Textarea);
+    editAreaTwo.value = discussFixtures.EditTurnTwoText;
+    await editAreaTwo.dispatchEvent(suite.Event.Input);
+    await editorFormTwo.dispatchEvent(suite.Event.Submit);
+    await waitForUiSyncCondition(() => editCalls === suite.Two);
+    assert.equal(replyTray.classList.contains(suite.ClassHidden), false);
+
+    await discussBtn.dispatchEvent(suite.Event.Click);
+    await moveBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => discussPanel.textContent.includes(discussFixtures.SayReply));
+    assert.equal(discussPanel.classList.contains(suite.ClassHidden), false);
+
+    const deleteBtn = chatEl
+      .querySelectorAll(suite.Selector.Button)
+      .find((btn) => btn.textContent === suite.Labels.Delete);
+    await deleteBtn.dispatchEvent(suite.Event.Click);
+    const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+    const confirmDeleteBtn = modalRoot
+      .querySelectorAll(suite.Selector.Button)
+      .find((btn) => btn.textContent === suite.Labels.DeleteTurnConfirm);
+    await confirmDeleteBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => deleteCalls === suite.One);
+    assert.equal(discussPanel.classList.contains(suite.ClassHidden), true);
+
+    await suggestBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => !replyTray.classList.contains(suite.ClassHidden));
+    await harness.app.selectCampaign(suite.CampaignTwoId);
+    await harness.app.selectCampaign(suite.CampaignOneId);
+    await suggestBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => !replyTray.classList.contains(suite.ClassHidden));
+    const deleteBtnTwo = chatEl
+      .querySelectorAll(suite.Selector.Button)
+      .find((btn) => btn.textContent === suite.Labels.Delete);
+    await deleteBtnTwo.dispatchEvent(suite.Event.Click);
+    const confirmDeleteBtnTwo = modalRoot
+      .querySelectorAll(suite.Selector.Button)
+      .find((btn) => btn.textContent === suite.Labels.DeleteTurnConfirm);
+    await confirmDeleteBtnTwo.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => deleteCalls === suite.Two);
+    assert.equal(replyTray.classList.contains(suite.ClassHidden), false);
   });
 
   it('runs Ensemble Memory Run book pass, handles errors/campaign-switch guards, resets Muse exclusions on Suggest development, and hides Glossary Muse in Ensemble', async (testContext) => {
@@ -39088,6 +39369,20 @@ const TellScribeAndComposerEventSuite = Object.freeze({
     EventAnotherBtn: '#composer-event-another-btn',
     EventDismissBtn: '#composer-event-dismiss-btn',
     EventUseBtn: '#composer-event-use-btn',
+    DiscussBtn: '#composer-discuss-btn',
+    DiscussPanel: '#composer-discuss',
+    DiscussList: '.composer-discuss-list',
+    DiscussInput: '#composer-discuss-input',
+    DiscussMoveBtn: '#composer-discuss-move-btn',
+    DiscussAskBtn: '#composer-discuss-ask-btn',
+    DiscussDismissBtn: '#composer-discuss-dismiss-btn',
+    DiscussUseFirst: '#composer-discuss-use-0',
+    ReplyOptionCard: '.composer-reply-option-card',
+    FlashbackToggle: '#composer-flashback-toggle',
+    FlashbackPanel: '#composer-flashback-panel',
+    FlashbackCancel: '#composer-flashback-cancel',
+    FlashbackLocation: '#composer-flashback-location',
+    Form: 'form',
     ContinueBtn: '#composer-continue-btn',
     TextInput: '#composer-text-input',
     InlineAlert: '.inline-alert',
@@ -39102,6 +39397,11 @@ const TellScribeAndComposerEventSuite = Object.freeze({
   Event: Object.freeze({
     Click: 'click',
     Input: 'input',
+    Keydown: 'keydown',
+    Submit: 'submit',
+  }),
+  Key: Object.freeze({
+    Enter: 'Enter',
   }),
   Attr: Object.freeze({
     AriaExpanded: 'aria-expanded',
@@ -39161,6 +39461,44 @@ const TellScribeAndComposerEventSuite = Object.freeze({
     }),
     BadCallbackValue: 'not-a-function',
     InvalidViewModeError: 'GlossaryTab viewMode must be all, lore, or hooks.',
+  }),
+  Discuss: Object.freeze({
+    Three: 3,
+    LabelTalkItOver: 'Talk it over',
+    LabelMoveAlong: 'Move this along',
+    LabelAsk: 'Ask',
+    EmptyAnswerAlert: 'Could not get an answer.',
+    EmptyText: '',
+    SpacesOnly: '   ',
+    BadDiscussValue: 'x',
+    UnknownOptionValue: 'extra',
+    SymbolDescription: 'composerOption',
+    AbortErrorName: 'AbortError',
+    AbortMessage: 'Aborted by caller',
+    FailureMessage: 'Discuss upstream timeout.',
+    FirstSay: 'Lay the torn page on the table and say nothing.',
+    FirstDraft: '*Frost sets the page between them.* "Your handwriting, Dorn."',
+    SecondQuestionRaw: '  What if I press him about the dockmaster instead?  ',
+    SecondQuestionTrimmed: 'What if I press him about the dockmaster instead?',
+    ComposerDraftRaw: '  I lean across the counter.  ',
+    ComposerDraftTrimmed: 'I lean across the counter.',
+    SecondSay: 'Ask who signed the harbor pass so he has to pick a lie.',
+    SecondDraft: '"Who signed the harbor pass last night?"',
+    ThirdQuestion: 'Can I keep this quiet for now?',
+    ThirdSay: 'Wait until the tavern clears before confronting him.',
+    RejectedQuestion: 'Will the watch intervene?',
+    BlankSay: '   ',
+    FlashbackLocation: 'Old Foundry',
+    FlashbackLocationEdited: 'Lower Cistern',
+    FlashbackModeTold: 'told',
+    PlayerCharId: 'char-player',
+    PlayerCharName: 'Frost',
+    NpcCharId: 'char-npc',
+    NpcCharName: 'Dorn',
+    CampaignEnsembleId: 'camp-discuss-ens',
+    FlashbackId: 'fb-1',
+    FlashbackEra: 'Last winter',
+    FlashbackSummary: 'Dorn hides the ledger.',
   }),
 });
 
@@ -39447,6 +39785,493 @@ describe(TellScribeAndComposerEventSuite.SuiteName, () => {
     await Promise.resolve();
     await Promise.resolve();
     assert.equal(eventTrayEl.classList.contains(suite.Class.Hidden), true);
+  });
+
+  it('opens Talk it over panel, runs Move this along and Ask with currentDraft and exchanges, preserves text on failures, and updates Use disabled state', async (testContext) => {
+    const suite = TellScribeAndComposerEventSuite;
+    const discuss = suite.Discuss;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const composerEl = shell.querySelector(suite.Selector.ComposerBar);
+    const sentPayloads = [];
+    const discussRequests = [];
+    let pendingGate = null;
+
+    const composer = new ComposerBar({
+      container: composerEl,
+      documentRef,
+      onSend: (payload) => {
+        sentPayloads.push(payload);
+      },
+      onStop: () => {},
+      onSuggestReplies: async () => ({ options: [suite.Sample.ReplyOption] }),
+      onSuggestEvent: async () => suite.Sample.HookEvent,
+      onDiscuss: async (request) => {
+        discussRequests.push(request);
+        let resolveGate = null;
+        let rejectGate = null;
+        const gatePromise = new Promise((resolve, reject) => {
+          resolveGate = resolve;
+          rejectGate = reject;
+        });
+        pendingGate = { promise: gatePromise, resolve: resolveGate, reject: rejectGate };
+        return await gatePromise;
+      },
+    });
+    testContext.after(() => {
+      composer.destroy();
+    });
+    composer.setCampaignActive(true);
+
+    const metaRow = composerEl.querySelector(suite.Selector.MetaRow);
+    const metaButtons = metaRow.querySelectorAll(suite.Selector.Button);
+    const suggestEventBtn = composerEl.querySelector(suite.Selector.SuggestEventBtn);
+    const discussBtn = composerEl.querySelector(suite.Selector.DiscussBtn);
+    const discussPanel = composerEl.querySelector(suite.Selector.DiscussPanel);
+    const discussList = composerEl.querySelector(suite.Selector.DiscussList);
+    const discussInput = composerEl.querySelector(suite.Selector.DiscussInput);
+    const moveBtn = composerEl.querySelector(suite.Selector.DiscussMoveBtn);
+    const askBtn = composerEl.querySelector(suite.Selector.DiscussAskBtn);
+    const textarea = composerEl.querySelector(suite.Selector.TextInput);
+
+    assert.equal(discussBtn.textContent, discuss.LabelTalkItOver);
+    assert.equal(metaButtons.indexOf(discussBtn), metaButtons.indexOf(suggestEventBtn) + suite.One);
+    assert.equal(discussBtn.getAttribute(suite.Attr.AriaExpanded), suite.Attr.False);
+    assert.equal(discussPanel.classList.contains(suite.Class.Hidden), true);
+
+    await discussBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(discussRequests.length, suite.Zero);
+    assert.equal(discussPanel.classList.contains(suite.Class.Hidden), false);
+    assert.equal(discussBtn.getAttribute(suite.Attr.AriaExpanded), suite.Attr.True);
+    assert.equal(documentRef.activeElement, discussInput);
+    assert.equal(askBtn.disabled, true);
+
+    const movePromise = moveBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => pendingGate !== null);
+    assert.equal(discussRequests.length, suite.One);
+    assert.equal(discussRequests[suite.Zero].question, discuss.EmptyText);
+    assert.deepEqual(discussRequests[suite.Zero].exchanges, []);
+    assert.equal(discussRequests[suite.Zero].currentDraft, null);
+    assert.equal(discussRequests[suite.Zero].flashbackDraft, null);
+    assert.equal(typeof discussRequests[suite.Zero].signal.aborted, typeof true);
+    assert.equal(moveBtn.textContent, suite.Label.Thinking);
+    assert.equal(moveBtn.disabled, true);
+    assert.equal(askBtn.disabled, true);
+    assert.equal(discussInput.disabled, true);
+
+    pendingGate.resolve({ say: discuss.FirstSay, draft: discuss.FirstDraft });
+    pendingGate = null;
+    await movePromise;
+    await waitForUiSyncCondition(() => !discussInput.disabled);
+
+    assert.equal(moveBtn.textContent, discuss.LabelMoveAlong);
+    assert.equal(discussPanel.textContent.includes(discuss.LabelMoveAlong), true);
+    assert.equal(discussPanel.textContent.includes(discuss.FirstSay), true);
+    assert.equal(discussPanel.textContent.includes(discuss.FirstDraft), true);
+    assert.equal(documentRef.activeElement, discussInput);
+    assert.equal(discussList.scrollTop, discussList.scrollHeight);
+
+    const useFirstBtn = composerEl.querySelector(suite.Selector.DiscussUseFirst);
+    assert.notEqual(useFirstBtn, null);
+    assert.equal(useFirstBtn.disabled, false);
+
+    await discussBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(discussPanel.classList.contains(suite.Class.Hidden), false);
+    assert.equal(discussPanel.textContent.includes(discuss.FirstSay), true);
+    assert.equal(documentRef.activeElement, discussInput);
+
+    discussInput.value = discuss.SpacesOnly;
+    await discussInput.dispatchEvent(suite.Event.Input);
+    assert.equal(askBtn.disabled, true);
+    await discussInput.dispatchEvent(suite.Event.Keydown, { key: suite.Key.Enter });
+    assert.equal(discussRequests.length, suite.One);
+
+    textarea.value = discuss.ComposerDraftRaw;
+    discussInput.value = discuss.SecondQuestionRaw;
+    await discussInput.dispatchEvent(suite.Event.Input);
+    assert.equal(askBtn.disabled, false);
+
+    const askPromise = askBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => pendingGate !== null);
+    assert.equal(askBtn.textContent, suite.Label.Thinking);
+    assert.equal(useFirstBtn.disabled, true);
+    assert.equal(discussRequests.length, suite.Two);
+    assert.equal(discussRequests[suite.One].question, discuss.SecondQuestionTrimmed);
+    assert.equal(discussRequests[suite.One].currentDraft, discuss.ComposerDraftTrimmed);
+    assert.deepEqual(discussRequests[suite.One].exchanges, [
+      { question: discuss.EmptyText, say: discuss.FirstSay, draft: discuss.FirstDraft },
+    ]);
+
+    pendingGate.resolve({ say: discuss.SecondSay, draft: discuss.SecondDraft });
+    pendingGate = null;
+    await askPromise;
+    await waitForUiSyncCondition(() => !discussInput.disabled);
+
+    assert.equal(discussInput.value, discuss.EmptyText);
+    assert.equal(askBtn.textContent, discuss.LabelAsk);
+    assert.equal(composerEl.querySelector(suite.Selector.DiscussUseFirst).disabled, false);
+
+    composer.setFlashbackBusy(true);
+    assert.equal(composerEl.querySelector(suite.Selector.DiscussUseFirst).disabled, true);
+    composer.setFlashbackBusy(false);
+    assert.equal(composerEl.querySelector(suite.Selector.DiscussUseFirst).disabled, false);
+
+    await composerEl.querySelector(suite.Selector.DiscussUseFirst).dispatchEvent(suite.Event.Click);
+    assert.equal(textarea.value, discuss.FirstDraft);
+    assert.equal(sentPayloads.length, suite.Zero);
+    assert.equal(discussPanel.classList.contains(suite.Class.Hidden), false);
+    assert.equal(discussPanel.textContent.includes(discuss.SecondSay), true);
+
+    discussInput.value = discuss.ThirdQuestion;
+    await discussInput.dispatchEvent(suite.Event.Input);
+    const enterPromise = discussInput.dispatchEvent(suite.Event.Keydown, { key: suite.Key.Enter });
+    await waitForUiSyncCondition(() => pendingGate !== null);
+    assert.equal(discussRequests.length, discuss.Three);
+    assert.equal(discussRequests[suite.Two].question, discuss.ThirdQuestion);
+    pendingGate.resolve({ say: discuss.ThirdSay, draft: null });
+    pendingGate = null;
+    await enterPromise;
+    await waitForUiSyncCondition(() => !discussInput.disabled);
+    assert.equal(discussPanel.textContent.includes(discuss.ThirdSay), true);
+    assert.equal(discussList.querySelectorAll(suite.Selector.ReplyOptionCard).length, suite.Two);
+
+    discussInput.value = discuss.RejectedQuestion;
+    await discussInput.dispatchEvent(suite.Event.Input);
+    const nullPromise = askBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => pendingGate !== null);
+    pendingGate.resolve(null);
+    pendingGate = null;
+    await nullPromise;
+    await waitForUiSyncCondition(() => !discussInput.disabled);
+    assert.equal(discussInput.value, discuss.RejectedQuestion);
+    assert.equal(composerEl.querySelector(suite.Selector.InlineAlert).textContent, discuss.EmptyAnswerAlert);
+
+    const blankSayPromise = askBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => pendingGate !== null);
+    pendingGate.resolve({ say: discuss.BlankSay, draft: null });
+    pendingGate = null;
+    await blankSayPromise;
+    await waitForUiSyncCondition(() => !discussInput.disabled);
+    assert.equal(discussInput.value, discuss.RejectedQuestion);
+    assert.equal(composerEl.querySelector(suite.Selector.InlineAlert).textContent, discuss.EmptyAnswerAlert);
+
+    const rejectPromise = askBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => pendingGate !== null);
+    pendingGate.reject(new Error(discuss.FailureMessage));
+    pendingGate = null;
+    await rejectPromise;
+    await waitForUiSyncCondition(() => !discussInput.disabled);
+    assert.equal(discussInput.value, discuss.RejectedQuestion);
+    assert.equal(composerEl.querySelector(suite.Selector.InlineAlert).textContent, discuss.FailureMessage);
+
+    composer.setAlert(null);
+    const abortPromise = askBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => pendingGate !== null);
+    const abortErr = new Error(discuss.AbortMessage);
+    abortErr.name = discuss.AbortErrorName;
+    pendingGate.reject(abortErr);
+    pendingGate = null;
+    await abortPromise;
+    await waitForUiSyncCondition(() => !discussInput.disabled);
+    assert.equal(composerEl.querySelector(suite.Selector.InlineAlert).textContent, discuss.EmptyText);
+  });
+
+  it('enforces Talk it over mutual exclusion, Dismiss focus, abort triggers, strict constructor validation, disabled click guards, and flashback draft/NPC-only guards', async (testContext) => {
+    const suite = TellScribeAndComposerEventSuite;
+    const discuss = suite.Discuss;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const composerEl = shell.querySelector(suite.Selector.ComposerBar);
+
+    assert.throws(
+      () =>
+        new ComposerBar({
+          container: composerEl,
+          documentRef,
+          onSend: () => {},
+          onStop: () => {},
+          onDiscuss: discuss.BadDiscussValue,
+        }),
+      TypeError,
+    );
+    assert.throws(
+      () =>
+        new ComposerBar({
+          container: composerEl,
+          documentRef,
+          onSend: () => {},
+          onStop: () => {},
+          unknownOption: discuss.UnknownOptionValue,
+        }),
+      TypeError,
+    );
+    const symbolKey = Symbol(discuss.SymbolDescription);
+    assert.throws(
+      () =>
+        new ComposerBar({
+          container: composerEl,
+          documentRef,
+          onSend: () => {},
+          onStop: () => {},
+          [symbolKey]: discuss.UnknownOptionValue,
+        }),
+      TypeError,
+    );
+
+    const noDiscussComposer = new ComposerBar({
+      container: composerEl,
+      documentRef,
+      onSend: () => {},
+      onStop: () => {},
+      onDiscuss: null,
+    });
+    noDiscussComposer.setCampaignActive(true);
+    const disabledDiscussBtn = composerEl.querySelector(suite.Selector.DiscussBtn);
+    const disabledDiscussPanel = composerEl.querySelector(suite.Selector.DiscussPanel);
+    assert.equal(disabledDiscussBtn.disabled, true);
+    await disabledDiscussBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(disabledDiscussPanel.classList.contains(suite.Class.Hidden), true);
+    noDiscussComposer.destroy();
+
+    let pendingGate = null;
+    let pendingSignal = null;
+    let lastRequest = null;
+    let discussCallCount = suite.Zero;
+    let startFlashbackGate = null;
+    const playerChar = { id: discuss.PlayerCharId, name: discuss.PlayerCharName, archived: false };
+    const npcChar = { id: discuss.NpcCharId, name: discuss.NpcCharName, archived: false };
+    const presentCampaign = {
+      id: discuss.CampaignEnsembleId,
+      campaignType: CampaignType.Ensemble,
+      playerCharacterId: discuss.PlayerCharId,
+      sceneState: {
+        presentIds: [discuss.PlayerCharId, discuss.NpcCharId],
+        remoteIds: [],
+        flashback: null,
+      },
+    };
+    const activeFlashbackCampaign = {
+      ...presentCampaign,
+      sceneState: {
+        presentIds: [discuss.PlayerCharId, discuss.NpcCharId],
+        remoteIds: [],
+        flashback: {
+          id: discuss.FlashbackId,
+          mode: discuss.FlashbackModeTold,
+          eraLabel: discuss.FlashbackEra,
+          location: discuss.FlashbackLocation,
+          summary: discuss.FlashbackSummary,
+        },
+      },
+    };
+    const npcOnlyFlashbackCampaign = {
+      ...presentCampaign,
+      sceneState: {
+        presentIds: [discuss.NpcCharId],
+        remoteIds: [],
+        flashback: {
+          id: discuss.FlashbackId,
+          mode: discuss.FlashbackModeTold,
+          eraLabel: discuss.FlashbackEra,
+          location: discuss.FlashbackLocation,
+          summary: discuss.FlashbackSummary,
+        },
+      },
+    };
+
+    const composer = new ComposerBar({
+      container: composerEl,
+      documentRef,
+      onSend: () => {},
+      onStop: () => {},
+      onSuggestReplies: async () => ({ options: [suite.Sample.ReplyOption] }),
+      onSuggestEvent: async () => suite.Sample.HookEvent,
+      onStartFlashback: async () => {
+        startFlashbackGate = createDeferred();
+        return await startFlashbackGate.promise;
+      },
+      onDiscuss: async (request) => {
+        discussCallCount += suite.One;
+        lastRequest = request;
+        pendingSignal = request.signal;
+        pendingGate = createDeferred();
+        return await pendingGate.promise;
+      },
+    });
+    testContext.after(() => {
+      composer.destroy();
+    });
+
+    const discussBtn = composerEl.querySelector(suite.Selector.DiscussBtn);
+    const discussPanel = composerEl.querySelector(suite.Selector.DiscussPanel);
+    const moveBtn = composerEl.querySelector(suite.Selector.DiscussMoveBtn);
+    const askBtn = composerEl.querySelector(suite.Selector.DiscussAskBtn);
+    const dismissBtn = composerEl.querySelector(suite.Selector.DiscussDismissBtn);
+    const suggestRepliesBtn = composerEl.querySelector(suite.Selector.SuggestRepliesBtn);
+    const suggestEventBtn = composerEl.querySelector(suite.Selector.SuggestEventBtn);
+    const replyTrayEl = composerEl.querySelector(suite.Selector.ReplyOptions);
+    const eventTrayEl = composerEl.querySelector(suite.Selector.EventSuggestion);
+    const flashbackToggle = composerEl.querySelector(suite.Selector.FlashbackToggle);
+    const textarea = composerEl.querySelector(suite.Selector.TextInput);
+
+    assert.equal(discussBtn.disabled, true);
+    await discussBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(discussPanel.classList.contains(suite.Class.Hidden), true);
+
+    composer.setCampaignActive(true);
+    composer.setFlashbackContext({
+      campaign: presentCampaign,
+      characters: [playerChar, npcChar],
+      activeEncounterNpcs: [],
+    });
+
+    composer.setStreaming(true);
+    assert.equal(discussBtn.disabled, true);
+    await discussBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(discussPanel.classList.contains(suite.Class.Hidden), true);
+    composer.setStreaming(false);
+
+    await suggestRepliesBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => !replyTrayEl.classList.contains(suite.Class.Hidden));
+    await discussBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(replyTrayEl.classList.contains(suite.Class.Hidden), true);
+    assert.equal(discussPanel.classList.contains(suite.Class.Hidden), false);
+
+    await askBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(discussCallCount, suite.Zero);
+
+    await suggestRepliesBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => !replyTrayEl.classList.contains(suite.Class.Hidden));
+    assert.equal(discussPanel.classList.contains(suite.Class.Hidden), true);
+
+    await suggestEventBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => !eventTrayEl.classList.contains(suite.Class.Hidden));
+    await discussBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(eventTrayEl.classList.contains(suite.Class.Hidden), true);
+    assert.equal(discussPanel.classList.contains(suite.Class.Hidden), false);
+
+    await suggestEventBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => !eventTrayEl.classList.contains(suite.Class.Hidden));
+    assert.equal(discussPanel.classList.contains(suite.Class.Hidden), true);
+
+    await discussBtn.dispatchEvent(suite.Event.Click);
+    await dismissBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(discussPanel.classList.contains(suite.Class.Hidden), true);
+    assert.equal(documentRef.activeElement, discussBtn);
+
+    const abortTriggers = [
+      () => {
+        textarea.value = suite.Sample.DraftLine;
+        findButton(composerEl, suite.Label.Send).dispatchEvent(suite.Event.Click);
+      },
+      () => composerEl.querySelector(suite.Selector.ContinueBtn).dispatchEvent(suite.Event.Click),
+      () => findButton(composerEl, suite.Label.Encounter).dispatchEvent(suite.Event.Click),
+      () => composer.clearDraft(),
+      () => {
+        composer.setStreaming(true);
+        composer.setStreaming(false);
+      },
+      () => {
+        composer.setCampaignActive(false);
+        composer.setCampaignActive(true);
+      },
+      () => flashbackToggle.dispatchEvent(suite.Event.Click),
+      () => flashbackToggle.dispatchEvent(suite.Event.Click),
+      () => {
+        composer.setFlashbackContext({
+          campaign: activeFlashbackCampaign,
+          characters: [playerChar, npcChar],
+          activeEncounterNpcs: [],
+        });
+      },
+      () => {
+        composer.setFlashbackContext({
+          campaign: presentCampaign,
+          characters: [playerChar, npcChar],
+          activeEncounterNpcs: [],
+        });
+      },
+    ];
+
+    for (const trigger of abortTriggers) {
+      await discussBtn.dispatchEvent(suite.Event.Click);
+      pendingGate = null;
+      pendingSignal = null;
+      const inFlight = moveBtn.dispatchEvent(suite.Event.Click);
+      await waitForUiSyncCondition(() => pendingGate !== null);
+      const capturedGate = pendingGate;
+      const capturedSignal = pendingSignal;
+      trigger();
+      assert.equal(capturedSignal.aborted, true);
+      capturedGate.resolve({ say: discuss.FirstSay, draft: null });
+      await inFlight;
+      await Promise.resolve();
+      await Promise.resolve();
+      assert.equal(discussPanel.classList.contains(suite.Class.Hidden), true);
+      assert.equal(discussPanel.textContent.includes(discuss.FirstSay), false);
+    }
+
+    await flashbackToggle.dispatchEvent(suite.Event.Click);
+    const locationInput = composerEl.querySelector(suite.Selector.FlashbackLocation);
+    locationInput.value = discuss.FlashbackLocation;
+    await locationInput.dispatchEvent(suite.Event.Input);
+
+    await discussBtn.dispatchEvent(suite.Event.Click);
+    pendingGate = null;
+    pendingSignal = null;
+    const cancelInFlight = moveBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => pendingGate !== null);
+    assert.equal(lastRequest.flashbackDraft.location, discuss.FlashbackLocation);
+    const cancelSignal = pendingSignal;
+    const cancelGate = pendingGate;
+    await composerEl.querySelector(suite.Selector.FlashbackCancel).dispatchEvent(suite.Event.Click);
+    assert.equal(cancelSignal.aborted, true);
+    cancelGate.resolve({ say: discuss.FirstSay, draft: null });
+    await cancelInFlight;
+    assert.equal(discussPanel.classList.contains(suite.Class.Hidden), true);
+
+    await flashbackToggle.dispatchEvent(suite.Event.Click);
+    const locationInputTwo = composerEl.querySelector(suite.Selector.FlashbackLocation);
+    locationInputTwo.value = discuss.FlashbackLocation;
+    await locationInputTwo.dispatchEvent(suite.Event.Input);
+    await discussBtn.dispatchEvent(suite.Event.Click);
+    pendingGate = null;
+    pendingSignal = null;
+    const draftChangeInFlight = moveBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => pendingGate !== null);
+    const draftChangeSignal = pendingSignal;
+    const draftChangeGate = pendingGate;
+    locationInputTwo.value = discuss.FlashbackLocationEdited;
+    await locationInputTwo.dispatchEvent(suite.Event.Input);
+    assert.equal(draftChangeSignal.aborted, true);
+    draftChangeGate.resolve({ say: discuss.FirstSay, draft: null });
+    await draftChangeInFlight;
+    assert.equal(discussPanel.classList.contains(suite.Class.Hidden), true);
+
+    const submitForm = composerEl
+      .querySelector(suite.Selector.FlashbackPanel)
+      .querySelector(suite.Selector.Form);
+    const submitPromise = submitForm.dispatchEvent(suite.Event.Submit);
+    await waitForUiSyncCondition(() => startFlashbackGate !== null);
+    assert.equal(discussBtn.disabled, true);
+    assert.equal(dismissBtn.disabled, true);
+    textarea.focus();
+    await discussBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(discussPanel.classList.contains(suite.Class.Hidden), true);
+    await dismissBtn.dispatchEvent(suite.Event.Click);
+    assert.notEqual(documentRef.activeElement, discussBtn);
+    startFlashbackGate.resolve(false);
+    await submitPromise;
+    await composerEl.querySelector(suite.Selector.FlashbackCancel).dispatchEvent(suite.Event.Click);
+
+    composer.setFlashbackContext({
+      campaign: npcOnlyFlashbackCampaign,
+      characters: [playerChar, npcChar],
+      activeEncounterNpcs: [],
+    });
+    assert.equal(discussBtn.disabled, true);
+    await discussBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(discussPanel.classList.contains(suite.Class.Hidden), true);
   });
 });
 

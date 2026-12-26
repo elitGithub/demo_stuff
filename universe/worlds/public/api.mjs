@@ -144,8 +144,10 @@ export class WorldsApi {
     ObjectType: 'object',
     Zero: 0,
     FlashbackDraftKeys: Object.freeze(['flashbackDraft', 'signal']),
+    MuseDiscussKeys: Object.freeze(['question', 'exchanges', 'currentDraft', 'flashbackDraft', 'signal']),
     PreviewTurnContext: 'previewTurn',
     MuseSuggestRepliesContext: 'museSuggestReplies',
+    MuseDiscussContext: 'museDiscuss',
     OptionsObjectPrefix: 'Options must be a plain object for ',
     UnknownOptionKeyPrefix: 'Unexpected option key for ',
     SymbolOptionKeyPrefix: 'Unexpected symbol option key for ',
@@ -163,6 +165,8 @@ export class WorldsApi {
     MethodPost: 'POST',
     PathPrefix: '/api/campaigns/',
     RepliesPathSuffix: '/muse/replies',
+    DiscussPathSuffix: '/muse/discuss',
+    EmptyQuestion: '',
   });
 
   static #BookPass = Object.freeze({
@@ -1515,6 +1519,39 @@ export class WorldsApi {
     return await this.#requestJson(
       WorldsApi.#Muse.MethodPost,
       `${WorldsApi.#Muse.PathPrefix}${encodeURIComponent(campaignId)}${WorldsApi.#Muse.RepliesPathSuffix}`,
+      {
+        body,
+        signal,
+      },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{question?: string, exchanges?: ReadonlyArray<{question: string, say: string, draft: string | null}>, currentDraft?: string | null, flashbackDraft?: object | null, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{say: string, draft: string | null}>}
+   * @throws {TypeError | Error}
+   */
+  async museDiscuss(campaignId, options = {}) {
+    const cfg = WorldsApi.#OptionValidation;
+    this.#assertPlainOptions(options, cfg.MuseDiscussKeys, cfg.MuseDiscussContext);
+    const {
+      question = WorldsApi.#Muse.EmptyQuestion,
+      exchanges = [],
+      currentDraft = null,
+      flashbackDraft = null,
+      signal = null,
+    } = options;
+    const body = { question, exchanges };
+    if (currentDraft !== null) {
+      body.currentDraft = currentDraft;
+    }
+    if (flashbackDraft !== null) {
+      body.flashbackDraft = flashbackDraft;
+    }
+    return await this.#requestJson(
+      WorldsApi.#Muse.MethodPost,
+      `${WorldsApi.#Muse.PathPrefix}${encodeURIComponent(campaignId)}${WorldsApi.#Muse.DiscussPathSuffix}`,
       {
         body,
         signal,

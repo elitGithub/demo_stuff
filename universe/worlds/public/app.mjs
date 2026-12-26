@@ -923,7 +923,7 @@ export class WorldsApp {
                 this.#chatView.setCampaignActive(false);
                 this.#composerBar.setCampaignActive(false);
                 this.#composerBar.clearPreview();
-                this.#composerBar.clearReplySuggestions();
+                this.#composerBar.clearPlayerSuggestions();
                 this.#composerBar.clearEventSuggestion();
                 this.#composerBar.resetContinueOptions();
                 this.#syncComposerSuggestions();
@@ -1168,6 +1168,9 @@ export class WorldsApp {
         }
         const editResult = await this.#api.editTurn(campaignId, turnId, { text, beatId });
         this.#chatView.replaceTurn(editResult.turn);
+        if (this.#activeCampaignId === campaignId) {
+          this.#composerBar.clearDiscussion();
+        }
         if (!this.#isSoloCampaign()) {
           let refreshFailed = false;
           try {
@@ -1233,6 +1236,9 @@ export class WorldsApp {
               this.#chatView.removeLastTurns(
                 result.deletedUserTurnId === null ? WorldsApp.#One : WorldsApp.#Two,
               );
+              if (this.#activeCampaignId === campaignId) {
+                this.#composerBar.clearDiscussion();
+              }
               const refreshTasks = [];
               if (isFlashbackExit) {
                 refreshTasks.push(
@@ -1307,6 +1313,25 @@ export class WorldsApp {
         }
         const loadSeq = this.#campaignLoadSeq;
         const result = await this.#api.museSuggestReplies(campaignId, { flashbackDraft, signal });
+        if (this.#activeCampaignId !== campaignId || this.#campaignLoadSeq !== loadSeq) {
+          return null;
+        }
+        await this.#refreshHealth();
+        return result;
+      },
+      onDiscuss: async ({ question, exchanges, currentDraft = null, flashbackDraft = null, signal }) => {
+        const campaignId = this.#activeCampaignId;
+        if (campaignId === null) {
+          return null;
+        }
+        const loadSeq = this.#campaignLoadSeq;
+        const result = await this.#api.museDiscuss(campaignId, {
+          question,
+          exchanges,
+          currentDraft,
+          flashbackDraft,
+          signal,
+        });
         if (this.#activeCampaignId !== campaignId || this.#campaignLoadSeq !== loadSeq) {
           return null;
         }
@@ -3078,7 +3103,7 @@ export class WorldsApp {
     this.#chatView.setCampaignActive(activeCampaign !== null);
     this.#composerBar.setCampaignActive(activeCampaign !== null);
     this.#composerBar.clearPreview();
-    this.#composerBar.clearReplySuggestions();
+    this.#composerBar.clearPlayerSuggestions();
     this.#composerBar.clearEventSuggestion();
     this.#composerBar.resetContinueOptions();
     this.#composerBar.setAlert(null);
@@ -5214,7 +5239,7 @@ export class WorldsApp {
     this.#stopBookkeepingPoll();
     const controller = new AbortController();
     this.#activeTurnController = controller;
-    this.#composerBar.clearReplySuggestions();
+    this.#composerBar.clearPlayerSuggestions();
     this.#composerBar.clearEventSuggestion();
     this.#composerBar.setStreaming(true);
     this.#composerBar.setAlert(null);

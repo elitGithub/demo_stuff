@@ -33,7 +33,7 @@ const Fixture = Object.freeze({
   FreshDbName: 'fresh-library.sqlite',
   UpgradeDbName: 'v14-upgrade.sqlite',
   PersistDbName: 'starter-persist.sqlite',
-  ExpectedLatestVersion: 30,
+  ExpectedLatestVersion: 31,
   VersionFourteen: 14,
   Zero: 0,
   One: 1,

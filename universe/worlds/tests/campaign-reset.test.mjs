@@ -1893,4 +1893,50 @@ describe('SqliteStore resetCampaignToTurnOne', () => {
       store.close();
     }
   });
+
+  it('restores Turn 1 placeType and ambience deck fields on reset', () => {
+    const suite = Object.freeze({
+      OpeningPlace: 'Office',
+      LaterPlace: 'Transit',
+      OpeningDealt: Object.freeze(['keyboards clacking', 'espresso hissing']),
+      OpeningDeck: Object.freeze(['copier humming', 'desk phone ringing']),
+      OpeningLastTurn: Object.freeze(['keyboards clacking']),
+      LaterDealt: Object.freeze(['doors hissing shut']),
+      LaterDeck: Object.freeze(['turnstiles clicking']),
+      LaterLastTurn: Object.freeze(['doors hissing shut']),
+    });
+    const store = new SqliteStore(ResetSuite.MemoryDb);
+    try {
+      const fen = createFenCampaign(store);
+      const campaignId = fen.campaign.id;
+      const openingScene = {
+        ...readScene(store, campaignId),
+        placeType: suite.OpeningPlace,
+        dealtStreetLife: [...suite.OpeningDealt],
+        ambienceDeck: [...suite.OpeningDeck],
+        lastTurnAmbience: [...suite.OpeningLastTurn],
+      };
+      store.updateCampaign(campaignId, { sceneState: openingScene });
+      commitExchange(store, campaignId, fen.lize.id, {
+        ...openingScene,
+        sceneNumber: ResetSuite.SecondScene,
+        location: ResetSuite.SecondLocation,
+        placeType: suite.LaterPlace,
+        dealtStreetLife: [...suite.LaterDealt],
+        ambienceDeck: [...suite.LaterDeck],
+        lastTurnAmbience: [...suite.LaterLastTurn],
+      });
+      assert.equal(readScene(store, campaignId).placeType, suite.LaterPlace);
+
+      store.resetCampaignToTurnOne(campaignId);
+
+      const restoredScene = readScene(store, campaignId);
+      assert.equal(restoredScene.placeType, suite.OpeningPlace);
+      assert.deepEqual(restoredScene.dealtStreetLife, [...suite.OpeningDealt]);
+      assert.deepEqual(restoredScene.ambienceDeck, [...suite.OpeningDeck]);
+      assert.deepEqual(restoredScene.lastTurnAmbience, [...suite.OpeningLastTurn]);
+    } finally {
+      store.close();
+    }
+  });
 });

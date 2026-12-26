@@ -18,6 +18,8 @@ import { ConflictError } from '../src/store/ConflictError.mjs';
 import { FindingExcerpt } from '../src/store/FindingExcerpt.mjs';
 import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
 import { SchemaUpgrades } from '../src/store/SchemaUpgrades.mjs';
+import { WorldDefaultPool } from '../src/store/WorldDefaultPool.mjs';
+import { AmbienceCadence } from '../src/store/enums/AmbienceCadence.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { ContentCeiling } from '../src/store/enums/ContentCeiling.mjs';
@@ -40,6 +42,7 @@ import { RefusalPolicy } from '../src/store/enums/RefusalPolicy.mjs';
 import { ReplyLength } from '../src/store/enums/ReplyLength.mjs';
 import { RoundCharacterState } from '../src/store/enums/RoundCharacterState.mjs';
 import { RoundState } from '../src/store/enums/RoundState.mjs';
+import { SceneSetting } from '../src/store/enums/SceneSetting.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
@@ -110,6 +113,10 @@ function buildSceneState(location, sceneNumber, presentIds, remoteIds = []) {
     sceneType: SceneType.Public,
     busyLevel: null,
     setting: null,
+    placeType: null,
+    dealtStreetLife: [],
+    ambienceDeck: [],
+    lastTurnAmbience: [],
     facts: [],
     presentIds,
     remoteIds,
@@ -2042,8 +2049,8 @@ describe('SqliteStore schema upgrades', () => {
       store.close();
     }
     const expectedSchema = Object.freeze({
-      LatestVersion: 30,
-      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]),
+      LatestVersion: 31,
+      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]),
     });
     assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
     assert.equal(SchemaUpgrades.Latest, expectedSchema.LatestVersion);
@@ -9387,7 +9394,7 @@ const SECRET_PREMISE_STORE_SUITE = Object.freeze({
   DbName: 'v5-upgrade.sqlite',
   DropSecretPremiseSql: 'ALTER TABLE campaigns DROP COLUMN secret_premise',
   SetVersionFiveSql: 'PRAGMA user_version = 5',
-  ExpectedLatest: 30,
+  ExpectedLatest: 31,
   EmptyText: '',
   Newline: '\n',
   CampaignTitle: 'Lantern Harbor',
@@ -9510,7 +9517,7 @@ const WAVE_4_PROSE_STORE_SUITE = Object.freeze({
   TempPrefix: 'worlds-store-wave4-prose-',
   FullUpgradeDbName: 'v6-full-upgrade.sqlite',
   PartialUpgradeDbName: 'v6-partial-upgrade.sqlite',
-  ExpectedLatest: 30,
+  ExpectedLatest: 31,
   EmptyText: '',
   CampaignTitle: 'Ashen Spire',
   OtherCampaignTitle: 'Default Prose',
@@ -9963,7 +9970,7 @@ const V9_RETIRED_MODEL_UPGRADE_SUITE = Object.freeze({
   SelectCampaignModelsSql: 'SELECT models_json FROM campaigns WHERE id = ?',
   UpdateCampaignModelsSql: 'UPDATE campaigns SET models_json = ? WHERE id = ?',
   ModelsKey: 'models',
-  ExpectedLatest: 30,
+  ExpectedLatest: 31,
   ParentDir: '..',
   SrcDir: 'src',
   OpenRouterDir: 'openrouter',
@@ -10879,7 +10886,7 @@ const REGEN_USER_TURN_STORE_SUITE = Object.freeze({
     ALTER TABLE encounter_npcs DROP COLUMN merged_into_character_id;
     PRAGMA user_version = 28;
   `,
-  UpgradedVersion: 30,
+  UpgradedVersion: 31,
   BeatColumnsSql: 'PRAGMA table_info(beats)',
   WalkOnColumnsSql: 'PRAGMA table_info(encounter_npcs)',
   SceneLineColumn: 'scene_line',
@@ -11863,7 +11870,7 @@ const ENCOUNTER_NPC_PRESENCE_STORE_SUITE = Object.freeze({
   UpdateLegacySnapshotSql: 'UPDATE turns SET encounter_npcs_before_json = ? WHERE id = ?',
   ReadIndexSql: "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_encounter_npcs_campaign_presence'",
   MemoryDb: ':memory:',
-  ExpectedLatest: 30,
+  ExpectedLatest: 31,
   LabelActive: 'In scene',
   LabelRemote: 'Remote',
   LabelDeparted: 'Departed',
@@ -12200,7 +12207,7 @@ const REFUSAL_ROUTING_TASK1_STORE_SUITE = Object.freeze({
   TableInfoCampaignsSql: 'PRAGMA table_info(campaigns)',
   ContentCeilingColumn: 'content_ceiling',
   RefusalPolicyColumn: 'refusal_policy',
-  ExpectedLatest: 30,
+  ExpectedLatest: 31,
   EmptyModelsJson: '{}',
   EmptyText: '',
   WhitespaceText: '   ',
@@ -12222,6 +12229,7 @@ const REFUSAL_ROUTING_TASK1_STORE_SUITE = Object.freeze({
     [ContentCeiling.FadeToBlack]: 'Fade to black',
     [ContentCeiling.Sensual]: 'Sensual (non-graphic)',
     [ContentCeiling.Explicit]: 'Explicit (player-led)',
+    [ContentCeiling.ExplicitOpen]: 'Explicit (world-driven)',
   }),
   ExpectedRefusalPolicyLabels: Object.freeze({
     [RefusalPolicy.NonExplicitThenFallback]: 'Non-explicit retry, then fallback',
@@ -13650,7 +13658,7 @@ describe('Task B1: Schema v18 upgrade, brainRoundAutoApply/brainAutoApply, Recur
     MemoryDb: ':memory:',
     VersionSeventeen: 17,
     VersionEighteen: 18,
-    ExpectedLatest: 30,
+    ExpectedLatest: 31,
     DropV18ColumnsSql: `
       ALTER TABLE campaigns DROP COLUMN brain_auto_apply;
       ALTER TABLE brain_summaries DROP COLUMN scene_number;
@@ -13960,7 +13968,7 @@ describe('Task C1: Schema v19 upgrade & 3-tier knowledge depth store CRUD', () =
     DbName: 'v19-knowledge-depth.sqlite',
     MemoryDb: ':memory:',
     VersionNineteen: 19,
-    ExpectedLatestVersion: 30,
+    ExpectedLatestVersion: 31,
     DowngradeToV18Sql: `
       CREATE TABLE glossary_entries_v18 (
         id TEXT PRIMARY KEY,
@@ -14301,7 +14309,7 @@ describe('Task D1: CharacterCard hiddenFeaturesKnownBy, BrainRound hiddenFeature
     TempPrefix: 'worlds-v20-upgrade-',
     DbFileName: 'v19-to-v20.sqlite',
     VersionTwenty: 20,
-    ExpectedLatestVersion: 30,
+    ExpectedLatestVersion: 31,
     Zero: 0,
     One: 1,
     TurnLimit: 10,
@@ -14745,9 +14753,9 @@ describe('Schema v26 upgrade and the fixed_by_hand finding status', () => {
     UserText: 'Ask about the writ.',
     AssistantText: 'The writ is in the pouch.',
     NarratorName: 'Narrator',
-    ExpectedLatestVersion: 30,
-    NewerVersionSql: 'PRAGMA user_version = 31',
-    NewerVersionPattern: /Database schema version 31 is newer than this app supports \(30\)\./,
+    ExpectedLatestVersion: 31,
+    NewerVersionSql: 'PRAGMA user_version = 32',
+    NewerVersionPattern: /Database schema version 32 is newer than this app supports \(31\)\./,
     UnknownStatus: 'nonsense',
     FixedByHandValue: 'fixed_by_hand',
     FixedByHandLabel: 'Fixed by hand',
@@ -15050,7 +15058,7 @@ describe('Schema v26 upgrade and the fixed_by_hand finding status', () => {
     }
   });
 
-  it('refuses a database whose schema version is newer than 30', () => {
+  it('refuses a database whose schema version is newer than 31', () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
     const dbPath = path.join(tempDir, suite.NewerDbName);
     try {
@@ -15108,7 +15116,7 @@ describe('DirectorInitiative enum, v30 schema upgrade, and SqliteStore persisten
     TempPrefix: 'worlds-store-v30-',
     DbName: 'v29-to-v30.sqlite',
     VersionThirty: 30,
-    ExpectedLatestVersion: 30,
+    ExpectedLatestVersion: 31,
     DowngradeToV29Sql: `
       ALTER TABLE campaigns DROP COLUMN director_initiative;
       PRAGMA user_version = 29;
@@ -15272,6 +15280,988 @@ describe('DirectorInitiative enum, v30 schema upgrade, and SqliteStore persisten
       assert.equal(store.getCampaign(defaultCampaign.id).directorInitiative, DirectorInitiative.PullThePlot);
     } finally {
       store.close();
+    }
+  });
+});
+
+describe('SqliteStore transcript helpers (getTurnContextWindow and listTranscriptTurns)', () => {
+  const TranscriptSuite = Object.freeze({
+    MemoryDb: ':memory:',
+    Title: 'Transcript Helper Campaign',
+    LocationPresent: 'Lantern Quay',
+    LocationFlashback: 'Old Foundry',
+    EraPast: 'Five years earlier',
+    PlayerSlug: 'rowan',
+    PlayerName: 'Rowan',
+    MaraSlug: 'mara',
+    MaraName: 'Mara',
+    NarratorName: 'Narrator',
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    Four: 4,
+    Five: 5,
+    Six: 6,
+    Seven: 7,
+    Eight: 8,
+    Eleven: 11,
+    NegativeOne: -1,
+    FractionalRadius: 1.5,
+    NonNumberRadius: '2',
+    MissingId: 'missing-turn-id',
+    BlankString: '   ',
+    UserTurnOne: 'Present user turn one.',
+    AssistantTurnTwo: 'Present assistant turn two.',
+    UserTurnThree: 'Present user turn three.',
+    AssistantTurnFour: 'Present assistant turn four.',
+    FlashbackUserOne: 'Flashback user turn one.',
+    FlashbackAssistantTwo: 'Flashback assistant turn two.',
+    FlashbackUserThree: 'Flashback user turn three.',
+    FlashbackAssistantFour: 'Flashback assistant turn four.',
+    UserTurnNine: 'Present user turn after flashback.',
+    AssistantTurnTen: 'Present assistant turn after flashback.',
+    MaraSecretThought: 'Mara hides the brass key.',
+    MaraSceneLineText: 'Mara steps through the rain.',
+    TurnSeqOne: 1,
+    TurnSeqTwo: 2,
+    TurnSeqThree: 3,
+    TurnSeqFour: 4,
+    TurnSeqFive: 5,
+    TurnSeqSix: 6,
+    TurnSeqSeven: 7,
+    TurnSeqEight: 8,
+    TurnSeqNine: 9,
+    TurnSeqTen: 10,
+  });
+
+  it('hydrates present-day and flashback context windows, thoughts, sceneLine, and User-only sceneStateBefore while validating arguments', () => {
+    const suite = TranscriptSuite;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({ title: suite.Title });
+      const player = store.createCharacter(campaign.id, {
+        slug: suite.PlayerSlug,
+        name: suite.PlayerName,
+        isPlayer: true,
+      });
+      const mara = store.createCharacter(campaign.id, {
+        slug: suite.MaraSlug,
+        name: suite.MaraName,
+      });
+
+      assert.deepEqual(store.listTranscriptTurns(campaign.id), []);
+      assert.equal(Object.isFrozen(store.listTranscriptTurns(campaign.id)), true);
+
+      const presentScene = buildSceneState(suite.LocationPresent, suite.One, [player.id, mara.id]);
+      const pairOne = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.UserTurnOne, sceneNumber: suite.One, witnessIds: [player.id, mara.id] },
+        userBeat: { speakerType: SpeakerType.Player, characterId: player.id, speakerName: player.name, text: suite.UserTurnOne, sceneLine: true },
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.AssistantTurnTwo, sceneNumber: suite.One, witnessIds: [player.id, mara.id] },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: suite.AssistantTurnTwo,
+            witnessIds: [player.id, mara.id],
+            mindPacket: { thoughts: suite.MaraSecretThought },
+          },
+        ],
+        nextSceneState: presentScene,
+      });
+
+      const pairTwo = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.UserTurnThree, sceneNumber: suite.One, witnessIds: [player.id, mara.id] },
+        userBeat: { speakerType: SpeakerType.Player, characterId: player.id, speakerName: player.name, text: suite.UserTurnThree },
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.AssistantTurnFour, sceneNumber: suite.One, witnessIds: [player.id, mara.id] },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: suite.MaraSceneLineText,
+            witnessIds: [player.id, mara.id],
+            sceneLine: true,
+          },
+        ],
+        nextSceneState: presentScene,
+      });
+
+      const startedFlashback = store.startFlashback({
+        campaignId: campaign.id,
+        mode: FlashbackMode.Private,
+        povCharacterId: mara.id,
+        povName: mara.name,
+        eraLabel: suite.EraPast,
+        location: suite.LocationFlashback,
+        castIds: [mara.id],
+        listenerIds: [],
+        initialNpcs: [],
+      });
+      const flashbackId = startedFlashback.campaign.sceneState.flashback.id;
+
+      const fbPairOne = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.FlashbackUserOne, sceneNumber: suite.Two, witnessIds: [mara.id] },
+        userBeat: { speakerType: SpeakerType.Narrator, characterId: null, speakerName: suite.NarratorName, text: suite.FlashbackUserOne },
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.FlashbackAssistantTwo, sceneNumber: suite.Two, witnessIds: [mara.id] },
+        assistantBeats: [{ speakerType: SpeakerType.Character, characterId: mara.id, speakerName: mara.name, text: suite.FlashbackAssistantTwo, witnessIds: [mara.id] }],
+        nextSceneState: startedFlashback.campaign.sceneState,
+        flashbackId,
+        flashbackMode: FlashbackMode.Private,
+      });
+
+      const fbPairTwo = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.FlashbackUserThree, sceneNumber: suite.Two, witnessIds: [mara.id] },
+        userBeat: { speakerType: SpeakerType.Narrator, characterId: null, speakerName: suite.NarratorName, text: suite.FlashbackUserThree },
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.FlashbackAssistantFour, sceneNumber: suite.Two, witnessIds: [mara.id] },
+        assistantBeats: [{ speakerType: SpeakerType.Character, characterId: mara.id, speakerName: mara.name, text: suite.FlashbackAssistantFour, witnessIds: [mara.id] }],
+        nextSceneState: startedFlashback.campaign.sceneState,
+        flashbackId,
+        flashbackMode: FlashbackMode.Private,
+      });
+
+      store.restoreSuspendedFlashback(campaign.id);
+
+      const pairAfter = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.UserTurnNine, sceneNumber: suite.One, witnessIds: [player.id, mara.id] },
+        userBeat: { speakerType: SpeakerType.Player, characterId: player.id, speakerName: player.name, text: suite.UserTurnNine },
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.AssistantTurnTen, sceneNumber: suite.One, witnessIds: [player.id, mara.id] },
+        assistantBeats: [{ speakerType: SpeakerType.Narrator, characterId: null, speakerName: suite.NarratorName, text: suite.AssistantTurnTen, witnessIds: [player.id, mara.id] }],
+        nextSceneState: presentScene,
+      });
+
+      const allTurns = store.listTranscriptTurns(campaign.id);
+      assert.equal(allTurns.length, suite.TurnSeqTen);
+      assert.deepEqual(
+        allTurns.map((turn) => turn.seq),
+        [
+          suite.TurnSeqOne,
+          suite.TurnSeqTwo,
+          suite.TurnSeqThree,
+          suite.TurnSeqFour,
+          suite.TurnSeqFive,
+          suite.TurnSeqSix,
+          suite.TurnSeqSeven,
+          suite.TurnSeqEight,
+          suite.TurnSeqNine,
+          suite.TurnSeqTen,
+        ],
+      );
+
+      assert.equal(allTurns[suite.Zero].sceneStateBefore !== null, true);
+      assert.equal(allTurns[suite.Zero].beats[suite.Zero].sceneLine, true);
+      assert.equal(allTurns[suite.One].sceneStateBefore, null);
+      assert.equal(allTurns[suite.One].beats[suite.Zero].characterId, mara.id);
+      assert.equal(allTurns[suite.One].beats[suite.Zero].thoughts, suite.MaraSecretThought);
+      assert.equal(allTurns[suite.One].beats[suite.Zero].sceneLine, false);
+      assert.equal(allTurns[suite.Three].beats[suite.Zero].thoughts, null);
+      assert.equal(allTurns[suite.Three].beats[suite.Zero].sceneLine, true);
+
+      const presentWindow = store.getTurnContextWindow(campaign.id, pairAfter.userTurn.id, suite.Two);
+      assert.equal(presentWindow !== null, true);
+      assert.equal(presentWindow.targetTurn.id, pairAfter.userTurn.id);
+      assert.deepEqual(
+        presentWindow.turns.map((turn) => turn.seq),
+        [suite.TurnSeqThree, suite.TurnSeqFour, suite.TurnSeqNine, suite.TurnSeqTen],
+      );
+      assert.equal(presentWindow.turns.every((turn) => turn.flashbackId === null), true);
+
+      const flashbackWindow = store.getTurnContextWindow(campaign.id, fbPairOne.assistantTurn.id, suite.One);
+      assert.equal(flashbackWindow !== null, true);
+      assert.equal(flashbackWindow.targetTurn.id, fbPairOne.assistantTurn.id);
+      assert.deepEqual(
+        flashbackWindow.turns.map((turn) => turn.seq),
+        [suite.TurnSeqFive, suite.TurnSeqSix, suite.TurnSeqSeven],
+      );
+      assert.equal(flashbackWindow.turns.every((turn) => turn.flashbackId === flashbackId), true);
+
+      const radiusZeroWindow = store.getTurnContextWindow(campaign.id, pairOne.assistantTurn.id, suite.Zero);
+      assert.equal(radiusZeroWindow.turns.length, suite.One);
+      assert.equal(radiusZeroWindow.turns[suite.Zero].id, pairOne.assistantTurn.id);
+      assert.equal(fbPairTwo.assistantTurn.seq, suite.TurnSeqEight);
+      assert.equal(pairTwo.userTurn.seq, suite.TurnSeqThree);
+
+      assert.equal(store.getTurnContextWindow(campaign.id, suite.MissingId), null);
+      assert.throws(() => store.getTurnContextWindow(campaign.id, pairOne.userTurn.id, suite.NonNumberRadius), TypeError);
+      assert.throws(() => store.getTurnContextWindow(campaign.id, pairOne.userTurn.id, suite.NegativeOne), RangeError);
+      assert.throws(() => store.getTurnContextWindow(campaign.id, pairOne.userTurn.id, suite.Eleven), RangeError);
+      assert.throws(() => store.getTurnContextWindow(campaign.id, pairOne.userTurn.id, suite.FractionalRadius), RangeError);
+      assert.throws(() => store.getTurnContextWindow(suite.BlankString, pairOne.userTurn.id), RangeError);
+      assert.throws(() => store.getTurnContextWindow(campaign.id, suite.BlankString), RangeError);
+      assert.throws(() => store.listTranscriptTurns(suite.BlankString), RangeError);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe('AmbienceCadence, ContentCeiling.ExplicitOpen, v31 schema upgrade, and street life persistence', () => {
+  const suite = Object.freeze({
+    MemoryDb: ':memory:',
+    TempPrefix: 'worlds-store-v31-',
+    DbName: 'v30-to-v31.sqlite',
+    VersionThirtyOne: 31,
+    Zero: 0,
+    One: 1,
+    ModernSetKey: 'modern_day',
+    ModernPoolCount: 6,
+    OffLabel: 'Off',
+    OccasionalLabel: 'Occasional',
+    SteadyLabel: 'Steady',
+    ExplicitOpenLabel: 'Explicit (world-driven)',
+    UnknownName: 'Always On',
+    InvalidCadenceValues: Object.freeze(['always', '', null, 42]),
+    NonStringValue: 99,
+    InvalidCeilingValue: 'unrestricted',
+    CampaignTitleExplicit: 'Everyday Ecstasy',
+    CampaignTitlePull: 'Office Drama',
+    CampaignTitleWizardNoOpen: 'Wizard No Opening',
+    CampaignTitleWizardOpen: 'Wizard With Opening',
+    CampaignTitleWizardCustom: 'Wizard Custom Pools',
+    OpeningText: 'The glass elevator chimes on the twelfth floor.',
+    PlayerSlug: 'alex',
+    PlayerName: 'Alex',
+    CastSlug: 'wren',
+    CastName: 'Wren',
+    GlossaryTerm: 'Softward Inc.',
+    GlossaryDef: 'A glass-walled software firm downtown.',
+    HookText: 'A memo circulates about the quarterly review.',
+    UserText: 'I step out of the elevator.',
+    AssistantText: 'Keyboards clack across the floor.',
+    NarratorName: 'Narrator',
+    LocationOffice: 'Softward Office',
+    LocationLobby: 'Ground Lobby',
+    LocationRooftop: 'Roof Terrace',
+    LocationFlashback: 'Old Campus',
+    PlaceOffice: 'Office',
+    PlaceCity: 'City',
+    PlaceLobby: 'Lobby',
+    StrokeOne: 'keyboards clacking across an open-plan floor',
+    StrokeTwo: 'the espresso machine hissing near the break counter',
+    StrokeThree: 'a copier humming through a thick stack',
+    StrokeOutdoor: 'steady street traffic and braking tires',
+    NonePlacePadded: '  NONE ',
+    BadPlaceTypes: Object.freeze(['Bad<Place', 'Bad>Place', 'Bad|Place', 'Bad\nPlace', 'Bad\tPlace', 'a\uD800b']),
+    BadStrokes: Object.freeze(['Bad<stroke', 'Bad>stroke', 'Bad\nstroke', 'x\uDC00y']),
+    OverflowPlaceLength: 61,
+    OverflowStrokeLength: 241,
+    TooManyStrokesCount: 51,
+    FillerChar: 'a',
+    StrokeItemPrefix: 'stroke ',
+    StrokeListFields: Object.freeze(['dealtStreetLife', 'ambienceDeck', 'lastTurnAmbience']),
+    TableInfoCampaignsSql: 'PRAGMA table_info(campaigns)',
+    PragmaForeignKeysOffSql: 'PRAGMA foreign_keys = OFF;',
+    PragmaForeignKeysOnSql: 'PRAGMA foreign_keys = ON;',
+    PragmaForeignKeyCheckSql: 'PRAGMA foreign_key_check;',
+    SelectIndexSql: "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_campaigns_updated_at'",
+    SelectSceneStateSql: 'SELECT scene_state_json FROM campaigns WHERE id = ?',
+    UpdateSceneStateSql: 'UPDATE campaigns SET scene_state_json = ? WHERE id = ?',
+    SetVersion27Sql: 'PRAGMA user_version = 27;',
+    SetVersion30Sql: 'PRAGMA user_version = 30;',
+    DowngradeToV30Sql: `
+      CREATE TABLE campaigns_v30_old (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+        premise TEXT NOT NULL DEFAULT '',
+        secret_premise TEXT NOT NULL DEFAULT '',
+        style_notes TEXT NOT NULL DEFAULT '',
+        reply_length TEXT NOT NULL DEFAULT 'detailed',
+        prose_pov TEXT NOT NULL DEFAULT 'third_person',
+        prose_tense TEXT NOT NULL DEFAULT 'past',
+        prose_sample TEXT NOT NULL DEFAULT '',
+        content_ceiling TEXT NOT NULL DEFAULT 'sensual' CHECK (content_ceiling IN ('fade_to_black', 'sensual', 'explicit')),
+        refusal_policy TEXT NOT NULL DEFAULT 'non_explicit_then_fallback' CHECK (refusal_policy IN ('non_explicit_then_fallback', 'fallback_then_non_explicit', 'non_explicit_only', 'fallback_only')),
+        director_initiative TEXT NOT NULL DEFAULT 'balanced' CHECK (director_initiative IN ('wait_for_player', 'balanced', 'pull_the_plot')),
+        player_character_id TEXT REFERENCES characters(id) ON DELETE SET NULL,
+        scene_state_json TEXT NOT NULL,
+        encounter_public_odds INTEGER NOT NULL DEFAULT 8 CHECK (encounter_public_odds >= 0),
+        encounter_private_odds INTEGER NOT NULL DEFAULT 30 CHECK (encounter_private_odds >= 0),
+        scribe_interval INTEGER NOT NULL DEFAULT 1 CHECK (scribe_interval >= 0),
+        brain_auto_apply INTEGER CHECK (brain_auto_apply IS NULL OR brain_auto_apply IN (0, 1)),
+        campaign_type TEXT NOT NULL DEFAULT 'ensemble' CHECK (campaign_type IN ('ensemble', 'solo')),
+        encounter_config_json TEXT NOT NULL DEFAULT '{}',
+        time_roll_odds INTEGER NOT NULL DEFAULT 4 CHECK (time_roll_odds >= 0),
+        models_json TEXT NOT NULL DEFAULT '{}',
+        sampling_json TEXT NOT NULL DEFAULT '{}',
+        visual_style_json TEXT NOT NULL DEFAULT '{}',
+        world_state_migrated_at TEXT,
+        world_state_last_turn_seq INTEGER NOT NULL DEFAULT 0 CHECK (world_state_last_turn_seq >= 0),
+        relationships_restructured_at TEXT,
+        world_default TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      INSERT INTO campaigns_v30_old (
+        id, title, premise, secret_premise, style_notes, reply_length, prose_pov, prose_tense,
+        prose_sample, content_ceiling, refusal_policy, director_initiative, player_character_id,
+        scene_state_json, encounter_public_odds, encounter_private_odds, scribe_interval,
+        brain_auto_apply, campaign_type, encounter_config_json, time_roll_odds, models_json,
+        sampling_json, visual_style_json, world_state_migrated_at, world_state_last_turn_seq,
+        relationships_restructured_at, world_default, created_at, updated_at
+      )
+      SELECT
+        id, title, premise, secret_premise, style_notes, reply_length, prose_pov, prose_tense,
+        prose_sample, content_ceiling, refusal_policy, director_initiative, player_character_id,
+        scene_state_json, encounter_public_odds, encounter_private_odds, scribe_interval,
+        brain_auto_apply, campaign_type, encounter_config_json, time_roll_odds, models_json,
+        sampling_json, visual_style_json, world_state_migrated_at, world_state_last_turn_seq,
+        relationships_restructured_at, world_default, created_at, updated_at
+      FROM campaigns;
+      DROP TABLE campaigns;
+      ALTER TABLE campaigns_v30_old RENAME TO campaigns;
+      PRAGMA user_version = 30;
+    `,
+    ExpectedCampaignColumns: Object.freeze([
+      'id',
+      'title',
+      'premise',
+      'secret_premise',
+      'style_notes',
+      'reply_length',
+      'prose_pov',
+      'prose_tense',
+      'prose_sample',
+      'content_ceiling',
+      'refusal_policy',
+      'director_initiative',
+      'player_character_id',
+      'scene_state_json',
+      'encounter_public_odds',
+      'encounter_private_odds',
+      'scribe_interval',
+      'brain_auto_apply',
+      'campaign_type',
+      'encounter_config_json',
+      'time_roll_odds',
+      'models_json',
+      'sampling_json',
+      'visual_style_json',
+      'world_state_migrated_at',
+      'world_state_last_turn_seq',
+      'relationships_restructured_at',
+      'world_default',
+      'ambience_cadence',
+      'street_life_pools_json',
+      'created_at',
+      'updated_at',
+    ]),
+  });
+
+  it('freezes AmbienceCadence and extends ContentCeiling with ExplicitOpen and allowsExplicit', () => {
+    assert.equal(Object.isFrozen(AmbienceCadence), true);
+    assert.equal(Object.isFrozen(AmbienceCadence.AllValues), true);
+    assert.equal(AmbienceCadence.Default, AmbienceCadence.Occasional);
+    assert.deepEqual(AmbienceCadence.AllValues, [
+      AmbienceCadence.Off,
+      AmbienceCadence.Occasional,
+      AmbienceCadence.Steady,
+    ]);
+    assert.equal(AmbienceCadence.label(AmbienceCadence.Off), suite.OffLabel);
+    assert.equal(AmbienceCadence.label(AmbienceCadence.Occasional), suite.OccasionalLabel);
+    assert.equal(AmbienceCadence.label(AmbienceCadence.Steady), suite.SteadyLabel);
+    assert.equal(AmbienceCadence.fromName(suite.OffLabel), AmbienceCadence.Off);
+    assert.equal(AmbienceCadence.fromName(suite.OccasionalLabel), AmbienceCadence.Occasional);
+    assert.equal(AmbienceCadence.fromName(suite.SteadyLabel), AmbienceCadence.Steady);
+    assert.equal(AmbienceCadence.fromName(suite.UnknownName), null);
+    assert.throws(() => AmbienceCadence.fromName(suite.NonStringValue), TypeError);
+    for (const badValue of suite.InvalidCadenceValues) {
+      assert.equal(AmbienceCadence.isValid(badValue), false);
+      assert.throws(() => AmbienceCadence.label(badValue), RangeError);
+    }
+
+    assert.equal(ContentCeiling.isValid(ContentCeiling.ExplicitOpen), true);
+    assert.equal(ContentCeiling.label(ContentCeiling.ExplicitOpen), suite.ExplicitOpenLabel);
+    assert.equal(ContentCeiling.fromName(suite.ExplicitOpenLabel), ContentCeiling.ExplicitOpen);
+    assert.equal(ContentCeiling.allowsExplicit(ContentCeiling.FadeToBlack), false);
+    assert.equal(ContentCeiling.allowsExplicit(ContentCeiling.Sensual), false);
+    assert.equal(ContentCeiling.allowsExplicit(suite.InvalidCeilingValue), false);
+    assert.equal(ContentCeiling.allowsExplicit(ContentCeiling.Explicit), true);
+    assert.equal(ContentCeiling.allowsExplicit(ContentCeiling.ExplicitOpen), true);
+  });
+
+  it('upgrades a v30 database with full child FK rows to v31 and preserves ambience state on downgrade-reopen', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    tempDirs.push(tempDir);
+    const dbPath = path.join(tempDir, suite.DbName);
+    let explicitId;
+    let pullId;
+    let seqBeforeUpgrade;
+
+    const seedStore = new SqliteStore(dbPath);
+    try {
+      const explicitCampaign = seedStore.createCampaign({
+        title: suite.CampaignTitleExplicit,
+        contentCeiling: ContentCeiling.Explicit,
+      });
+      explicitId = explicitCampaign.id;
+      const pullCampaign = seedStore.createCampaign({
+        title: suite.CampaignTitlePull,
+        directorInitiative: DirectorInitiative.PullThePlot,
+      });
+      pullId = pullCampaign.id;
+
+      const player = seedStore.createCharacter(explicitId, {
+        slug: suite.PlayerSlug,
+        name: suite.PlayerName,
+        isPlayer: true,
+      });
+      seedStore.updateCampaign(explicitId, { playerCharacterId: player.id });
+      seedStore.createGlossaryEntry(explicitId, {
+        term: suite.GlossaryTerm,
+        definition: suite.GlossaryDef,
+      });
+      seedStore.createCampaignHook(explicitId, { text: suite.HookText });
+      seedStore.commitTurnPair({
+        campaignId: explicitId,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.UserText, witnessIds: [player.id] },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: player.id,
+          speakerName: player.name,
+          text: suite.UserText,
+        },
+        assistantTurn: { mode: TurnMode.Normal, rawText: suite.AssistantText, witnessIds: [player.id] },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: suite.NarratorName,
+            text: suite.AssistantText,
+          },
+        ],
+        nextSceneState: buildSceneState(suite.LocationOffice, suite.One, [player.id]),
+      });
+      seqBeforeUpgrade = seedStore.getLocalChangeSeq();
+    } finally {
+      seedStore.close();
+    }
+
+    const rawDb = new DatabaseSync(dbPath);
+    try {
+      rawDb.exec(suite.PragmaForeignKeysOffSql);
+      rawDb.exec(suite.DowngradeToV30Sql);
+      rawDb.exec(suite.PragmaForeignKeysOnSql);
+    } finally {
+      rawDb.close();
+    }
+
+    const upgraded = new SqliteStore(dbPath);
+    try {
+      assert.equal(readUserVersion(dbPath), suite.VersionThirtyOne);
+      assert.equal(SchemaUpgrades.Latest, suite.VersionThirtyOne);
+      assert.equal(upgraded.getLocalChangeSeq(), seqBeforeUpgrade);
+
+      const explicitRestored = upgraded.getCampaign(explicitId);
+      assert.equal(explicitRestored.contentCeiling, ContentCeiling.Explicit);
+      assert.equal(explicitRestored.ambienceCadence, AmbienceCadence.Occasional);
+      assert.deepEqual(explicitRestored.streetLifePools, []);
+      assert.equal(upgraded.listCharacters(explicitId).items.length, suite.One);
+      assert.equal(upgraded.listAllGlossaryEntries(explicitId).length, suite.One);
+      assert.equal(upgraded.listCampaignHooks(explicitId).length, suite.One);
+      assert.equal(upgraded.listCampaignRules(explicitId).length > suite.Zero, true);
+      assert.equal(Object.keys(upgraded.getCampaignSceneStyles(explicitId)).length > suite.Zero, true);
+      assert.equal(upgraded.listTurns(explicitId).items.length > suite.Zero, true);
+
+      const pullRestored = upgraded.getCampaign(pullId);
+      assert.equal(pullRestored.directorInitiative, DirectorInitiative.PullThePlot);
+
+      const customPools = [
+        {
+          label: suite.PlaceOffice,
+          setting: SceneSetting.Indoors,
+          lines: [suite.StrokeOne, suite.StrokeTwo],
+        },
+      ];
+      const opened = upgraded.updateCampaign(explicitId, {
+        contentCeiling: ContentCeiling.ExplicitOpen,
+        ambienceCadence: AmbienceCadence.Steady,
+        streetLifePools: customPools,
+      });
+      assert.equal(opened.contentCeiling, ContentCeiling.ExplicitOpen);
+      assert.equal(opened.ambienceCadence, AmbienceCadence.Steady);
+      assert.equal(opened.streetLifePools.length, suite.One);
+    } finally {
+      upgraded.close();
+    }
+
+    const inspectDb = new DatabaseSync(dbPath);
+    try {
+      const columnNames = inspectDb.prepare(suite.TableInfoCampaignsSql).all().map((column) => column.name);
+      assert.deepEqual(columnNames, suite.ExpectedCampaignColumns);
+      assert.deepEqual(inspectDb.prepare(suite.PragmaForeignKeyCheckSql).all(), []);
+      assert.notEqual(inspectDb.prepare(suite.SelectIndexSql).get(), undefined);
+
+      inspectDb.exec(suite.SetVersion27Sql);
+    } finally {
+      inspectDb.close();
+    }
+
+    const reopenedFrom27 = new SqliteStore(dbPath);
+    try {
+      assert.equal(readUserVersion(dbPath), suite.VersionThirtyOne);
+      const preserved = reopenedFrom27.getCampaign(explicitId);
+      assert.equal(preserved.contentCeiling, ContentCeiling.ExplicitOpen);
+      assert.equal(preserved.ambienceCadence, AmbienceCadence.Steady);
+      assert.equal(preserved.streetLifePools.length, suite.One);
+      assert.equal(preserved.streetLifePools[suite.Zero].label, suite.PlaceOffice);
+    } finally {
+      reopenedFrom27.close();
+    }
+
+    const resetVersion30Db = new DatabaseSync(dbPath);
+    try {
+      resetVersion30Db.exec(suite.SetVersion30Sql);
+    } finally {
+      resetVersion30Db.close();
+    }
+
+    const reopenedFrom30 = new SqliteStore(dbPath);
+    try {
+      assert.equal(readUserVersion(dbPath), suite.VersionThirtyOne);
+      const preservedAgain = reopenedFrom30.getCampaign(explicitId);
+      assert.equal(preservedAgain.ambienceCadence, AmbienceCadence.Steady);
+      assert.equal(preservedAgain.streetLifePools.length, suite.One);
+    } finally {
+      reopenedFrom30.close();
+    }
+  });
+
+  it('persists ambienceCadence and streetLifePools across create, wizard (with and without opening), and update clearing', () => {
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const copiedOnCreate = store.createCampaign({
+        title: suite.CampaignTitleExplicit,
+        worldDefault: suite.ModernSetKey,
+        ambienceCadence: AmbienceCadence.Steady,
+        contentCeiling: ContentCeiling.ExplicitOpen,
+      });
+      assert.equal(copiedOnCreate.ambienceCadence, AmbienceCadence.Steady);
+      assert.equal(copiedOnCreate.contentCeiling, ContentCeiling.ExplicitOpen);
+      assert.equal(copiedOnCreate.streetLifePools.length, suite.ModernPoolCount);
+      assert.equal(copiedOnCreate.streetLifePools[suite.Zero] instanceof WorldDefaultPool, true);
+
+      const skippedCopy = store.createCampaign(
+        { title: suite.CampaignTitlePull, worldDefault: suite.ModernSetKey },
+        { copyWorldDefaults: false },
+      );
+      assert.deepEqual(skippedCopy.streetLifePools, []);
+
+      assert.throws(
+        () => store.createCampaign({ title: suite.CampaignTitlePull, ambienceCadence: suite.NonStringValue }),
+        TypeError,
+      );
+      assert.throws(
+        () => store.createCampaign({ title: suite.CampaignTitlePull, ambienceCadence: null }),
+        TypeError,
+      );
+      assert.throws(
+        () => store.createCampaign({ title: suite.CampaignTitlePull, ambienceCadence: suite.UnknownName }),
+        RangeError,
+      );
+
+      const wizardNoOpening = store.createCampaignFromWizard({
+        title: suite.CampaignTitleWizardNoOpen,
+        worldDefault: suite.ModernSetKey,
+        ambienceCadence: AmbienceCadence.Off,
+      });
+      assert.equal(wizardNoOpening.hasOpeningTurn, false);
+      assert.equal(wizardNoOpening.campaign.ambienceCadence, AmbienceCadence.Off);
+      assert.equal(wizardNoOpening.campaign.streetLifePools.length, suite.ModernPoolCount);
+
+      const wizardWithOpening = store.createCampaignFromWizard({
+        title: suite.CampaignTitleWizardOpen,
+        worldDefault: suite.ModernSetKey,
+        ambienceCadence: AmbienceCadence.Steady,
+        openingMessage: suite.OpeningText,
+      });
+      assert.equal(wizardWithOpening.hasOpeningTurn, true);
+      assert.equal(wizardWithOpening.campaign.streetLifePools.length, suite.ModernPoolCount);
+
+      const wizardExplicitEmptyPools = store.createCampaignFromWizard({
+        title: suite.CampaignTitleWizardCustom,
+        worldDefault: suite.ModernSetKey,
+        streetLifePools: [],
+      });
+      assert.deepEqual(wizardExplicitEmptyPools.campaign.streetLifePools, []);
+
+      const activePoolCampaign = store.createCampaign({
+        title: suite.CampaignTitlePull,
+        streetLifePools: [
+          {
+            label: suite.PlaceOffice,
+            setting: SceneSetting.Indoors,
+            lines: [suite.StrokeOne, suite.StrokeTwo, suite.StrokeThree],
+          },
+          {
+            label: suite.PlaceCity,
+            setting: SceneSetting.Outdoors,
+            lines: [suite.StrokeOutdoor],
+          },
+        ],
+      });
+      const seededScene = store.updateCampaign(activePoolCampaign.id, {
+        sceneState: {
+          location: suite.LocationOffice,
+          setting: SceneSetting.Indoors,
+          placeType: suite.PlaceOffice,
+          dealtStreetLife: [suite.StrokeOne],
+          ambienceDeck: [suite.StrokeTwo, suite.StrokeThree],
+          lastTurnAmbience: [suite.StrokeOne],
+        },
+      });
+      assert.equal(seededScene.sceneState.placeType, suite.PlaceOffice);
+      assert.deepEqual(seededScene.sceneState.dealtStreetLife, [suite.StrokeOne]);
+
+      const keptOnLineEdit = store.updateCampaign(activePoolCampaign.id, {
+        streetLifePools: [
+          {
+            label: suite.PlaceOffice,
+            setting: SceneSetting.Indoors,
+            lines: [suite.StrokeOne, suite.StrokeThree],
+          },
+          {
+            label: suite.PlaceCity,
+            setting: SceneSetting.Outdoors,
+            lines: [suite.StrokeOutdoor],
+          },
+        ],
+      });
+      assert.equal(keptOnLineEdit.sceneState.placeType, suite.PlaceOffice);
+      assert.deepEqual(keptOnLineEdit.sceneState.ambienceDeck, [suite.StrokeTwo, suite.StrokeThree]);
+
+      const clearedOnSettingFlip = store.updateCampaign(activePoolCampaign.id, {
+        streetLifePools: [
+          {
+            label: suite.PlaceOffice,
+            setting: SceneSetting.Outdoors,
+            lines: [suite.StrokeOne],
+          },
+        ],
+      });
+      assert.equal(clearedOnSettingFlip.sceneState.placeType, null);
+      assert.deepEqual(clearedOnSettingFlip.sceneState.dealtStreetLife, []);
+      assert.deepEqual(clearedOnSettingFlip.sceneState.ambienceDeck, []);
+      assert.deepEqual(clearedOnSettingFlip.sceneState.lastTurnAmbience, []);
+
+      store.updateCampaign(activePoolCampaign.id, {
+        streetLifePools: [
+          {
+            label: suite.PlaceOffice,
+            setting: SceneSetting.Indoors,
+            lines: [suite.StrokeOne],
+          },
+        ],
+        sceneState: {
+          placeType: suite.PlaceOffice,
+          dealtStreetLife: [suite.StrokeOne],
+          ambienceDeck: [suite.StrokeTwo],
+          lastTurnAmbience: [suite.StrokeOne],
+        },
+      });
+      const clearedOnPoolRemoval = store.updateCampaign(activePoolCampaign.id, {
+        streetLifePools: [
+          {
+            label: suite.PlaceCity,
+            setting: SceneSetting.Outdoors,
+            lines: [suite.StrokeOutdoor],
+          },
+        ],
+      });
+      assert.equal(clearedOnPoolRemoval.sceneState.placeType, null);
+      assert.deepEqual(clearedOnPoolRemoval.sceneState.ambienceDeck, []);
+
+      store.updateCampaign(activePoolCampaign.id, {
+        sceneState: {
+          location: suite.LocationOffice,
+          setting: SceneSetting.Indoors,
+          placeType: suite.PlaceOffice,
+          dealtStreetLife: [suite.StrokeOne],
+          ambienceDeck: [suite.StrokeTwo],
+          lastTurnAmbience: [suite.StrokeOne],
+        },
+      });
+      const clearedOnLocationEdit = store.updateCampaign(activePoolCampaign.id, {
+        sceneState: { location: suite.LocationLobby },
+      });
+      assert.equal(clearedOnLocationEdit.sceneState.placeType, null);
+      assert.deepEqual(clearedOnLocationEdit.sceneState.dealtStreetLife, []);
+      assert.deepEqual(clearedOnLocationEdit.sceneState.ambienceDeck, []);
+      assert.deepEqual(clearedOnLocationEdit.sceneState.lastTurnAmbience, []);
+
+      const explicitPlaceOnLocationEdit = store.updateCampaign(activePoolCampaign.id, {
+        sceneState: { location: suite.LocationRooftop, placeType: suite.PlaceLobby },
+      });
+      assert.equal(explicitPlaceOnLocationEdit.sceneState.placeType, suite.PlaceLobby);
+
+      const clearedOnSettingEdit = store.updateCampaign(activePoolCampaign.id, {
+        sceneState: { setting: SceneSetting.Outdoors },
+      });
+      assert.equal(clearedOnSettingEdit.sceneState.placeType, null);
+      assert.deepEqual(clearedOnSettingEdit.sceneState.ambienceDeck, []);
+
+      store.updateCampaign(activePoolCampaign.id, {
+        sceneState: {
+          location: suite.LocationOffice,
+          setting: SceneSetting.Indoors,
+          placeType: suite.PlaceOffice,
+          dealtStreetLife: [suite.StrokeOne],
+          ambienceDeck: [suite.StrokeTwo],
+          lastTurnAmbience: [suite.StrokeOne],
+        },
+      });
+      const clearedOnPlaceNull = store.updateCampaign(activePoolCampaign.id, {
+        sceneState: { placeType: null },
+      });
+      assert.equal(clearedOnPlaceNull.sceneState.placeType, null);
+      assert.deepEqual(clearedOnPlaceNull.sceneState.dealtStreetLife, []);
+      assert.deepEqual(clearedOnPlaceNull.sceneState.ambienceDeck, []);
+      assert.deepEqual(clearedOnPlaceNull.sceneState.lastTurnAmbience, []);
+
+      store.updateCampaign(activePoolCampaign.id, {
+        sceneState: {
+          location: suite.LocationOffice,
+          setting: SceneSetting.Indoors,
+          placeType: suite.PlaceOffice,
+          dealtStreetLife: [suite.StrokeOne],
+          ambienceDeck: [suite.StrokeTwo],
+          lastTurnAmbience: [suite.StrokeOne],
+        },
+      });
+      const clearedDeckOnPlaceChange = store.updateCampaign(activePoolCampaign.id, {
+        sceneState: { location: suite.LocationRooftop, placeType: suite.PlaceLobby },
+      });
+      assert.equal(clearedDeckOnPlaceChange.sceneState.placeType, suite.PlaceLobby);
+      assert.deepEqual(clearedDeckOnPlaceChange.sceneState.dealtStreetLife, []);
+      assert.deepEqual(clearedDeckOnPlaceChange.sceneState.ambienceDeck, []);
+      assert.deepEqual(clearedDeckOnPlaceChange.sceneState.lastTurnAmbience, []);
+
+      assert.throws(
+        () => store.updateCampaign(activePoolCampaign.id, { sceneState: { placeType: suite.NonePlacePadded } }),
+        RangeError,
+      );
+      assert.throws(
+        () => store.updateCampaign(activePoolCampaign.id, {
+          sceneState: { placeType: suite.FillerChar.repeat(suite.OverflowPlaceLength) },
+        }),
+        RangeError,
+      );
+      for (const badPlace of suite.BadPlaceTypes) {
+        assert.throws(
+          () => store.updateCampaign(activePoolCampaign.id, { sceneState: { placeType: badPlace } }),
+          RangeError,
+        );
+      }
+
+      const tooManyStrokes = Array.from(
+        { length: suite.TooManyStrokesCount },
+        (unused, index) => `${suite.StrokeItemPrefix}${index}`,
+      );
+      for (const listField of suite.StrokeListFields) {
+        assert.throws(
+          () => store.updateCampaign(activePoolCampaign.id, {
+            sceneState: { placeType: suite.PlaceOffice, [listField]: tooManyStrokes },
+          }),
+          RangeError,
+        );
+        assert.throws(
+          () => store.updateCampaign(activePoolCampaign.id, {
+            sceneState: {
+              placeType: suite.PlaceOffice,
+              [listField]: [suite.FillerChar.repeat(suite.OverflowStrokeLength)],
+            },
+          }),
+          RangeError,
+        );
+        for (const badStroke of suite.BadStrokes) {
+          assert.throws(
+            () => store.updateCampaign(activePoolCampaign.id, {
+              sceneState: { placeType: suite.PlaceOffice, [listField]: [badStroke] },
+            }),
+            RangeError,
+          );
+        }
+      }
+    } finally {
+      store.close();
+    }
+  });
+
+  it('clears suspendedScene ambience when streetLifePools deletes or flips the active pool during a flashback', () => {
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({
+        title: suite.CampaignTitleExplicit,
+        streetLifePools: [
+          {
+            label: suite.PlaceOffice,
+            setting: SceneSetting.Indoors,
+            lines: [suite.StrokeOne, suite.StrokeTwo, suite.StrokeThree],
+          },
+          {
+            label: suite.PlaceCity,
+            setting: SceneSetting.Outdoors,
+            lines: [suite.StrokeOutdoor],
+          },
+        ],
+      });
+      const castMember = store.createCharacter(campaign.id, {
+        slug: suite.CastSlug,
+        name: suite.CastName,
+        isPlayer: false,
+      });
+      store.updateCampaign(campaign.id, {
+        sceneState: {
+          location: suite.LocationOffice,
+          setting: SceneSetting.Indoors,
+          placeType: suite.PlaceOffice,
+          dealtStreetLife: [suite.StrokeOne],
+          ambienceDeck: [suite.StrokeTwo, suite.StrokeThree],
+          lastTurnAmbience: [suite.StrokeOne],
+        },
+      });
+      store.startFlashback({
+        campaignId: campaign.id,
+        mode: FlashbackMode.Private,
+        povCharacterId: castMember.id,
+        povName: castMember.name,
+        location: suite.LocationFlashback,
+        castIds: [castMember.id],
+      });
+
+      const deletedPoolMidFlashback = store.updateCampaign(campaign.id, {
+        streetLifePools: [
+          {
+            label: suite.PlaceCity,
+            setting: SceneSetting.Outdoors,
+            lines: [suite.StrokeOutdoor],
+          },
+        ],
+      });
+      assert.equal(deletedPoolMidFlashback.sceneState.flashback.suspendedScene.placeType, null);
+      assert.deepEqual(deletedPoolMidFlashback.sceneState.flashback.suspendedScene.dealtStreetLife, []);
+      assert.deepEqual(deletedPoolMidFlashback.sceneState.flashback.suspendedScene.ambienceDeck, []);
+      assert.deepEqual(deletedPoolMidFlashback.sceneState.flashback.suspendedScene.lastTurnAmbience, []);
+
+      const restoredAfterDelete = store.restoreSuspendedFlashback(campaign.id).campaign;
+      assert.equal(restoredAfterDelete.sceneState.placeType, null);
+      assert.deepEqual(restoredAfterDelete.sceneState.dealtStreetLife, []);
+      assert.deepEqual(restoredAfterDelete.sceneState.ambienceDeck, []);
+      assert.deepEqual(restoredAfterDelete.sceneState.lastTurnAmbience, []);
+
+      store.updateCampaign(campaign.id, {
+        streetLifePools: [
+          {
+            label: suite.PlaceOffice,
+            setting: SceneSetting.Indoors,
+            lines: [suite.StrokeOne, suite.StrokeTwo],
+          },
+        ],
+        sceneState: {
+          location: suite.LocationOffice,
+          setting: SceneSetting.Indoors,
+          placeType: suite.PlaceOffice,
+          dealtStreetLife: [suite.StrokeOne],
+          ambienceDeck: [suite.StrokeTwo],
+          lastTurnAmbience: [suite.StrokeOne],
+        },
+      });
+      store.startFlashback({
+        campaignId: campaign.id,
+        mode: FlashbackMode.Private,
+        povCharacterId: castMember.id,
+        povName: castMember.name,
+        location: suite.LocationFlashback,
+        castIds: [castMember.id],
+      });
+
+      const flippedSettingMidFlashback = store.updateCampaign(campaign.id, {
+        streetLifePools: [
+          {
+            label: suite.PlaceOffice,
+            setting: SceneSetting.Outdoors,
+            lines: [suite.StrokeOne],
+          },
+        ],
+      });
+      assert.equal(flippedSettingMidFlashback.sceneState.flashback.suspendedScene.placeType, null);
+      assert.deepEqual(flippedSettingMidFlashback.sceneState.flashback.suspendedScene.ambienceDeck, []);
+
+      const restoredAfterFlip = store.restoreSuspendedFlashback(campaign.id).campaign;
+      assert.equal(restoredAfterFlip.sceneState.placeType, null);
+      assert.deepEqual(restoredAfterFlip.sceneState.ambienceDeck, []);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('defaults ambience fields on flashback.suspendedScene when reading legacy mid-flashback scene state', () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    tempDirs.push(tempDir);
+    const dbPath = path.join(tempDir, suite.DbName);
+    let campaignId;
+
+    const store = new SqliteStore(dbPath);
+    try {
+      const campaign = store.createCampaign({ title: suite.CampaignTitleExplicit });
+      campaignId = campaign.id;
+      const castMember = store.createCharacter(campaignId, {
+        slug: suite.CastSlug,
+        name: suite.CastName,
+        isPlayer: false,
+      });
+      store.startFlashback({
+        campaignId,
+        mode: FlashbackMode.Private,
+        povCharacterId: castMember.id,
+        povName: castMember.name,
+        location: suite.LocationFlashback,
+        castIds: [castMember.id],
+      });
+    } finally {
+      store.close();
+    }
+
+    const rawDb = new DatabaseSync(dbPath);
+    try {
+      const row = rawDb.prepare(suite.SelectSceneStateSql).get(campaignId);
+      const parsed = JSON.parse(row.scene_state_json);
+      delete parsed.placeType;
+      delete parsed.dealtStreetLife;
+      delete parsed.ambienceDeck;
+      delete parsed.lastTurnAmbience;
+      delete parsed.flashback.suspendedScene.placeType;
+      delete parsed.flashback.suspendedScene.dealtStreetLife;
+      delete parsed.flashback.suspendedScene.ambienceDeck;
+      delete parsed.flashback.suspendedScene.lastTurnAmbience;
+      rawDb.prepare(suite.UpdateSceneStateSql).run(JSON.stringify(parsed), campaignId);
+    } finally {
+      rawDb.close();
+    }
+
+    const reopened = new SqliteStore(dbPath);
+    try {
+      const hydrated = reopened.getCampaign(campaignId);
+      assert.equal(hydrated.sceneState.placeType, null);
+      assert.deepEqual(hydrated.sceneState.dealtStreetLife, []);
+      assert.deepEqual(hydrated.sceneState.ambienceDeck, []);
+      assert.deepEqual(hydrated.sceneState.lastTurnAmbience, []);
+      assert.equal(hydrated.sceneState.flashback.suspendedScene.placeType, null);
+      assert.deepEqual(hydrated.sceneState.flashback.suspendedScene.dealtStreetLife, []);
+      assert.deepEqual(hydrated.sceneState.flashback.suspendedScene.ambienceDeck, []);
+      assert.deepEqual(hydrated.sceneState.flashback.suspendedScene.lastTurnAmbience, []);
+
+      const exited = reopened.restoreSuspendedFlashback(campaignId).campaign;
+      assert.equal(exited.sceneState.flashback, null);
+      assert.equal(exited.sceneState.placeType, null);
+      assert.deepEqual(exited.sceneState.ambienceDeck, []);
+    } finally {
+      reopened.close();
     }
   });
 });

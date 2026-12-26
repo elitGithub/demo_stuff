@@ -677,8 +677,8 @@ Separate observation log for defects, model quirks, and continuity leaks spotted
 ### GF-44, further hits (2026-12-25)
 - Both campaigns after the reset, every turn: *Everyday Ecstasy* 1,400 to 2,000 characters to inputs of 94 to 665; *Echoes of Eldoria* 1,400 to 2,600 to inputs of 62 to 264, with one cast member (Bram Oakhart) writing 1,360 to 1,800 characters every turn, including a turn in which the player spoke to nobody. A larger narrator model removed the self-copying and left the size as it was.
 
-### GF-60 — Background ambience reverts to vanilla modern life without OOC nudges, and clones verbatim across turns when nudged
-- **Status:** Plan approved by operator 2026-12-26 (`docs/superpowers/plans/2026-12-26-ambience-pools-and-explicit-initiative.md`, Draft 2); **Task 1 (Enums, Stock Pools, Validation & Schema v30 Store Foundation) in progress**.
+### GF-61 — Background ambience reverts to vanilla modern life without OOC nudges, and clones verbatim across turns when nudged
+- **Status:** Plan approved by operator 2026-12-26 (`docs/superpowers/plans/2026-12-26-ambience-pools-and-explicit-initiative.md`, Draft 2, rebased to Schema v31 after `ca859bb` claimed Schema v30 / `GF-60`); **Task 1 Done / Commit-ready 2026-12-27** (Fix Round 1 scoped `Gemini Carbon (High)` re-review clean `0H / 0M / 0L / 0N`; awaiting operator commit before Task 2).
 - **Hits:** 8 turns across 3 scenes (plus `GF-41` resurfaced on `#118`, `#120`, `#132`)
 - **Source:** `local/reply-logs/everyday-ecstasy-a086edf3.jsonl`, `#108`–`#162` (2026-12-25 19:30Z to 2026-12-26 18:07Z, 27 committed turns on the turn-brief + scene-sheets engine).
 - **What the data shows:**

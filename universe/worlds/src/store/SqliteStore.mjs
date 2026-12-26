@@ -22,10 +22,12 @@ import { LibraryStore } from './LibraryStore.mjs';
 import { PlainObjectCheck } from './PlainObjectCheck.mjs';
 import { RuleDefaults } from './RuleDefaults.mjs';
 import { SchemaUpgrades } from './SchemaUpgrades.mjs';
+import { WorldDefaultPool } from './WorldDefaultPool.mjs';
 import { WorldDefaults } from './WorldDefaults.mjs';
 import { WorldStateEntityResolver } from './WorldStateEntityResolver.mjs';
 import { WorldStateStore } from './WorldStateStore.mjs';
 import { WorldTemplate } from './WorldTemplate.mjs';
+import { AmbienceCadence } from './enums/AmbienceCadence.mjs';
 import { AvatarToken } from './enums/AvatarToken.mjs';
 import { BusyLevel } from './enums/BusyLevel.mjs';
 import { CampaignType } from './enums/CampaignType.mjs';
@@ -149,6 +151,35 @@ export class SqliteStore {
       SecretNotes: 'secretNotes',
     }),
     GlossaryContentRequiredError: 'At least one of definition, deepNotes, or secretNotes must be non-empty.',
+    Transcript: Object.freeze({
+      DefaultRadius: 2,
+      MinRadius: 0,
+      MaxRadius: 10,
+      BeatBatchSize: 400,
+      Placeholder: '?',
+      PlaceholderJoin: ', ',
+      Zero: 0,
+      One: 1,
+      NumberType: 'number',
+      TurnIdField: 'turnId',
+      RadiusTypeError: 'radius must be a number.',
+      RadiusRangeError: 'radius must be an integer between 0 and 10.',
+      SelectTargetTurnSql:
+        'SELECT id, seq, role, mode, scene_number, flashback_id, raw_text, witness_ids_json, scene_state_before_json FROM turns WHERE campaign_id = ? AND id = ?',
+      SelectPresentBeforeSql:
+        'SELECT id, seq, role, mode, scene_number, flashback_id, raw_text, witness_ids_json, scene_state_before_json FROM turns WHERE campaign_id = ? AND flashback_id IS NULL AND seq < ? ORDER BY seq DESC LIMIT ?',
+      SelectPresentAfterSql:
+        'SELECT id, seq, role, mode, scene_number, flashback_id, raw_text, witness_ids_json, scene_state_before_json FROM turns WHERE campaign_id = ? AND flashback_id IS NULL AND seq > ? ORDER BY seq ASC LIMIT ?',
+      SelectFlashbackBeforeSql:
+        'SELECT id, seq, role, mode, scene_number, flashback_id, raw_text, witness_ids_json, scene_state_before_json FROM turns WHERE campaign_id = ? AND flashback_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?',
+      SelectFlashbackAfterSql:
+        'SELECT id, seq, role, mode, scene_number, flashback_id, raw_text, witness_ids_json, scene_state_before_json FROM turns WHERE campaign_id = ? AND flashback_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?',
+      SelectAllTranscriptTurnsSql:
+        'SELECT id, seq, role, mode, scene_number, flashback_id, raw_text, witness_ids_json, scene_state_before_json FROM turns WHERE campaign_id = ? ORDER BY seq ASC',
+      SelectBeatsPrefixSql:
+        'SELECT id, turn_id, seq, speaker_type, character_id, speaker_name, text, witness_ids_json, mind_packet_json, scene_line FROM beats WHERE turn_id IN (',
+      SelectBeatsSuffixSql: ') ORDER BY turn_id ASC, seq ASC',
+    }),
     HookMessages: Object.freeze({
       CapReached: 'Campaign has reached the maximum of 50 hooks.',
       HooksArrayType: 'hooks must be an array.',
@@ -299,9 +330,33 @@ export class SqliteStore {
       CampaignModelSettings.Settings.SamplingKey,
       'worldDefault',
       'worldDefaultVariants',
+      'ambienceCadence',
+      'streetLifePools',
     ]),
     WorldDefaultKey: 'worldDefault',
     WorldDefaultVariantsKey: 'worldDefaultVariants',
+    AmbienceCadenceKey: 'ambienceCadence',
+    StreetLifePoolsKey: 'streetLifePools',
+    AmbienceCadenceTypeError: 'ambienceCadence must be a string.',
+    AmbienceCadenceInvalidError: 'ambienceCadence must be a valid AmbienceCadence.',
+    UpdateCampaignStreetLifePoolsSql: 'UPDATE campaigns SET street_life_pools_json = ?, updated_at = ? WHERE id = ?',
+    EmptyFrozenArray: Object.freeze([]),
+    SceneAmbienceFields: Object.freeze({
+      DealtStreetLife: 'sceneState.dealtStreetLife',
+      AmbienceDeck: 'sceneState.ambienceDeck',
+      LastTurnAmbience: 'sceneState.lastTurnAmbience',
+    }),
+    PlaceTypeTypeError: 'sceneState.placeType must be null or a string.',
+    PlaceTypeWellFormedError: 'sceneState.placeType must be well-formed text.',
+    PlaceTypeForbiddenError: 'sceneState.placeType must not contain <, >, |, or control characters.',
+    PlaceTypeLengthError: 'sceneState.placeType must be at most 60 characters.',
+    PlaceTypeNoneError: 'sceneState.placeType must not be "none".',
+    MustBeArraySuffix: ' must be an array.',
+    MustContainStringsSuffix: ' must contain strings.',
+    StrokeListMaxSuffix: ' must contain at most 50 entries.',
+    StrokeWellFormedSuffix: ' entries must be well-formed text.',
+    StrokeForbiddenSuffix: ' entries must not contain <, >, or control characters.',
+    StrokeLengthSuffix: ' entries must be at most 240 characters.',
     CreateCampaignOptionKeys: Object.freeze(['copyWorldDefaults']),
     CreateCampaignOptionsMessage: 'createCampaign options must be a plain object with no key but copyWorldDefaults.',
     CopyWorldDefaultsTypeMessage: 'copyWorldDefaults must be a boolean.',
@@ -420,6 +475,8 @@ export class SqliteStore {
       CampaignModelSettings.Settings.ModelsKey,
       CampaignModelSettings.Settings.SamplingKey,
       'worldDefault',
+      'ambienceCadence',
+      'streetLifePools',
     ]),
     WizardCharacterOptionalFields: Object.freeze([
       'aliases',
@@ -888,8 +945,9 @@ export class SqliteStore {
       prose_sample, content_ceiling, refusal_policy, director_initiative, player_character_id, scene_state_json,
       encounter_public_odds, encounter_private_odds, scribe_interval, brain_auto_apply, time_roll_odds,
       campaign_type, encounter_config_json, models_json, sampling_json, visual_style_json,
-      world_state_migrated_at, relationships_restructured_at, world_default, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      world_state_migrated_at, relationships_restructured_at, world_default,
+      ambience_cadence, street_life_pools_json, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     UpdateCampaignWorldStateMigratedAtSql:
       'UPDATE campaigns SET world_state_migrated_at = ?, updated_at = ? WHERE id = ?',
     UpdateCampaignRelationshipsRestructuredAtSql:
@@ -924,7 +982,8 @@ export class SqliteStore {
           refusal_policy = ?, director_initiative = ?, player_character_id = ?, scene_state_json = ?,
           encounter_config_json = ?, encounter_public_odds = ?, encounter_private_odds = ?,
           scribe_interval = ?, brain_auto_apply = ?, time_roll_odds = ?, models_json = ?, sampling_json = ?,
-          visual_style_json = ?, world_default = ?, updated_at = ?
+          visual_style_json = ?, world_default = ?, ambience_cadence = ?, street_life_pools_json = ?,
+          updated_at = ?
       WHERE id = ?`,
     SelectSummaryCharacterSql: `SELECT id AS character_id, campaign_id, name, tier, is_player, archived
       FROM characters
@@ -1772,6 +1831,10 @@ export class SqliteStore {
       sceneType: SceneType.Public,
       busyLevel: null,
       setting: null,
+      placeType: null,
+      dealtStreetLife: SqliteStore.Settings.EmptyFrozenArray,
+      ambienceDeck: SqliteStore.Settings.EmptyFrozenArray,
+      lastTurnAmbience: SqliteStore.Settings.EmptyFrozenArray,
       facts: Object.freeze([]),
       presentIds: [],
       remoteIds: [],
@@ -1816,6 +1879,15 @@ export class SqliteStore {
     const visualStyle = CampaignVisualStyle.normalize(dto.visualStyle);
     const worldDefault = this.#worldDefaults.requireSetKey(dto.worldDefault ?? null);
     const worldDefaultVariants = this.#worldDefaults.requireVariants(worldDefault, dto.worldDefaultVariants);
+    const ambienceCadence = this.#validateAmbienceCadence(dto.ambienceCadence, AmbienceCadence.Default);
+    let streetLifePools;
+    if (dto.streetLifePools !== undefined) {
+      streetLifePools = WorldDefaults.normalizePools(dto.streetLifePools);
+    } else if (copyWorldDefaults && worldDefault !== null) {
+      streetLifePools = this.#worldDefaults.setByKey(worldDefault).pools;
+    } else {
+      streetLifePools = SqliteStore.Settings.EmptyFrozenArray;
+    }
 
     const campaignId = randomUUID();
     const now = new Date().toISOString();
@@ -1848,6 +1920,8 @@ export class SqliteStore {
         now,
         now,
         worldDefault,
+        ambienceCadence,
+        JSON.stringify(streetLifePools),
         now,
         now,
       );
@@ -2016,6 +2090,8 @@ export class SqliteStore {
       CampaignModelSettings.Settings.ModelsKey,
       CampaignModelSettings.Settings.SamplingKey,
       SqliteStore.Settings.WorldDefaultKey,
+      SqliteStore.Settings.AmbienceCadenceKey,
+      SqliteStore.Settings.StreetLifePoolsKey,
     ]);
     for (const patchKey of Object.keys(patch)) {
       if (!allowedKeys.has(patchKey)) {
@@ -2080,8 +2156,15 @@ export class SqliteStore {
         playerCharacterId = patch.playerCharacterId;
       }
       let sceneState = existing.sceneState;
+      let clearSceneAmbience = false;
       if (patch.sceneState !== undefined) {
         sceneState = this.#normalizeSceneState(patch.sceneState, existing.sceneState);
+        const locationChanged =
+          sceneState.location.trim().toLowerCase() !== existing.sceneState.location.trim().toLowerCase();
+        const settingChanged = sceneState.setting !== existing.sceneState.setting;
+        if ((locationChanged || settingChanged) && patch.sceneState.placeType === undefined) {
+          clearSceneAmbience = true;
+        }
       }
       if (
         existing.campaignType === CampaignType.Solo &&
@@ -2147,6 +2230,38 @@ export class SqliteStore {
       if (patch.worldDefault !== undefined) {
         worldDefault = this.#worldDefaults.requireSetKey(patch.worldDefault);
       }
+      const ambienceCadence = this.#validateAmbienceCadence(patch.ambienceCadence, existing.ambienceCadence);
+      let streetLifePools = existing.streetLifePools;
+      if (patch.streetLifePools !== undefined) {
+        streetLifePools = WorldDefaults.normalizePools(patch.streetLifePools);
+      }
+      if (clearSceneAmbience) {
+        sceneState = {
+          ...sceneState,
+          placeType: null,
+          dealtStreetLife: SqliteStore.Settings.EmptyFrozenArray,
+          ambienceDeck: SqliteStore.Settings.EmptyFrozenArray,
+          lastTurnAmbience: SqliteStore.Settings.EmptyFrozenArray,
+        };
+      }
+      if (patch.streetLifePools !== undefined) {
+        sceneState = this.#clearMismatchedSceneAmbience(sceneState, streetLifePools);
+        if (sceneState.flashback !== null && CharacterCard.isPlainObject(sceneState.flashback.suspendedScene)) {
+          const nextSuspendedScene = this.#clearMismatchedSceneAmbience(
+            sceneState.flashback.suspendedScene,
+            streetLifePools,
+          );
+          if (nextSuspendedScene !== sceneState.flashback.suspendedScene) {
+            sceneState = {
+              ...sceneState,
+              flashback: {
+                ...sceneState.flashback,
+                suspendedScene: nextSuspendedScene,
+              },
+            };
+          }
+        }
+      }
 
       const now = new Date().toISOString();
       this.#db.prepare(SqliteStore.Settings.UpdateCampaignSql).run(
@@ -2173,6 +2288,8 @@ export class SqliteStore {
         JSON.stringify(sampling),
         JSON.stringify(visualStyle),
         worldDefault,
+        ambienceCadence,
+        JSON.stringify(streetLifePools),
         now,
         campaignId,
       );
@@ -4651,6 +4768,68 @@ export class SqliteStore {
     const beatsByTurnId = this.#loadBeatsForTurnIds(turnIds);
     const sceneImagesByTurnId = this.#loadSceneImagesForTurnIds(campaignId, turnIds);
     return rows.map((row) => this.#mapTurn(row, beatsByTurnId.get(row.id), sceneImagesByTurnId.get(row.id)));
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {string} turnId
+   * @param {number} [radius]
+   * @returns {Readonly<{targetTurn: Readonly<object>, turns: ReadonlyArray<Readonly<object>>}> | null}
+   * @throws {TypeError | RangeError | SyntaxError}
+   */
+  getTurnContextWindow(campaignId, turnId, radius = SqliteStore.Settings.Transcript.DefaultRadius) {
+    const settings = SqliteStore.Settings;
+    const transcript = settings.Transcript;
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    this.#validateNonEmptyString(turnId, transcript.TurnIdField);
+    if (typeof radius !== transcript.NumberType) {
+      throw new TypeError(transcript.RadiusTypeError);
+    }
+    if (!Number.isInteger(radius) || radius < transcript.MinRadius || radius > transcript.MaxRadius) {
+      throw new RangeError(transcript.RadiusRangeError);
+    }
+    const targetRow = this.#db.prepare(transcript.SelectTargetTurnSql).get(campaignId, turnId);
+    if (targetRow === undefined) {
+      return null;
+    }
+    let beforeRows = [];
+    let afterRows = [];
+    if (radius > transcript.Zero) {
+      if (targetRow.flashback_id === null) {
+        beforeRows = this.#db
+          .prepare(transcript.SelectPresentBeforeSql)
+          .all(campaignId, targetRow.seq, radius)
+          .reverse();
+        afterRows = this.#db
+          .prepare(transcript.SelectPresentAfterSql)
+          .all(campaignId, targetRow.seq, radius);
+      } else {
+        beforeRows = this.#db
+          .prepare(transcript.SelectFlashbackBeforeSql)
+          .all(campaignId, targetRow.flashback_id, targetRow.seq, radius)
+          .reverse();
+        afterRows = this.#db
+          .prepare(transcript.SelectFlashbackAfterSql)
+          .all(campaignId, targetRow.flashback_id, targetRow.seq, radius);
+      }
+    }
+    const combinedRows = [...beforeRows, targetRow, ...afterRows];
+    const turns = this.#hydrateTranscriptTurns(combinedRows);
+    const targetTurn = turns[beforeRows.length];
+    return Object.freeze({ targetTurn, turns });
+  }
+
+  /**
+   * @param {string} campaignId
+   * @returns {ReadonlyArray<Readonly<object>>}
+   * @throws {RangeError | SyntaxError}
+   */
+  listTranscriptTurns(campaignId) {
+    const settings = SqliteStore.Settings;
+    const transcript = settings.Transcript;
+    this.#validateNonEmptyString(campaignId, settings.CampaignIdField);
+    const rows = this.#db.prepare(transcript.SelectAllTranscriptTurnsSql).all(campaignId);
+    return this.#hydrateTranscriptTurns(rows);
   }
 
   /**
@@ -8361,23 +8540,45 @@ export class SqliteStore {
 
   /**
    * @param {string} campaignId
-   * @returns {{copied: number, skippedWorldDefaultHeadings: string[]} | null}
+   * @returns {{copied: number, skippedWorldDefaultHeadings: string[], poolsCopied: number, campaign: object} | null}
    * @throws {Error}
    */
   copyWorldDefaults(campaignId) {
+    const settings = SqliteStore.Settings;
     const campaign = this.getCampaign(campaignId);
     if (campaign === null) {
       return null;
     }
     const setKey = campaign.worldDefault;
     if (setKey === null) {
-      throw new RangeError(SqliteStore.Settings.NoWorldDefaultMessage);
+      throw new RangeError(settings.NoWorldDefaultMessage);
     }
-    return this.#runTransaction(() => this.#copyWorldDefaultHeadings(
-      campaignId,
-      setKey,
-      this.#worldDefaults.requireVariants(setKey, undefined),
-    ));
+    return this.#runTransaction(() => {
+      const { copied, skippedWorldDefaultHeadings } = this.#copyWorldDefaultHeadings(
+        campaignId,
+        setKey,
+        this.#worldDefaults.requireVariants(setKey, undefined),
+      );
+      let poolsCopied = settings.ZeroValue;
+      if (campaign.streetLifePools.length === settings.ZeroValue) {
+        const defaultPools = this.#worldDefaults.setByKey(setKey).pools;
+        if (defaultPools.length > settings.ZeroValue) {
+          this.#db.prepare(settings.UpdateCampaignStreetLifePoolsSql).run(
+            JSON.stringify(defaultPools),
+            new Date().toISOString(),
+            campaignId,
+          );
+          this.#bumpChangeSeq();
+          poolsCopied = defaultPools.length;
+        }
+      }
+      return {
+        copied,
+        skippedWorldDefaultHeadings,
+        poolsCopied,
+        campaign: this.getCampaign(campaignId),
+      };
+    });
   }
 
   /**
@@ -9408,6 +9609,14 @@ export class SqliteStore {
       const skippedWorldDefaultHeadings = worldDefault === null
         ? []
         : this.#copyWorldDefaultHeadings(campaignId, worldDefault, worldDefaultVariants).skippedWorldDefaultHeadings;
+      if (payload.streetLifePools === undefined && worldDefault !== null) {
+        const defaultPools = this.#worldDefaults.setByKey(worldDefault).pools;
+        this.#db.prepare(settings.UpdateCampaignStreetLifePoolsSql).run(
+          JSON.stringify(defaultPools),
+          new Date().toISOString(),
+          campaignId,
+        );
+      }
 
       for (const hookText of hookDrafts) {
         this.createCampaignHook(campaignId, { text: hookText });
@@ -9575,6 +9784,10 @@ export class SqliteStore {
 
       if (draftId !== null) {
         this.#db.prepare(settings.DeleteBuilderDraftSql).run(draftId);
+      }
+
+      if (payload.streetLifePools === undefined && worldDefault !== null) {
+        finalCampaign = this.getCampaign(campaignId);
       }
 
       const hydratedById = new Map(
@@ -10121,7 +10334,7 @@ export class SqliteStore {
    * @param {unknown} input
    * @param {Record<string, unknown> | null} baseState
    * @param {boolean} [allowNestedFlashback]
-   * @returns {{sceneNumber: number, day: number, timeLabel: string, slotMinutes: number, dayOfWeek: string | null, location: string, sceneType: string, busyLevel: string | null, setting: string | null, facts: ReadonlyArray<{key: string, text: string}>, presentIds: Array<string>, remoteIds: Array<string>, offscreenNotes: Record<string, string>, activeWalkOns: Array<string>, style: string, pinnedStyle: string | null, flashback: object | null}}
+   * @returns {{sceneNumber: number, day: number, timeLabel: string, slotMinutes: number, dayOfWeek: string | null, location: string, sceneType: string, busyLevel: string | null, setting: string | null, placeType: string | null, dealtStreetLife: ReadonlyArray<string>, ambienceDeck: ReadonlyArray<string>, lastTurnAmbience: ReadonlyArray<string>, facts: ReadonlyArray<{key: string, text: string}>, presentIds: Array<string>, remoteIds: Array<string>, offscreenNotes: Record<string, string>, activeWalkOns: Array<string>, style: string, pinnedStyle: string | null, flashback: object | null}}
    * @throws {Error}
    */
   #normalizeSceneState(input, baseState, allowNestedFlashback = true) {
@@ -10193,6 +10406,56 @@ export class SqliteStore {
       SceneSetting.label(merged.setting);
       setting = merged.setting;
     }
+
+    const poolSettings = WorldDefaults.Settings;
+    let placeType = null;
+    if (merged.placeType !== undefined && merged.placeType !== null) {
+      if (typeof merged.placeType !== SqliteStore.Settings.StringType) {
+        throw new TypeError(SqliteStore.Settings.PlaceTypeTypeError);
+      }
+      if (!merged.placeType.isWellFormed()) {
+        throw new RangeError(SqliteStore.Settings.PlaceTypeWellFormedError);
+      }
+      if (poolSettings.LabelForbiddenPattern.test(merged.placeType)) {
+        throw new RangeError(SqliteStore.Settings.PlaceTypeForbiddenError);
+      }
+      const trimmedPlaceType = merged.placeType.trim();
+      if (trimmedPlaceType.length > SqliteStore.Settings.ZeroValue) {
+        if (Array.from(trimmedPlaceType).length > poolSettings.MaxPoolLabelLength) {
+          throw new RangeError(SqliteStore.Settings.PlaceTypeLengthError);
+        }
+        if (trimmedPlaceType.toLowerCase() === poolSettings.NoneLabel) {
+          throw new RangeError(SqliteStore.Settings.PlaceTypeNoneError);
+        }
+        placeType = trimmedPlaceType;
+      }
+    }
+    const basePlaceFolded =
+      baseState !== null && typeof baseState.placeType === SqliteStore.Settings.StringType
+        ? baseState.placeType.trim().toLowerCase()
+        : SqliteStore.Settings.EmptyText;
+    const placeTypeChanged =
+      baseState !== null &&
+      input.placeType !== undefined &&
+      (placeType ?? SqliteStore.Settings.EmptyText).toLowerCase() !== basePlaceFolded;
+    const rawDealt = placeTypeChanged && input.dealtStreetLife === undefined ? undefined : merged.dealtStreetLife;
+    const rawDeck = placeTypeChanged && input.ambienceDeck === undefined ? undefined : merged.ambienceDeck;
+    const rawLastTurn = placeTypeChanged && input.lastTurnAmbience === undefined ? undefined : merged.lastTurnAmbience;
+    const validatedDealt = this.#normalizeSceneStrokeList(
+      rawDealt,
+      SqliteStore.Settings.SceneAmbienceFields.DealtStreetLife,
+    );
+    const validatedDeck = this.#normalizeSceneStrokeList(
+      rawDeck,
+      SqliteStore.Settings.SceneAmbienceFields.AmbienceDeck,
+    );
+    const validatedLastTurn = this.#normalizeSceneStrokeList(
+      rawLastTurn,
+      SqliteStore.Settings.SceneAmbienceFields.LastTurnAmbience,
+    );
+    const dealtStreetLife = placeType === null ? SqliteStore.Settings.EmptyFrozenArray : validatedDealt;
+    const ambienceDeck = placeType === null ? SqliteStore.Settings.EmptyFrozenArray : validatedDeck;
+    const lastTurnAmbience = placeType === null ? SqliteStore.Settings.EmptyFrozenArray : validatedLastTurn;
 
     const factsList = [];
     if (merged.facts !== undefined) {
@@ -10377,6 +10640,10 @@ export class SqliteStore {
       sceneType: merged.sceneType,
       busyLevel,
       setting,
+      placeType,
+      dealtStreetLife,
+      ambienceDeck,
+      lastTurnAmbience,
       facts,
       presentIds,
       remoteIds,
@@ -10403,7 +10670,7 @@ export class SqliteStore {
 
   /**
    * @param {string} rawJson
-   * @returns {{sceneNumber: number, day: number, timeLabel: string, slotMinutes: number, dayOfWeek: string | null, location: string, sceneType: string, busyLevel: string | null, setting: string | null, facts: ReadonlyArray<{key: string, text: string}>, presentIds: Array<string>, remoteIds: Array<string>, offscreenNotes: Record<string, string>, activeWalkOns: Array<string>, style: string, pinnedStyle: string | null, flashback: object | null}}
+   * @returns {{sceneNumber: number, day: number, timeLabel: string, slotMinutes: number, dayOfWeek: string | null, location: string, sceneType: string, busyLevel: string | null, setting: string | null, placeType: string | null, dealtStreetLife: ReadonlyArray<string>, ambienceDeck: ReadonlyArray<string>, lastTurnAmbience: ReadonlyArray<string>, facts: ReadonlyArray<{key: string, text: string}>, presentIds: Array<string>, remoteIds: Array<string>, offscreenNotes: Record<string, string>, activeWalkOns: Array<string>, style: string, pinnedStyle: string | null, flashback: object | null}}
    * @throws {SyntaxError | TypeError | RangeError}
    */
   #parseSceneState(rawJson) {
@@ -10439,9 +10706,24 @@ export class SqliteStore {
         )
       : Object.freeze([]);
     const activeWalkOns = Array.isArray(parsed.activeWalkOns) ? parsed.activeWalkOns : [];
-    const flashback = parsed.flashback === undefined || parsed.flashback === null
-      ? null
-      : parsed.flashback;
+    const ambienceFields = this.#extractSceneAmbienceFields(parsed);
+    let flashback = null;
+    if (parsed.flashback !== undefined && parsed.flashback !== null) {
+      if (
+        CharacterCard.isPlainObject(parsed.flashback) &&
+        CharacterCard.isPlainObject(parsed.flashback.suspendedScene)
+      ) {
+        flashback = {
+          ...parsed.flashback,
+          suspendedScene: {
+            ...parsed.flashback.suspendedScene,
+            ...this.#extractSceneAmbienceFields(parsed.flashback.suspendedScene),
+          },
+        };
+      } else {
+        flashback = parsed.flashback;
+      }
+    }
     return {
       ...parsed,
       timeLabel,
@@ -10449,12 +10731,130 @@ export class SqliteStore {
       dayOfWeek,
       busyLevel,
       setting,
+      ...ambienceFields,
       facts,
       activeWalkOns,
       style: parsed.style === undefined ? SceneStyle.None : parsed.style,
       pinnedStyle: parsed.pinnedStyle === undefined ? null : parsed.pinnedStyle,
       flashback,
     };
+  }
+
+  /**
+   * @param {Record<string, unknown>} targetScene
+   * @param {ReadonlyArray<WorldDefaultPool>} streetLifePools
+   * @returns {Record<string, unknown>}
+   */
+  #clearMismatchedSceneAmbience(targetScene, streetLifePools) {
+    if (targetScene.placeType === null || typeof targetScene.placeType !== SqliteStore.Settings.StringType) {
+      return targetScene;
+    }
+    const foldedPlaceType = targetScene.placeType.trim().toLowerCase();
+    const matchedPool = streetLifePools.find(
+      (pool) => pool.label.trim().toLowerCase() === foldedPlaceType,
+    ) ?? null;
+    const settingConflicts =
+      matchedPool !== null &&
+      targetScene.setting !== null &&
+      matchedPool.setting !== targetScene.setting;
+    if (matchedPool !== null && !settingConflicts) {
+      return targetScene;
+    }
+    return {
+      ...targetScene,
+      placeType: null,
+      dealtStreetLife: SqliteStore.Settings.EmptyFrozenArray,
+      ambienceDeck: SqliteStore.Settings.EmptyFrozenArray,
+      lastTurnAmbience: SqliteStore.Settings.EmptyFrozenArray,
+    };
+  }
+
+  /**
+   * @param {unknown} rawValue
+   * @param {string} fieldName
+   * @returns {ReadonlyArray<string>}
+   * @throws {TypeError | RangeError}
+   */
+  #normalizeSceneStrokeList(rawValue, fieldName) {
+    const settings = SqliteStore.Settings;
+    const poolSettings = WorldDefaults.Settings;
+    if (rawValue === undefined) {
+      return settings.EmptyFrozenArray;
+    }
+    if (!Array.isArray(rawValue)) {
+      throw new TypeError(`${fieldName}${settings.MustBeArraySuffix}`);
+    }
+    if (rawValue.length > poolSettings.MaxLinesPerPool) {
+      throw new RangeError(`${fieldName}${settings.StrokeListMaxSuffix}`);
+    }
+    const items = [];
+    for (const entry of rawValue) {
+      if (typeof entry !== settings.StringType) {
+        throw new TypeError(`${fieldName}${settings.MustContainStringsSuffix}`);
+      }
+      if (!entry.isWellFormed()) {
+        throw new RangeError(`${fieldName}${settings.StrokeWellFormedSuffix}`);
+      }
+      if (poolSettings.LineForbiddenPattern.test(entry)) {
+        throw new RangeError(`${fieldName}${settings.StrokeForbiddenSuffix}`);
+      }
+      const trimmed = entry.trim();
+      if (Array.from(trimmed).length > poolSettings.MaxLineLength) {
+        throw new RangeError(`${fieldName}${settings.StrokeLengthSuffix}`);
+      }
+      if (trimmed.length > settings.ZeroValue) {
+        items.push(trimmed);
+      }
+    }
+    return Object.freeze(items);
+  }
+
+  /**
+   * @param {Record<string, unknown>} source
+   * @returns {{placeType: string | null, dealtStreetLife: ReadonlyArray<string>, ambienceDeck: ReadonlyArray<string>, lastTurnAmbience: ReadonlyArray<string>}}
+   */
+  #extractSceneAmbienceFields(source) {
+    const settings = SqliteStore.Settings;
+    const placeType = this.#isNonBlankString(source.placeType)
+      ? source.placeType.trim()
+      : null;
+    /**
+     * @param {unknown} rawList
+     * @returns {ReadonlyArray<string>}
+     */
+    const parseList = (rawList) => (
+      Array.isArray(rawList)
+        ? Object.freeze(
+            rawList
+              .filter((entry) => typeof entry === settings.StringType && entry.trim().length > settings.ZeroValue)
+              .map((entry) => entry.trim()),
+          )
+        : settings.EmptyFrozenArray
+    );
+    return {
+      placeType,
+      dealtStreetLife: parseList(source.dealtStreetLife),
+      ambienceDeck: parseList(source.ambienceDeck),
+      lastTurnAmbience: parseList(source.lastTurnAmbience),
+    };
+  }
+
+  /**
+   * @param {unknown} rawValue
+   * @param {string} fallback
+   * @returns {string}
+   * @throws {TypeError | RangeError}
+   */
+  #validateAmbienceCadence(rawValue, fallback) {
+    const settings = SqliteStore.Settings;
+    const value = rawValue === undefined ? fallback : rawValue;
+    if (typeof value !== settings.StringType) {
+      throw new TypeError(settings.AmbienceCadenceTypeError);
+    }
+    if (!AmbienceCadence.isValid(value)) {
+      throw new RangeError(settings.AmbienceCadenceInvalidError);
+    }
+    return value;
   }
 
   /**
@@ -10521,6 +10921,64 @@ export class SqliteStore {
       beatsByTurnId.get(row.turn_id).push(mappedBeat);
     }
     return beatsByTurnId;
+  }
+
+  /**
+   * @param {ReadonlyArray<Record<string, unknown>>} turnRows
+   * @returns {ReadonlyArray<Readonly<object>>}
+   * @throws {SyntaxError}
+   */
+  #hydrateTranscriptTurns(turnRows) {
+    const transcript = SqliteStore.Settings.Transcript;
+    if (turnRows.length === transcript.Zero) {
+      return Object.freeze([]);
+    }
+    const turnIds = turnRows.map((row) => row.id);
+    const beatsByTurnId = new Map();
+    for (const turnId of turnIds) {
+      beatsByTurnId.set(turnId, []);
+    }
+    for (let offset = transcript.Zero; offset < turnIds.length; offset += transcript.BeatBatchSize) {
+      const batchIds = turnIds.slice(offset, offset + transcript.BeatBatchSize);
+      const placeholders = batchIds.map(() => transcript.Placeholder).join(transcript.PlaceholderJoin);
+      const beatRows = this.#db
+        .prepare(`${transcript.SelectBeatsPrefixSql}${placeholders}${transcript.SelectBeatsSuffixSql}`)
+        .all(...batchIds);
+      for (const beatRow of beatRows) {
+        const parsedMindPacket = beatRow.mind_packet_json === null ? null : JSON.parse(beatRow.mind_packet_json);
+        const hydratedBeat = Object.freeze({
+          id: beatRow.id,
+          turnId: beatRow.turn_id,
+          seq: Number(beatRow.seq),
+          speakerType: beatRow.speaker_type,
+          characterId: beatRow.character_id,
+          speakerName: beatRow.speaker_name,
+          text: beatRow.text,
+          witnessIds: Object.freeze(JSON.parse(beatRow.witness_ids_json)),
+          thoughts: parsedMindPacket?.thoughts ?? null,
+          sceneLine: beatRow.scene_line === transcript.One,
+        });
+        beatsByTurnId.get(beatRow.turn_id).push(hydratedBeat);
+      }
+    }
+    const hydratedTurns = turnRows.map((turnRow) => {
+      const sceneStateBefore = turnRow.role === TurnRole.User && turnRow.scene_state_before_json !== null
+        ? JSON.parse(turnRow.scene_state_before_json)
+        : null;
+      return Object.freeze({
+        id: turnRow.id,
+        seq: Number(turnRow.seq),
+        role: turnRow.role,
+        mode: turnRow.mode,
+        sceneNumber: Number(turnRow.scene_number),
+        flashbackId: turnRow.flashback_id,
+        rawText: turnRow.raw_text,
+        witnessIds: Object.freeze(JSON.parse(turnRow.witness_ids_json)),
+        sceneStateBefore,
+        beats: Object.freeze(beatsByTurnId.get(turnRow.id) ?? []),
+      });
+    });
+    return Object.freeze(hydratedTurns);
   }
 
   /**
@@ -10826,6 +11284,23 @@ export class SqliteStore {
    * @throws {TypeError | RangeError | SyntaxError}
    */
   #mapCampaign(row, defaultSettings) {
+    const settings = SqliteStore.Settings;
+    const ambienceCadence = AmbienceCadence.isValid(row.ambience_cadence)
+      ? row.ambience_cadence
+      : AmbienceCadence.Default;
+    let streetLifePools = settings.EmptyFrozenArray;
+    if (typeof row.street_life_pools_json === settings.StringType) {
+      const parsedPools = JSON.parse(row.street_life_pools_json);
+      if (Array.isArray(parsedPools)) {
+        streetLifePools = Object.freeze(
+          parsedPools.map((pool) => new WorldDefaultPool({
+            label: pool.label,
+            setting: pool.setting,
+            lines: pool.lines,
+          })),
+        );
+      }
+    }
     return {
       id: row.id,
       title: row.title,
@@ -10861,6 +11336,8 @@ export class SqliteStore {
       worldStateLastTurnSeq: Number(row.world_state_last_turn_seq ?? SqliteStore.Settings.Zero),
       relationshipsRestructuredAt: row.relationships_restructured_at ?? null,
       worldDefault: row.world_default,
+      ambienceCadence,
+      streetLifePools,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };

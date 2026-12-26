@@ -45,7 +45,7 @@ const SUITE = Object.freeze({
   DayThree: 3,
   TurnSeqTen: 10,
   SchemaV27: 27,
-  LatestSchema: 30,
+  LatestSchema: 31,
   BrainModel: 'openai/gpt-4.1',
   TypeofString: 'string',
   EmptyText: '',

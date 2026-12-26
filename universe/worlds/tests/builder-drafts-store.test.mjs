@@ -11,6 +11,7 @@ import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
 import { SchemaUpgrades } from '../src/store/SchemaUpgrades.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { WorldTemplate } from '../src/store/WorldTemplate.mjs';
+import { AmbienceCadence } from '../src/store/enums/AmbienceCadence.mjs';
 import { BuilderSection } from '../src/store/enums/BuilderSection.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTemplateRole } from '../src/store/enums/CharacterTemplateRole.mjs';
@@ -21,7 +22,7 @@ const Fixture = Object.freeze({
   TempPrefix: 'worlds-builder-drafts-store-test-',
   FreshDbName: 'fresh-v16.sqlite',
   UpgradeDbName: 'upgrade-v15.sqlite',
-  ExpectedLatestVersion: 30,
+  ExpectedLatestVersion: 31,
   VersionSixteen: 16,
   Zero: 0,
   One: 1,
@@ -415,6 +416,50 @@ describe('BuilderDraft validation', () => {
     delete olderDraft.worldDefault;
     delete olderDraft.worldDefaultVariants;
     assert.deepEqual(BuilderDraft.validateInput({ draft: olderDraft }).draft, olderDraft);
+  });
+
+  it('validates scenario.ambienceCadence when present and persists valid values', () => {
+    const suite = Object.freeze({
+      Title: 'Ambience Draft',
+      InvalidCadence: 'constant',
+      NotAString: 7,
+    });
+    const store = new SqliteStore(Fixture.MemoryDb);
+    try {
+      const created = store.createBuilderDraft({
+        title: suite.Title,
+        draft: {
+          ...BuilderDraft.emptyDraft(),
+          scenario: { ambienceCadence: AmbienceCadence.Steady },
+        },
+      });
+      const fetched = store.getBuilderDraft(created.id);
+      assert.equal(fetched.draft.scenario.ambienceCadence, AmbienceCadence.Steady);
+    } finally {
+      store.close();
+    }
+
+    assert.throws(
+      () => BuilderDraft.validateInput(
+        { draft: { scenario: { ambienceCadence: suite.NotAString } } },
+        { partial: true },
+      ),
+      TypeError,
+    );
+    assert.throws(
+      () => BuilderDraft.validateInput(
+        { draft: { scenario: { ambienceCadence: null } } },
+        { partial: true },
+      ),
+      TypeError,
+    );
+    assert.throws(
+      () => BuilderDraft.validateInput(
+        { draft: { scenario: { ambienceCadence: suite.InvalidCadence } } },
+        { partial: true },
+      ),
+      RangeError,
+    );
   });
 });
 

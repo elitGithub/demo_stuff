@@ -7,9 +7,11 @@ import { after, describe, it } from 'node:test';
 import { GlossaryMatcher } from '../src/engine/GlossaryMatcher.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
+import { WorldDefaultPool } from '../src/store/WorldDefaultPool.mjs';
 import { WorldDefaults } from '../src/store/WorldDefaults.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { LoreCategory } from '../src/store/enums/LoreCategory.mjs';
+import { SceneSetting } from '../src/store/enums/SceneSetting.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
 
 const Suite = Object.freeze({
@@ -40,7 +42,7 @@ const Suite = Object.freeze({
   WithTextStart: 'Real, rare and a trade: ',
   FantasyMoneyStart: 'Coins of copper',
   ModernMoneyStart: 'Card or phone',
-  ExtraSetKey: 'pools',
+  ExtraSetKey: 'extraKey',
   OtherHeadingKey: 'coins',
   OtherHeadingLabel: 'Other',
   SameLabelOtherCase: 'money',
@@ -66,7 +68,7 @@ const Suite = Object.freeze({
     PRAGMA user_version = 27;
   `,
   ReadUserVersionSql: 'PRAGMA user_version',
-  UpgradedVersion: 30,
+  UpgradedVersion: 31,
   FantasyHeadingKeys: Object.freeze(['world', 'money', 'day', 'order', 'word', 'mending', 'strangers', 'eyes', 'magic']),
   EntryTermStart: 'World default: ',
   SkippedKey: 'skippedWorldDefaultHeadings',
@@ -101,6 +103,46 @@ const Suite = Object.freeze({
   TinyContextLength: 150,
   NumberHeading: 4,
   Selections: Object.freeze(['selectForDirector', 'selectForNarrator', 'selectForCharacter']),
+  ExpectedOpeningDealCount: 5,
+  ExpectedTurnDealCount: 2,
+  ExpectedTotalPools: 14,
+  MinStockPoolLines: 8,
+  MaxStockPoolLines: 10,
+  ExpectedPoolLabelsBySet: Object.freeze({
+    modern_day: Object.freeze(['Suburb', 'City', 'Office', 'Shop / Mall', 'Transit', 'Cafe / Bar']),
+    fantasy: Object.freeze(['Village', 'Town', 'Road', 'Tavern / Inn', 'Hall / Guild']),
+    science_fiction: Object.freeze(['Ship', 'Station', 'Colony']),
+  }),
+  InvalidDealString: 'five',
+  ZeroDealCount: 0,
+  FractionalDealCount: 2.5,
+  CustomPoolLabel: 'Office',
+  CustomPoolLabelPadded: '  Office  ',
+  CustomPoolLabelOtherCase: 'office',
+  CustomPoolSecondLabel: 'Harbor',
+  CustomLineOne: '  Keyboards clacking  ',
+  CustomLineOneTrimmed: 'Keyboards clacking',
+  CustomLineOneDupCase: 'keyboards clacking',
+  CustomLineTwo: 'Espresso hissing',
+  NoneLabelMixed: '  NoNe ',
+  ForbiddenLabels: Object.freeze(['Bad<Pool', 'Bad>Pool', 'Bad|Pool', 'Bad\nPool', 'Bad\tPool', '   ', 'a\uD800b']),
+  ForbiddenLines: Object.freeze(['Bad<line', 'Bad>line', 'Bad\nline', 'Bad\u0007line', '   ', 'x\uDC00y']),
+  UnknownSetting: 'underground',
+  TooManyPoolsCount: 33,
+  TooManyLinesCount: 51,
+  OverflowLabelLength: 61,
+  OverflowLineLength: 241,
+  FillerChar: 'a',
+  PoolPrefix: 'Pool ',
+  LinePrefix: 'Stroke ',
+  UnknownNormalizeOption: Object.freeze({ allowEmpty: true }),
+  SymbolDescription: 'poolSym',
+  ExtraPoolKey: 'extra',
+  ExtraPoolValue: 'nope',
+  FantasyPoolCount: 5,
+  CustomStrokeOnly: Object.freeze(['A lone bell tolls']),
+  ModernPoolCount: 6,
+  HumLine: 'Hum',
 });
 
 const tempDirs = [];
@@ -204,6 +246,28 @@ describe('WorldDefaults', () => {
     assert.ok(defaults.setByKey(Suite.FantasySetKey).headingByKey(Suite.MoneyKey).text.startsWith(Suite.FantasyMoneyStart));
     assert.ok(defaults.setByKey(Suite.ModernSetKey).headingByKey(Suite.MoneyKey).text.startsWith(Suite.ModernMoneyStart));
     assert.equal(defaults.setByKey(Suite.ModernSetKey).headingByKey(Suite.MagicKey), null);
+    assert.equal(defaults.openingDealCount, Suite.ExpectedOpeningDealCount);
+    assert.equal(defaults.turnDealCount, Suite.ExpectedTurnDealCount);
+
+    let totalPools = Suite.NoEntries;
+    for (const set of defaults.list()) {
+      assert.equal(Object.isFrozen(set.pools), true);
+      assert.deepEqual(
+        set.pools.map((pool) => pool.label),
+        Suite.ExpectedPoolLabelsBySet[set.key],
+      );
+      const settingsPresent = new Set(set.pools.map((pool) => pool.setting));
+      assert.equal(settingsPresent.has(SceneSetting.Indoors), true);
+      assert.equal(settingsPresent.has(SceneSetting.Outdoors), true);
+      for (const pool of set.pools) {
+        assert.equal(pool instanceof WorldDefaultPool, true);
+        assert.equal(Object.isFrozen(pool), true);
+        assert.equal(Object.isFrozen(pool.lines), true);
+        assert.ok(pool.lines.length >= Suite.MinStockPoolLines && pool.lines.length <= Suite.MaxStockPoolLines);
+        totalPools += Suite.OneEntry;
+      }
+    }
+    assert.equal(totalPools, Suite.ExpectedTotalPools);
   });
 
   it('refuses a changed copy of the real file', () => {
@@ -212,6 +276,30 @@ describe('WorldDefaults', () => {
         errorClass: TypeError,
         change: (content) => {
           content.sets[Suite.ModernSetIndex][Suite.ExtraSetKey] = [];
+        },
+      },
+      {
+        errorClass: TypeError,
+        change: (content) => {
+          content.openingDealCount = Suite.InvalidDealString;
+        },
+      },
+      {
+        errorClass: RangeError,
+        change: (content) => {
+          content.openingDealCount = Suite.ZeroDealCount;
+        },
+      },
+      {
+        errorClass: RangeError,
+        change: (content) => {
+          content.turnDealCount = Suite.FractionalDealCount;
+        },
+      },
+      {
+        errorClass: RangeError,
+        change: (content) => {
+          content.sets[Suite.ModernSetIndex].pools = [];
         },
       },
       {
@@ -257,6 +345,181 @@ describe('WorldDefaults', () => {
       assert.throws(() => new WorldDefaults({ filePath }), errorClass);
     }
     assert.throws(() => new WorldDefaults(Suite.WrongOptions), TypeError);
+  });
+
+  it('normalizes, deduplicates, and strictly validates street life pools', () => {
+    assert.deepEqual(WorldDefaults.normalizePools([]), []);
+    assert.throws(() => WorldDefaults.normalizePools([], { requireNonEmpty: true }), RangeError);
+    assert.throws(() => WorldDefaults.normalizePools([], Suite.UnknownNormalizeOption), TypeError);
+    assert.throws(() => WorldDefaults.normalizePools([], { [Symbol(Suite.SymbolDescription)]: true }), TypeError);
+    assert.throws(() => WorldDefaults.normalizePools([], { requireNonEmpty: Suite.InvalidDealString }), TypeError);
+    assert.throws(() => WorldDefaults.normalizePools(Suite.InvalidDealString), TypeError);
+
+    const normalized = WorldDefaults.normalizePools([
+      {
+        label: Suite.CustomPoolLabelPadded,
+        setting: SceneSetting.Indoors,
+        lines: [Suite.CustomLineOne, Suite.CustomLineOneDupCase, Suite.CustomLineTwo],
+      },
+    ]);
+    assert.equal(Object.isFrozen(normalized), true);
+    assert.equal(normalized.length, Suite.OneEntry);
+    assert.equal(normalized[Suite.FirstIndex] instanceof WorldDefaultPool, true);
+    assert.equal(normalized[Suite.FirstIndex].label, Suite.CustomPoolLabel);
+    assert.equal(normalized[Suite.FirstIndex].setting, SceneSetting.Indoors);
+    assert.deepEqual(normalized[Suite.FirstIndex].lines, [Suite.CustomLineOneTrimmed, Suite.CustomLineTwo]);
+
+    assert.throws(() => WorldDefaults.normalizePools([null]), TypeError);
+    assert.throws(
+      () => WorldDefaults.normalizePools([{ label: Suite.CustomPoolLabel, setting: SceneSetting.Indoors }]),
+      TypeError,
+    );
+    assert.throws(
+      () => WorldDefaults.normalizePools([
+        {
+          label: Suite.CustomPoolLabel,
+          setting: SceneSetting.Indoors,
+          lines: [Suite.CustomLineTwo],
+          [Suite.ExtraPoolKey]: Suite.ExtraPoolValue,
+        },
+      ]),
+      TypeError,
+    );
+    assert.throws(
+      () => WorldDefaults.normalizePools([
+        {
+          label: Suite.CustomPoolLabel,
+          setting: SceneSetting.Indoors,
+          lines: [Suite.CustomLineTwo],
+          [Symbol(Suite.SymbolDescription)]: Suite.OneEntry,
+        },
+      ]),
+      TypeError,
+    );
+
+    assert.throws(
+      () => WorldDefaults.normalizePools([
+        { label: Suite.NotAString, setting: SceneSetting.Indoors, lines: [Suite.CustomLineTwo] },
+      ]),
+      TypeError,
+    );
+    assert.throws(
+      () => WorldDefaults.normalizePools([
+        { label: Suite.NoneLabelMixed, setting: SceneSetting.Indoors, lines: [Suite.CustomLineTwo] },
+      ]),
+      RangeError,
+    );
+    assert.throws(
+      () => WorldDefaults.normalizePools([
+        { label: Suite.CustomPoolLabel, setting: SceneSetting.Indoors, lines: [Suite.CustomLineTwo] },
+        { label: Suite.CustomPoolLabelOtherCase, setting: SceneSetting.Outdoors, lines: [Suite.CustomLineTwo] },
+      ]),
+      RangeError,
+    );
+    assert.throws(
+      () => WorldDefaults.normalizePools([
+        {
+          label: Suite.FillerChar.repeat(Suite.OverflowLabelLength),
+          setting: SceneSetting.Indoors,
+          lines: [Suite.CustomLineTwo],
+        },
+      ]),
+      RangeError,
+    );
+    for (const badLabel of Suite.ForbiddenLabels) {
+      assert.throws(
+        () => WorldDefaults.normalizePools([
+          { label: badLabel, setting: SceneSetting.Indoors, lines: [Suite.CustomLineTwo] },
+        ]),
+        RangeError,
+      );
+    }
+
+    assert.throws(
+      () => WorldDefaults.normalizePools([
+        { label: Suite.CustomPoolLabel, setting: Suite.NotAString, lines: [Suite.CustomLineTwo] },
+      ]),
+      TypeError,
+    );
+    assert.throws(
+      () => WorldDefaults.normalizePools([
+        { label: Suite.CustomPoolLabel, setting: Suite.UnknownSetting, lines: [Suite.CustomLineTwo] },
+      ]),
+      RangeError,
+    );
+
+    assert.throws(
+      () => WorldDefaults.normalizePools([
+        { label: Suite.CustomPoolLabel, setting: SceneSetting.Indoors, lines: Suite.CustomLineTwo },
+      ]),
+      TypeError,
+    );
+    assert.throws(
+      () => WorldDefaults.normalizePools([
+        { label: Suite.CustomPoolLabel, setting: SceneSetting.Indoors, lines: [] },
+      ]),
+      RangeError,
+    );
+    assert.throws(
+      () => WorldDefaults.normalizePools([
+        { label: Suite.CustomPoolLabel, setting: SceneSetting.Indoors, lines: [Suite.NotAString] },
+      ]),
+      TypeError,
+    );
+    for (const badLine of Suite.ForbiddenLines) {
+      assert.throws(
+        () => WorldDefaults.normalizePools([
+          { label: Suite.CustomPoolLabel, setting: SceneSetting.Indoors, lines: [badLine] },
+        ]),
+        RangeError,
+      );
+    }
+    assert.throws(
+      () => WorldDefaults.normalizePools([
+        {
+          label: Suite.CustomPoolLabel,
+          setting: SceneSetting.Indoors,
+          lines: [Suite.FillerChar.repeat(Suite.OverflowLineLength)],
+        },
+      ]),
+      RangeError,
+    );
+
+    const tooManyLines = Array.from(
+      { length: Suite.TooManyLinesCount },
+      (unused, index) => `${Suite.LinePrefix}${index}`,
+    );
+    assert.throws(
+      () => WorldDefaults.normalizePools([
+        { label: Suite.CustomPoolLabel, setting: SceneSetting.Indoors, lines: tooManyLines },
+      ]),
+      RangeError,
+    );
+
+    const tooManyPools = Array.from({ length: Suite.TooManyPoolsCount }, (unused, index) => ({
+      label: `${Suite.PoolPrefix}${index}`,
+      setting: SceneSetting.Outdoors,
+      lines: [Suite.CustomLineTwo],
+    }));
+    assert.throws(() => WorldDefaults.normalizePools(tooManyPools), RangeError);
+
+    assert.throws(() => new WorldDefaults(new Date()), TypeError);
+    assert.throws(() => WorldDefaults.normalizePools([], new Date()), TypeError);
+    const nonPlainPool = Object.assign(new Date(), {
+      label: Suite.CustomPoolLabel,
+      setting: SceneSetting.Indoors,
+      lines: [Suite.HumLine],
+    });
+    assert.throws(() => WorldDefaults.normalizePools([nonPlainPool]), TypeError);
+
+    const defaults = new WorldDefaults();
+    const modernPools = defaults.setByKey(Suite.ModernSetKey).pools;
+    const roundTripped = WorldDefaults.normalizePools(modernPools);
+    assert.equal(roundTripped.length, Suite.ModernPoolCount);
+    assert.deepEqual(
+      roundTripped.map((pool) => pool.label),
+      Suite.ExpectedPoolLabelsBySet.modern_day,
+    );
   });
 });
 
@@ -468,12 +731,41 @@ describe('World default stored fields', () => {
       store.updateCampaign(campaign.id, { title: Suite.RenamedTitle, worldDefault: Suite.FantasySetKey });
       assert.equal(store.listAllGlossaryEntries(campaign.id).length, Suite.RemainingEntryCount);
 
-      assert.deepEqual(store.copyWorldDefaults(campaign.id), {
+      const copyResult = store.copyWorldDefaults(campaign.id);
+      assert.deepEqual(copyResult, {
         copied: Suite.OneEntry,
         skippedWorldDefaultHeadings: [],
+        poolsCopied: Suite.NoEntries,
+        campaign: store.getCampaign(campaign.id),
       });
       assert.equal(store.getGlossaryEntry(campaign.id, money.id).definition, Suite.EditedDefinition);
       assert.equal(store.copyWorldDefaults(campaign.id).copied, Suite.NoEntries);
+
+      const emptyPoolsCampaign = store.createCampaign({
+        title: Suite.CampaignTitle,
+        worldDefault: Suite.FantasySetKey,
+        streetLifePools: [],
+      });
+      assert.equal(emptyPoolsCampaign.streetLifePools.length, Suite.NoEntries);
+      const copiedPoolsResult = store.copyWorldDefaults(emptyPoolsCampaign.id);
+      assert.equal(copiedPoolsResult.poolsCopied, Suite.FantasyPoolCount);
+      assert.equal(copiedPoolsResult.campaign.streetLifePools.length, Suite.FantasyPoolCount);
+
+      store.updateCampaign(emptyPoolsCampaign.id, {
+        streetLifePools: [
+          {
+            label: Suite.CustomPoolSecondLabel,
+            setting: SceneSetting.Outdoors,
+            lines: [...Suite.CustomStrokeOnly],
+          },
+        ],
+      });
+      const secondCopy = store.copyWorldDefaults(emptyPoolsCampaign.id);
+      assert.equal(secondCopy.poolsCopied, Suite.NoEntries);
+      assert.deepEqual(
+        secondCopy.campaign.streetLifePools.map((pool) => pool.label),
+        [Suite.CustomPoolSecondLabel],
+      );
 
       const noSet = store.createCampaign({ title: Suite.CampaignTitle });
       assert.throws(() => store.copyWorldDefaults(noSet.id), RangeError);

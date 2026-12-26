@@ -1360,7 +1360,7 @@ describe('MuseService thread revival and static codebase invariants', () => {
     const timerCheck = Object.freeze({
       ScribeDir: '/var/www/demo_stuff/universe/worlds/src/scribe',
       Extension: '.mjs',
-      ExpectedFileCount: 19,
+      ExpectedFileCount: 22,
       Encoding: 'utf8',
       TimerPattern: /\bset(?:Interval|Timeout)\b/,
     });

@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ArgumentCheck } from '../engine/ArgumentCheck.mjs';
-import { CampaignRule } from './CampaignRule.mjs';
 import { PlainObjectCheck } from './PlainObjectCheck.mjs';
 import { WorldDefaultHeading } from './WorldDefaultHeading.mjs';
 import { WorldDefaultPool } from './WorldDefaultPool.mjs';
@@ -77,6 +76,7 @@ export class WorldDefaults {
     LabelName: 'label',
     TextName: 'text',
     StringType: 'string',
+    ObjectType: 'object',
     NumberType: 'number',
     BooleanType: 'boolean',
     SetKeyTypeMessage: 'worldDefault must be a string or null.',
@@ -102,7 +102,7 @@ export class WorldDefaults {
   constructor(options = {}) {
     const settings = WorldDefaults.Settings;
     if (
-      !CampaignRule.isPlainObject(options) ||
+      !WorldDefaults.#isStrictPlainObject(options) ||
       !Reflect.ownKeys(options).every((key) => settings.OptionKeys.includes(key))
     ) {
       throw new TypeError(settings.OptionsMessage);
@@ -187,7 +187,7 @@ export class WorldDefaults {
   static normalizePools(rawPools, options = {}) {
     const settings = WorldDefaults.Settings;
     if (
-      !CampaignRule.isPlainObject(options) ||
+      !WorldDefaults.#isStrictPlainObject(options) ||
       !Reflect.ownKeys(options).every((key) => settings.NormalizePoolsOptionKeys.includes(key))
     ) {
       throw new TypeError(settings.NormalizePoolsOptionsMessage);
@@ -208,7 +208,7 @@ export class WorldDefaults {
     const normalized = [];
     const seenLabels = new Set();
     for (const rawPool of rawPools) {
-      if (!CampaignRule.isPlainObject(rawPool)) {
+      if (!WorldDefaults.#isStrictPlainObject(rawPool) && !(rawPool instanceof WorldDefaultPool)) {
         throw new TypeError(settings.PoolObjectMessage);
       }
       const ownKeys = Reflect.ownKeys(rawPool);
@@ -361,7 +361,7 @@ export class WorldDefaults {
     if (setKey === null) {
       throw new RangeError(settings.VariantsWithoutSetMessage);
     }
-    if (!CampaignRule.isPlainObject(variants)) {
+    if (!WorldDefaults.#isStrictPlainObject(variants)) {
       throw new TypeError(settings.VariantsTypeMessage);
     }
     const set = this.setByKey(setKey);
@@ -404,12 +404,24 @@ export class WorldDefaults {
 
   /**
    * @param {unknown} value
+   * @returns {boolean}
+   */
+  static #isStrictPlainObject(value) {
+    if (typeof value !== WorldDefaults.Settings.ObjectType || value === null || Array.isArray(value)) {
+      return false;
+    }
+    const prototype = Object.getPrototypeOf(value);
+    return prototype === Object.prototype || prototype === null;
+  }
+
+  /**
+   * @param {unknown} value
    * @param {...ReadonlyArray<string>} keyLists
    * @returns {void}
    * @throws {TypeError}
    */
   static #requireShape(value, ...keyLists) {
-    if (!CampaignRule.isPlainObject(value)) {
+    if (!WorldDefaults.#isStrictPlainObject(value)) {
       throw new TypeError(WorldDefaults.Settings.ObjectMessage);
     }
     const matches = keyLists.some((expected) => PlainObjectCheck.hasExactKeys(value, expected));

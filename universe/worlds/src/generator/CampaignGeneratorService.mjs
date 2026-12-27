@@ -17,6 +17,7 @@ import { WorldStateEntityResolver } from '../store/WorldStateEntityResolver.mjs'
 import { WorldStateStore } from '../store/WorldStateStore.mjs';
 import { CampaignType } from '../store/enums/CampaignType.mjs';
 import { CharacterTier } from '../store/enums/CharacterTier.mjs';
+import { ContentCeiling } from '../store/enums/ContentCeiling.mjs';
 import { EntryKind } from '../store/enums/EntryKind.mjs';
 import { LoreCategory } from '../store/enums/LoreCategory.mjs';
 import { SceneType } from '../store/enums/SceneType.mjs';
@@ -67,6 +68,15 @@ export class CampaignGeneratorService {
     DomainsLabelPrefix: ' [domains: ',
     ColonSpace: ': ',
     StringType: 'string',
+    SymbolType: 'symbol',
+    GenerateScenarioOptionKeys: Object.freeze([
+      'campaignType',
+      'plotIdea',
+      'hooksCount',
+      'contentCeiling',
+      'modelOverride',
+      'signal',
+    ]),
     PlaceholderAliases: Object.freeze(new Set(['none', 'n/a', 'na', 'null', 'nil', 'unknown', '-', '—', '–'])),
     DayExtractPattern: /^(?:day\s+)?(\d+)$/i,
     AnySlotValue: 'any',
@@ -172,6 +182,8 @@ export class CampaignGeneratorService {
       InvalidModelCatalog: 'modelCatalog must provide contextLength().',
       InvalidRandom: 'random must be a function.',
       InvalidOptionsObject: 'Generator options must be a plain object.',
+      UnknownOptionPrefix: 'Unknown CampaignGeneratorService option: ',
+      InvalidContentCeilingType: 'contentCeiling must be a string.',
       MissingDirectorModel: 'Director model is not configured.',
       EmptyReply: 'Generator model returned an empty reply.',
       InvalidPlotIdea: 'plotIdea must be a non-empty string.',
@@ -252,28 +264,33 @@ export class CampaignGeneratorService {
   }
 
   /**
-   * @param {{campaignType?: string, plotIdea: string, hooksCount?: number, modelOverride?: string | null, signal?: AbortSignal | null}} [options]
+   * @param {{campaignType?: string, plotIdea: string, hooksCount?: number, contentCeiling?: string, modelOverride?: string | null, signal?: AbortSignal | null}} [options]
    * @returns {Promise<Readonly<{title: string, premise: string, secretPremise: string, styleNotes: string, hooks: ReadonlyArray<string>}>>}
    * @throws {TypeError | RangeError | Error}
    */
   async generateScenario(options = {}) {
     const settings = CampaignGeneratorService.Settings;
-    this.#assertPlainOptions(options);
+    this.#assertPlainOptions(options, settings.GenerateScenarioOptionKeys);
     const {
       campaignType = CampaignType.Solo,
       plotIdea,
       hooksCount = settings.DefaultHooksCount,
+      contentCeiling = ContentCeiling.Default,
       modelOverride = null,
       signal = null,
     } = options;
 
     CampaignType.label(campaignType);
-    if (typeof plotIdea !== 'string' || plotIdea.trim().length === 0) {
+    if (typeof plotIdea !== settings.StringType || plotIdea.trim().length === settings.Zero) {
       throw new RangeError(settings.Messages.InvalidPlotIdea);
     }
     if (!Number.isInteger(hooksCount) || hooksCount < settings.MinHooksCount || hooksCount > settings.MaxHooksCount) {
       throw new RangeError(settings.Messages.InvalidHooksCount);
     }
+    if (typeof contentCeiling !== settings.StringType) {
+      throw new TypeError(settings.Messages.InvalidContentCeilingType);
+    }
+    const ceilingLabel = ContentCeiling.label(contentCeiling);
 
     const systemPrompt = [
       'You are designing an interactive roleplay campaign premise.',
@@ -281,12 +298,13 @@ export class CampaignGeneratorService {
       '<title>Concise campaign title</title>',
       '<premise>Public world setting, shared institutions, and open starting situation visible to cast characters (exclude private player/GM secrets)</premise>',
       '<secret_premise>Optional hidden GM/player secrets, private motivations, secret tips, or unrevealed plot truths that NPCs do not know yet; leave blank if none</secret_premise>',
-      '<style_notes>Tone, prose style, pacing, and boundaries</style_notes>',
+      '<style_notes>Tone, prose style, narrative voice, and pacing only—fit the premise mood and NEVER write content-boundary or explicitness-limit rules (explicitness is governed separately by CONTENT CEILING)</style_notes>',
       `Emit ${hooksCount} <hook>...</hook> tags with distinct plot hooks.`,
     ].join(settings.Newline);
 
     const userSections = [
       `CAMPAIGN TYPE: ${CampaignType.label(campaignType)} (${campaignType})`,
+      `CONTENT CEILING: ${ceilingLabel} (${contentCeiling})`,
       `HOOKS COUNT: ${hooksCount}`,
       `PLOT IDEA:\n${plotIdea.trim()}`,
     ];
@@ -1351,12 +1369,21 @@ export class CampaignGeneratorService {
 
   /**
    * @param {unknown} options
+   * @param {ReadonlyArray<string> | null} [allowedKeys]
    * @returns {void}
    * @throws {TypeError}
    */
-  #assertPlainOptions(options) {
+  #assertPlainOptions(options, allowedKeys = null) {
+    const settings = CampaignGeneratorService.Settings;
     if (!this.#isPlainObject(options)) {
-      throw new TypeError(CampaignGeneratorService.Settings.Messages.InvalidOptionsObject);
+      throw new TypeError(settings.Messages.InvalidOptionsObject);
+    }
+    if (allowedKeys !== null) {
+      for (const key of Reflect.ownKeys(options)) {
+        if (typeof key === settings.SymbolType || !allowedKeys.includes(key)) {
+          throw new TypeError(`${settings.Messages.UnknownOptionPrefix}${String(key)}`);
+        }
+      }
     }
   }
 

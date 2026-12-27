@@ -9,6 +9,7 @@ import { EncounterConfig } from '../src/store/EncounterConfig.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
+import { ContentCeiling } from '../src/store/enums/ContentCeiling.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { ProsePov } from '../src/store/enums/ProsePov.mjs';
 import { ProseTense } from '../src/store/enums/ProseTense.mjs';
@@ -1532,5 +1533,83 @@ describe('CampaignGeneratorService', () => {
     assert.equal(generated.presetRelationships[suite.Three].bond, suite.BondKoreanOne);
     assert.equal(generated.presetRelationships[suite.Four].toLabel, suite.TargetKoreanTwo);
     assert.equal(generated.presetRelationships[suite.Four].bond, suite.BondKoreanTwo);
+  });
+
+  it('sends ceiling-aware CONTENT CEILING and boundary-free <style_notes> guidance in generateScenario and validates options strictly', async () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      DefaultCeilingLine: 'CONTENT CEILING: Sensual (non-graphic) (sensual)',
+      ExplicitOpenCeilingLine: 'CONTENT CEILING: Explicit (world-driven) (explicit_open)',
+      ExpectedStyleNotesGuide: '<style_notes>Tone, prose style, narrative voice, and pacing only—fit the premise mood and NEVER write content-boundary or explicitness-limit rules (explicitness is governed separately by CONTENT CEILING)</style_notes>',
+      LegacyBoundariesFragment: 'and boundaries',
+      UnknownKeyValue: 'unexpected',
+      SymbolDescription: 'scenarioOptSym',
+      NumericCeiling: 42,
+      InvalidCeilingValue: 'invalid_ceiling',
+    });
+
+    const { calls, service } = createHarness([
+      GeneratorFixture.ScenarioXml,
+      GeneratorFixture.ScenarioXml,
+    ]);
+
+    await service.generateScenario({
+      plotIdea: GeneratorFixture.PlotIdea,
+    });
+    const defaultSystem = calls[suite.Zero].payload.messages.find(
+      (msg) => msg.role === GeneratorFixture.RoleSystem,
+    ).content;
+    const defaultUser = calls[suite.Zero].payload.messages.find(
+      (msg) => msg.role === GeneratorFixture.RoleUser,
+    ).content;
+    assert.equal(defaultUser.includes(suite.DefaultCeilingLine), true);
+    assert.equal(defaultSystem.includes(suite.ExpectedStyleNotesGuide), true);
+    assert.equal(defaultSystem.includes(suite.LegacyBoundariesFragment), false);
+
+    await service.generateScenario({
+      plotIdea: GeneratorFixture.PlotIdea,
+      contentCeiling: ContentCeiling.ExplicitOpen,
+    });
+    const explicitUser = calls[suite.One].payload.messages.find(
+      (msg) => msg.role === GeneratorFixture.RoleUser,
+    ).content;
+    assert.equal(explicitUser.includes(suite.ExplicitOpenCeilingLine), true);
+
+    await assert.rejects(
+      () => service.generateScenario({
+        plotIdea: GeneratorFixture.PlotIdea,
+        extraKey: suite.UnknownKeyValue,
+      }),
+      TypeError,
+    );
+    await assert.rejects(
+      () => service.generateScenario({
+        plotIdea: GeneratorFixture.PlotIdea,
+        [Symbol(suite.SymbolDescription)]: suite.UnknownKeyValue,
+      }),
+      TypeError,
+    );
+    await assert.rejects(
+      () => service.generateScenario({
+        plotIdea: GeneratorFixture.PlotIdea,
+        contentCeiling: suite.NumericCeiling,
+      }),
+      TypeError,
+    );
+    await assert.rejects(
+      () => service.generateScenario({
+        plotIdea: GeneratorFixture.PlotIdea,
+        contentCeiling: null,
+      }),
+      TypeError,
+    );
+    await assert.rejects(
+      () => service.generateScenario({
+        plotIdea: GeneratorFixture.PlotIdea,
+        contentCeiling: suite.InvalidCeilingValue,
+      }),
+      RangeError,
+    );
   });
 });

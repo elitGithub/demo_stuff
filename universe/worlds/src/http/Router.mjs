@@ -271,7 +271,7 @@ export class Router {
       EntryIndex: 4,
       ActionIndex: 5,
     }),
-    CopyWorldDefaultsKeys: Object.freeze([]),
+    CopyWorldDefaultsKeys: Object.freeze(['worldDefault']),
     CampaignResetRoute: Object.freeze({
       SegmentCount: 4,
       ResourceIndex: 3,
@@ -433,7 +433,7 @@ export class Router {
       CampaignEncounterNpcs: 'campaignGeneratorEncounterNpcs',
       CampaignGlossary: 'campaignGeneratorGlossary',
     }),
-    ScenarioKeys: Object.freeze(['campaignType', 'plotIdea', 'hooksCount', 'modelOverride']),
+    ScenarioKeys: Object.freeze(['campaignType', 'plotIdea', 'hooksCount', 'contentCeiling', 'modelOverride']),
     PlayerKeys: Object.freeze(['scenario', 'nameHint', 'concept', 'modelOverride']),
     CharacterKeys: Object.freeze(['scenario', 'player', 'existingCast', 'concept', 'tier', 'modelOverride']),
     CharacterFieldKeys: Object.freeze([
@@ -2085,6 +2085,7 @@ export class Router {
                 campaignType: body.campaignType,
                 plotIdea: body.plotIdea,
                 hooksCount: body.hooksCount,
+                ...(body.contentCeiling !== undefined ? { contentCeiling: body.contentCeiling } : {}),
                 modelOverride,
                 signal,
               }),
@@ -4982,10 +4983,11 @@ export class Router {
             this.#requireIdleCampaign(campaignId);
             const body = await Security.readJsonBody(request);
             this.#assertAllowedKeys(body, Router.#Solo.CopyWorldDefaultsKeys, Router.#Solo.Label.CopyWorldDefaults);
+            const copyOptions = body.worldDefault !== undefined ? { worldDefault: body.worldDefault } : {};
             this.#sendJson(
               response,
               Router.#Solo.Status.Ok,
-              this.#requireFound(this.#store.copyWorldDefaults(campaignId)),
+              this.#requireFound(this.#store.copyWorldDefaults(campaignId, copyOptions)),
             );
             return;
           }

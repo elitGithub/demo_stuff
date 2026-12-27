@@ -10249,6 +10249,60 @@ describe('Generator HTTP API and WorldsApi client', () => {
     assert.equal(withoutSecretRes.status, GeneratorHttp.Status.Ok);
     assert.equal(withoutSecretRes.json.secretPremise, GeneratorHttp.Values.EmptyText);
   });
+
+  it('forwards contentCeiling on POST /api/generator/scenario and rejects invalid contentCeiling with 400', async () => {
+    const ceilingHttp = Object.freeze({
+      CallIndex: 0,
+      RoleSystem: 'system',
+      RoleUser: 'user',
+      ExpectedCeilingLine: 'CONTENT CEILING: Explicit (world-driven) (explicit_open)',
+      ExpectedStyleNotesRule: '<style_notes>Tone, prose style, narrative voice, and pacing only—fit the premise mood and NEVER write content-boundary or explicitness-limit rules (explicitness is governed separately by CONTENT CEILING)</style_notes>',
+      InvalidCeilingString: 'invalid_ceiling',
+      InvalidCeilingNumber: 42,
+    });
+    const context = await startGeneratorServer({
+      clientHandlers: [{ text: GeneratorHttp.Xml.Scenario }],
+    });
+    const scenarioPath = `${GeneratorHttp.Path.GeneratorBase}${GeneratorHttp.Path.Slash}${GeneratorHttp.Path.Scenario}`;
+
+    const explicitRes = await requestGeneratorJson(
+      context,
+      GeneratorHttp.Method.Post,
+      scenarioPath,
+      {
+        plotIdea: GeneratorHttp.Values.PlotIdea,
+        contentCeiling: ContentCeiling.ExplicitOpen,
+      },
+    );
+    assert.equal(explicitRes.status, GeneratorHttp.Status.Ok);
+    const messages = context.calls[ceilingHttp.CallIndex].payload.messages;
+    const systemPrompt = messages.find((msg) => msg.role === ceilingHttp.RoleSystem).content;
+    const userPrompt = messages.find((msg) => msg.role === ceilingHttp.RoleUser).content;
+    assert.equal(userPrompt.includes(ceilingHttp.ExpectedCeilingLine), true);
+    assert.equal(systemPrompt.includes(ceilingHttp.ExpectedStyleNotesRule), true);
+
+    const invalidStringRes = await requestGeneratorJson(
+      context,
+      GeneratorHttp.Method.Post,
+      scenarioPath,
+      {
+        plotIdea: GeneratorHttp.Values.PlotIdea,
+        contentCeiling: ceilingHttp.InvalidCeilingString,
+      },
+    );
+    assert.equal(invalidStringRes.status, GeneratorHttp.Status.BadRequest);
+
+    const invalidTypeRes = await requestGeneratorJson(
+      context,
+      GeneratorHttp.Method.Post,
+      scenarioPath,
+      {
+        plotIdea: GeneratorHttp.Values.PlotIdea,
+        contentCeiling: ceilingHttp.InvalidCeilingNumber,
+      },
+    );
+    assert.equal(invalidTypeRes.status, GeneratorHttp.Status.BadRequest);
+  });
 });
 
 describe('Duplicate character name HTTP guards', () => {
@@ -22921,6 +22975,117 @@ describe(AMBIENCE_POOLS_HTTP_SUITE.SuiteName, () => {
         body: JSON.stringify({}),
       });
       assert.equal(busyCopyRes.status, suite.StatusConflict);
+
+      releaseTurn.open();
+      const finishedTurn = await inFlightTurn;
+      await finishedTurn.text();
+    } finally {
+      await server.stop();
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('supports one-click POST /api/campaigns/:id/world-defaults override, rejects invalid payloads (400), and enforces 409 while busy', async () => {
+    const suite = AMBIENCE_POOLS_HTTP_SUITE;
+    const overrideSuite = Object.freeze({
+      Title: 'One Click World Default HTTP',
+      BadSetKey: 'bad',
+      BadNumber: 42,
+      ExpectedModernHeadings: 8,
+    });
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    const directorStarted = createGate();
+    const releaseTurn = createGate();
+    store.updateSettings({
+      models: {
+        director: suite.ModelDirector,
+        composer: suite.ModelComposer,
+        main: suite.ModelComposer,
+        recurring: suite.ModelComposer,
+        scribe: suite.ModelComposer,
+        brainRound: suite.ModelComposer,
+      },
+      pedantEnabled: false,
+    });
+    const { client } = createScriptedOpenRouterClient(
+      [
+        async () => {
+          directorStarted.open();
+          await releaseTurn.promise;
+          return new Response(
+            JSON.stringify({ error: { message: suite.TurnAbortError } }),
+            { status: suite.StatusBadRequest },
+          );
+        },
+      ],
+      { store },
+    );
+    const fakeCatalog = createFakeModelCatalog({
+      modelIds: [suite.ModelDirector, suite.ModelComposer],
+    });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fakeCatalog.catalog,
+    });
+    const started = await server.start();
+    try {
+      const headers = {
+        [suite.OriginHeader]: started.url,
+        [suite.CsrfHeader]: started.csrfToken,
+        [suite.ContentTypeHeader]: suite.JsonMime,
+      };
+      const campaign = store.createCampaign({
+        title: overrideSuite.Title,
+        campaignType: CampaignType.Solo,
+      });
+      assert.equal(campaign.worldDefault, null);
+
+      const copyUrl = `${started.url}${suite.CampaignsPrefix}${campaign.id}${suite.WorldDefaultsSuffix}`;
+      const okRes = await fetch(copyUrl, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({ worldDefault: suite.ModernSetKey }),
+      });
+      assert.equal(okRes.status, suite.StatusOk);
+      const okJson = await okRes.json();
+      assert.equal(okJson.copied, overrideSuite.ExpectedModernHeadings);
+      assert.equal(okJson.poolsCopied, suite.Six);
+      assert.equal(okJson.campaign.worldDefault, suite.ModernSetKey);
+      assert.equal(okJson.campaign.streetLifePools.length, suite.Six);
+
+      const invalidBodies = [
+        { worldDefault: overrideSuite.BadSetKey },
+        { worldDefault: overrideSuite.BadNumber },
+        { worldDefault: null },
+        { extra: true },
+      ];
+      for (const badBody of invalidBodies) {
+        const badRes = await fetch(copyUrl, {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify(badBody),
+        });
+        assert.equal(badRes.status, suite.StatusBadRequest);
+      }
+
+      const inFlightTurn = fetch(`${started.url}${suite.CampaignsPrefix}${campaign.id}${suite.TurnsSuffix}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({ text: suite.BusyTurnPrompt }),
+      });
+      await directorStarted.promise;
+
+      const busyOverrideRes = await fetch(copyUrl, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({ worldDefault: suite.FantasySetKey }),
+      });
+      assert.equal(busyOverrideRes.status, suite.StatusConflict);
 
       releaseTurn.open();
       const finishedTurn = await inFlightTurn;

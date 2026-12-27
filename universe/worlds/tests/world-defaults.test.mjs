@@ -10,6 +10,7 @@ import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { WorldDefaultPool } from '../src/store/WorldDefaultPool.mjs';
 import { WorldDefaults } from '../src/store/WorldDefaults.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
+import { FlashbackMode } from '../src/store/enums/FlashbackMode.mjs';
 import { LoreCategory } from '../src/store/enums/LoreCategory.mjs';
 import { SceneSetting } from '../src/store/enums/SceneSetting.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
@@ -770,6 +771,145 @@ describe('World default stored fields', () => {
       const noSet = store.createCampaign({ title: Suite.CampaignTitle });
       assert.throws(() => store.copyWorldDefaults(noSet.id), RangeError);
       assert.equal(store.copyWorldDefaults(Suite.UnknownId), null);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('supports one-click copyWorldDefaults override, clears stale scene and flashback placeType, preserves non-empty pools, validates options strictly, and updates wizard pool copy cleanly', () => {
+    const oneClick = Object.freeze({
+      StalePlace: 'Stale Room',
+      StaleFlashbackPlace: 'Stale Porch',
+      StaleWizardPlace: 'Stale Wizard Room',
+      StaleLocation: 'Old Corridor',
+      StaleStroke: 'Flickering fluorescent tube.',
+      StaleDeckStroke: 'Distant rain on corrugated tin.',
+      StaleLastStroke: 'Footsteps fade down the hall.',
+      FlashbackId: 'fb-stale-1',
+      FlashbackPovName: 'Mira',
+      FlashbackEra: 'Three years earlier',
+      ExtraOption: Object.freeze({ extra: true }),
+      SymbolDescription: 'copyWorldDefaultsSym',
+      NumericWorldDefault: 42,
+      PaddedModernSet: ' modern_day ',
+      ZeroCount: 0,
+      ModernHeadingCount: Suite.ModernHeadingKeys.length,
+    });
+    const store = new SqliteStore(Suite.MemoryDb);
+    try {
+      const nullDefaultCampaign = store.createCampaign({ title: Suite.CampaignTitle });
+      assert.equal(nullDefaultCampaign.worldDefault, null);
+      assert.equal(nullDefaultCampaign.streetLifePools.length, oneClick.ZeroCount);
+
+      const seqBeforeFirst = store.getLocalChangeSeq();
+      const firstResult = store.copyWorldDefaults(nullDefaultCampaign.id, { worldDefault: Suite.ModernSetKey });
+      assert.equal(firstResult.campaign.worldDefault, Suite.ModernSetKey);
+      assert.equal(firstResult.copied, oneClick.ModernHeadingCount);
+      assert.equal(firstResult.poolsCopied, Suite.ModernPoolCount);
+      assert.equal(firstResult.campaign.streetLifePools.length, Suite.ModernPoolCount);
+      assert.ok(store.getLocalChangeSeq() > seqBeforeFirst);
+      assert.equal(store.getCampaign(nullDefaultCampaign.id).worldDefault, Suite.ModernSetKey);
+
+      const seqBeforeSwitch = store.getLocalChangeSeq();
+      const switchResult = store.copyWorldDefaults(nullDefaultCampaign.id, { worldDefault: Suite.FantasySetKey });
+      assert.equal(switchResult.campaign.worldDefault, Suite.FantasySetKey);
+      assert.equal(switchResult.poolsCopied, oneClick.ZeroCount);
+      assert.equal(switchResult.campaign.streetLifePools.length, Suite.ModernPoolCount);
+      assert.ok(store.getLocalChangeSeq() > seqBeforeSwitch);
+
+      const seqBeforeWorldOnlySwitch = store.getLocalChangeSeq();
+      const worldOnlyResult = store.copyWorldDefaults(nullDefaultCampaign.id, { worldDefault: Suite.ModernSetKey });
+      assert.equal(worldOnlyResult.campaign.worldDefault, Suite.ModernSetKey);
+      assert.equal(worldOnlyResult.copied, oneClick.ZeroCount);
+      assert.equal(worldOnlyResult.poolsCopied, oneClick.ZeroCount);
+      assert.ok(store.getLocalChangeSeq() > seqBeforeWorldOnlySwitch);
+
+      const staleCampaign = store.createCampaign({
+        title: Suite.RenamedTitle,
+        sceneState: {
+          location: oneClick.StaleLocation,
+          placeType: oneClick.StalePlace,
+          dealtStreetLife: [oneClick.StaleStroke],
+          ambienceDeck: [oneClick.StaleDeckStroke],
+          lastTurnAmbience: [oneClick.StaleLastStroke],
+          flashback: {
+            id: oneClick.FlashbackId,
+            mode: FlashbackMode.Private,
+            povCharacterId: null,
+            povName: oneClick.FlashbackPovName,
+            eraLabel: oneClick.FlashbackEra,
+            startedAfterSeq: oneClick.ZeroCount,
+            listenerIds: [],
+            suspendedScene: {
+              ...nullDefaultCampaign.sceneState,
+              location: oneClick.StaleLocation,
+              placeType: oneClick.StaleFlashbackPlace,
+              dealtStreetLife: [oneClick.StaleStroke],
+              ambienceDeck: [oneClick.StaleDeckStroke],
+              lastTurnAmbience: [oneClick.StaleLastStroke],
+            },
+            suspendedEncounterNpcs: [],
+          },
+        },
+      });
+      const clearedResult = store.copyWorldDefaults(staleCampaign.id, { worldDefault: Suite.ModernSetKey });
+      assert.equal(clearedResult.poolsCopied, Suite.ModernPoolCount);
+      assert.equal(clearedResult.campaign.sceneState.placeType, null);
+      assert.deepEqual(clearedResult.campaign.sceneState.dealtStreetLife, []);
+      assert.deepEqual(clearedResult.campaign.sceneState.ambienceDeck, []);
+      assert.deepEqual(clearedResult.campaign.sceneState.lastTurnAmbience, []);
+      assert.equal(clearedResult.campaign.sceneState.flashback.suspendedScene.placeType, null);
+      assert.deepEqual(clearedResult.campaign.sceneState.flashback.suspendedScene.dealtStreetLife, []);
+      assert.deepEqual(clearedResult.campaign.sceneState.flashback.suspendedScene.ambienceDeck, []);
+      assert.deepEqual(clearedResult.campaign.sceneState.flashback.suspendedScene.lastTurnAmbience, []);
+
+      const wizardResult = store.createCampaignFromWizard({
+        ...wizardPayload({
+          campaignType: CampaignType.Solo,
+          title: Suite.CampaignTitle,
+          glossary: [],
+        }),
+        worldDefault: Suite.ModernSetKey,
+        sceneState: {
+          location: oneClick.StaleLocation,
+          placeType: oneClick.StaleWizardPlace,
+          dealtStreetLife: [oneClick.StaleStroke],
+          ambienceDeck: [oneClick.StaleDeckStroke],
+          lastTurnAmbience: [oneClick.StaleLastStroke],
+        },
+      });
+      assert.equal(wizardResult.campaign.streetLifePools.length, Suite.ModernPoolCount);
+      assert.equal(wizardResult.campaign.sceneState.placeType, null);
+      assert.deepEqual(wizardResult.campaign.sceneState.dealtStreetLife, []);
+      assert.deepEqual(wizardResult.campaign.sceneState.ambienceDeck, []);
+      assert.deepEqual(wizardResult.campaign.sceneState.lastTurnAmbience, []);
+
+      assert.throws(() => store.copyWorldDefaults(nullDefaultCampaign.id, oneClick.ExtraOption), TypeError);
+      assert.throws(
+        () => store.copyWorldDefaults(nullDefaultCampaign.id, {
+          [Symbol(oneClick.SymbolDescription)]: Suite.ModernSetKey,
+        }),
+        TypeError,
+      );
+      assert.throws(() => store.copyWorldDefaults(nullDefaultCampaign.id, null), TypeError);
+      assert.throws(() => store.copyWorldDefaults(nullDefaultCampaign.id, []), TypeError);
+      assert.throws(
+        () => store.copyWorldDefaults(nullDefaultCampaign.id, { worldDefault: oneClick.NumericWorldDefault }),
+        TypeError,
+      );
+      assert.throws(() => store.copyWorldDefaults(nullDefaultCampaign.id, { worldDefault: null }), TypeError);
+      assert.throws(
+        () => store.copyWorldDefaults(nullDefaultCampaign.id, { worldDefault: oneClick.PaddedModernSet }),
+        RangeError,
+      );
+      assert.throws(
+        () => store.copyWorldDefaults(nullDefaultCampaign.id, { worldDefault: Suite.EmptyText }),
+        RangeError,
+      );
+      assert.throws(
+        () => store.copyWorldDefaults(nullDefaultCampaign.id, { worldDefault: Suite.UnknownSetKey }),
+        RangeError,
+      );
     } finally {
       store.close();
     }

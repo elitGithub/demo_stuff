@@ -339,7 +339,11 @@ export class SqliteStore {
     StreetLifePoolsKey: 'streetLifePools',
     AmbienceCadenceTypeError: 'ambienceCadence must be a string.',
     AmbienceCadenceInvalidError: 'ambienceCadence must be a valid AmbienceCadence.',
-    UpdateCampaignStreetLifePoolsSql: 'UPDATE campaigns SET street_life_pools_json = ?, updated_at = ? WHERE id = ?',
+    UpdateCampaignStreetLifePoolsSql: 'UPDATE campaigns SET street_life_pools_json = ?, scene_state_json = ?, updated_at = ? WHERE id = ?',
+    UpdateCampaignWorldDefaultSql: 'UPDATE campaigns SET world_default = ?, updated_at = ? WHERE id = ?',
+    CopyWorldDefaultsOptionKeys: Object.freeze(['worldDefault']),
+    CopyWorldDefaultsOptionsMessage: 'copyWorldDefaults options must be a plain object with no key but worldDefault.',
+    CopyWorldDefaultsKeyTypeMessage: 'worldDefault must be a string.',
     EmptyFrozenArray: Object.freeze([]),
     SceneAmbienceFields: Object.freeze({
       DealtStreetLife: 'sceneState.dealtStreetLife',
@@ -2245,22 +2249,7 @@ export class SqliteStore {
         };
       }
       if (patch.streetLifePools !== undefined) {
-        sceneState = this.#clearMismatchedSceneAmbience(sceneState, streetLifePools);
-        if (sceneState.flashback !== null && CharacterCard.isPlainObject(sceneState.flashback.suspendedScene)) {
-          const nextSuspendedScene = this.#clearMismatchedSceneAmbience(
-            sceneState.flashback.suspendedScene,
-            streetLifePools,
-          );
-          if (nextSuspendedScene !== sceneState.flashback.suspendedScene) {
-            sceneState = {
-              ...sceneState,
-              flashback: {
-                ...sceneState.flashback,
-                suspendedScene: nextSuspendedScene,
-              },
-            };
-          }
-        }
+        sceneState = this.#clearMismatchedCampaignSceneState(sceneState, streetLifePools);
       }
 
       const now = new Date().toISOString();
@@ -8540,20 +8529,39 @@ export class SqliteStore {
 
   /**
    * @param {string} campaignId
+   * @param {{worldDefault?: string}} [options]
    * @returns {{copied: number, skippedWorldDefaultHeadings: string[], poolsCopied: number, campaign: object} | null}
-   * @throws {Error}
+   * @throws {TypeError | RangeError | Error}
    */
-  copyWorldDefaults(campaignId) {
+  copyWorldDefaults(campaignId, options = {}) {
     const settings = SqliteStore.Settings;
+    this.#assertOptionKeys(
+      options,
+      settings.CopyWorldDefaultsOptionKeys,
+      settings.CopyWorldDefaultsOptionsMessage,
+    );
     const campaign = this.getCampaign(campaignId);
     if (campaign === null) {
       return null;
     }
-    const setKey = campaign.worldDefault;
-    if (setKey === null) {
-      throw new RangeError(settings.NoWorldDefaultMessage);
+    let setKey;
+    if (options.worldDefault !== undefined) {
+      if (typeof options.worldDefault !== settings.StringType) {
+        throw new TypeError(settings.CopyWorldDefaultsKeyTypeMessage);
+      }
+      setKey = this.#worldDefaults.requireSetKey(options.worldDefault);
+    } else {
+      setKey = campaign.worldDefault;
+      if (setKey === null) {
+        throw new RangeError(settings.NoWorldDefaultMessage);
+      }
     }
     return this.#runTransaction(() => {
+      const now = new Date().toISOString();
+      if (setKey !== campaign.worldDefault) {
+        this.#db.prepare(settings.UpdateCampaignWorldDefaultSql).run(setKey, now, campaignId);
+        this.#bumpChangeSeq();
+      }
       const { copied, skippedWorldDefaultHeadings } = this.#copyWorldDefaultHeadings(
         campaignId,
         setKey,
@@ -8563,9 +8571,11 @@ export class SqliteStore {
       if (campaign.streetLifePools.length === settings.ZeroValue) {
         const defaultPools = this.#worldDefaults.setByKey(setKey).pools;
         if (defaultPools.length > settings.ZeroValue) {
+          const nextSceneState = this.#clearMismatchedCampaignSceneState(campaign.sceneState, defaultPools);
           this.#db.prepare(settings.UpdateCampaignStreetLifePoolsSql).run(
             JSON.stringify(defaultPools),
-            new Date().toISOString(),
+            JSON.stringify(nextSceneState),
+            now,
             campaignId,
           );
           this.#bumpChangeSeq();
@@ -9609,10 +9619,13 @@ export class SqliteStore {
       const skippedWorldDefaultHeadings = worldDefault === null
         ? []
         : this.#copyWorldDefaultHeadings(campaignId, worldDefault, worldDefaultVariants).skippedWorldDefaultHeadings;
+      let wizardSceneState = updatedCampaign.sceneState;
       if (payload.streetLifePools === undefined && worldDefault !== null) {
         const defaultPools = this.#worldDefaults.setByKey(worldDefault).pools;
+        wizardSceneState = this.#clearMismatchedCampaignSceneState(wizardSceneState, defaultPools);
         this.#db.prepare(settings.UpdateCampaignStreetLifePoolsSql).run(
           JSON.stringify(defaultPools),
+          JSON.stringify(wizardSceneState),
           new Date().toISOString(),
           campaignId,
         );
@@ -9637,7 +9650,7 @@ export class SqliteStore {
             campaignId,
             handle,
             ...npcDraft,
-            introducedScene: updatedCampaign.sceneState.sceneNumber,
+            introducedScene: wizardSceneState.sceneNumber,
             introducedTurnSeq,
             now: npcTimestamp,
           });
@@ -9647,8 +9660,8 @@ export class SqliteStore {
 
       let finalCampaign = updatedCampaign;
       const isSolo = updatedCampaign.campaignType === CampaignType.Solo;
-      const sceneJson = JSON.stringify(updatedCampaign.sceneState);
-      const witnessIds = updatedCampaign.sceneState.presentIds;
+      const sceneJson = JSON.stringify(wizardSceneState);
+      const witnessIds = wizardSceneState.presentIds;
       const witnessIdsJson = JSON.stringify(witnessIds);
 
       if (openingTurnDrafts.length > 0) {
@@ -10767,6 +10780,31 @@ export class SqliteStore {
       ambienceDeck: SqliteStore.Settings.EmptyFrozenArray,
       lastTurnAmbience: SqliteStore.Settings.EmptyFrozenArray,
     };
+  }
+
+  /**
+   * @param {Record<string, unknown>} sceneState
+   * @param {ReadonlyArray<WorldDefaultPool>} streetLifePools
+   * @returns {Record<string, unknown>}
+   */
+  #clearMismatchedCampaignSceneState(sceneState, streetLifePools) {
+    let nextSceneState = this.#clearMismatchedSceneAmbience(sceneState, streetLifePools);
+    if (nextSceneState.flashback !== null && CharacterCard.isPlainObject(nextSceneState.flashback.suspendedScene)) {
+      const nextSuspendedScene = this.#clearMismatchedSceneAmbience(
+        nextSceneState.flashback.suspendedScene,
+        streetLifePools,
+      );
+      if (nextSuspendedScene !== nextSceneState.flashback.suspendedScene) {
+        nextSceneState = {
+          ...nextSceneState,
+          flashback: {
+            ...nextSceneState.flashback,
+            suspendedScene: nextSuspendedScene,
+          },
+        };
+      }
+    }
+    return nextSceneState;
   }
 
   /**

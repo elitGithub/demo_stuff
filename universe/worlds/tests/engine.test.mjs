@@ -23645,6 +23645,42 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
     }
   });
 
+  it('includes Ensemble Rule 11 participants-only background-bystander exclusion while preserving Described cast and CAST ROSTER guards', async () => {
+    const suite = TASK4_SUITE;
+    const scenerySuite = Object.freeze({
+      TurnInputPassingBystanders: 'Frost and Lize walk past a couple murmuring near the plaza fountain without stopping to speak to them.',
+      RuleElevenBystanderExclusion: 'Rule 5 (Described cast) always applies via <npc_return> when a described person matches an absent Cast member, and you may <npc_add> a specific new stranger the player spotlights to seed an encounter; NEVER emit <npc_add> for passing ambient crowd, background couples, or scenery vignettes the player walks past without pausing or engaging—keep them as background color in <situation> and <narrator>, and promote one to <npc_add> only if someone engages them.',
+      RuleElevenCastRosterGuard: 'NEVER emit <npc_add> for named cast members listed in CAST ROSTER',
+      RuleElevenAnchor: 'actively communicating remotely (never merely mentioned). Rule 5 (Described cast) always applies via <npc_return>',
+    });
+    const fixture = createWorldFixture();
+    try {
+      const { store, campaign, frost, lize } = fixture;
+      const { client, calls } = createScriptedClient([
+        { text: suite.ParsedReplyWithStrayLength },
+      ], { store });
+
+      await Director.planTurn({
+        campaign,
+        characters: [frost, lize],
+        preState: campaign.sceneState,
+        turnInput: scenerySuite.TurnInputPassingBystanders,
+        mode: TurnMode.Normal,
+        encounterRoll: suite.IdleEncounterRoll,
+        model: suite.ModelId,
+        client,
+      });
+
+      const systemPrompt = calls[suite.FirstIndex].payload.messages[suite.SystemIndex].content;
+      assert.equal(systemPrompt.includes(scenerySuite.RuleElevenBystanderExclusion), true);
+      assert.equal(systemPrompt.includes(scenerySuite.RuleElevenAnchor), true);
+      assert.equal(systemPrompt.includes(scenerySuite.RuleElevenCastRosterGuard), true);
+      assert.equal(systemPrompt.includes(suite.EnsembleDescribedCastRule), true);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
   it('emits Solo Yes-and compliance, macro intent Rule 7, WRONG/RIGHT narrator examples, plain agency, and unclamped styles', async () => {
     const suite = TASK4_SUITE;
     const fixture = createWorldFixture();

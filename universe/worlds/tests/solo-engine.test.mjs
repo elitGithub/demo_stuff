@@ -5685,6 +5685,37 @@ describe('Solo Narrator history wrapping and Director place-native guard', () =>
     }
   });
 
+  it('enforces participants-only <npc_add> and excludes passing background bystanders in Solo Director.planTurn', async () => {
+    const suite = SOLO_GUARD_SUITE;
+    const scenerySuite = Object.freeze({
+      TurnInputPassingBystanders: 'Frost walks down the crowded corridor past a laughing couple by the coffee cart and glances through the break-room window without stopping.',
+      ParticipantsOnlyFragment: '2. Player-authored vs rolled encounters: emit <npc_add> for scene participants who approach, address, join, or interact with the player, whom the player approaches, addresses, or names as active participants, OR a specific person the player spotlights in narration to seed an encounter—matching the player\'s exact count, species, gender, age, and appearance, using ENCOUNTER CONFIG only for unspecified traits.',
+      BackgroundBystanderExclusion: 'NEVER emit <npc_add> for passing ambient crowd, background couples, or scenery vignettes the player walks past without pausing or singling them out; keep them as background color in <situation> and <narrator>, and promote one to <npc_add> only if the player engages them on a later turn.',
+      RemotePresenceFragment: '<npc_add presence="remote" ...>',
+    });
+    const soloWorld = createSoloWorld();
+    try {
+      const { client, calls } = createScriptedOpenRouterClient(
+        [{ text: suite.DirectorReply }],
+        soloWorld.store,
+      );
+      await Director.planTurn(buildSoloPlanTurnOptions({
+        campaign: soloWorld.campaign,
+        player: soloWorld.player,
+        turnInput: scenerySuite.TurnInputPassingBystanders,
+        client,
+      }));
+      const systemPrompt = calls[suite.DirectorIndex].payload.messages[suite.SystemIndex].content;
+      assert.equal(systemPrompt.includes(scenerySuite.ParticipantsOnlyFragment), true);
+      assert.equal(systemPrompt.includes(scenerySuite.BackgroundBystanderExclusion), true);
+      assert.equal(systemPrompt.includes(suite.PlaceNativeRuleFragment), true);
+      assert.equal(systemPrompt.includes(suite.NoExternalArrivalFragment), true);
+      assert.equal(systemPrompt.includes(scenerySuite.RemotePresenceFragment), true);
+    } finally {
+      soloWorld.store.close();
+    }
+  });
+
   it('replays imported opening Character beats as clean tagless prose for Solo Narrator via wrapAllAssistantBeats', async () => {
     const suite = SOLO_GUARD_SUITE;
     const soloWorld = createSoloWorld();

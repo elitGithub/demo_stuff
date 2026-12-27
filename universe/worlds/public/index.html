@@ -21,10 +21,10 @@
       <div id="top-bar-menu" class="top-bar-menu">
         <div class="top-bar-group top-bar-campaign-actions">
           <button id="load-more-campaigns-btn" type="button" class="btn btn-secondary btn-compact is-hidden">Load more</button>
-          <button id="new-campaign-btn" type="button" class="btn btn-secondary btn-compact">New</button>
+          <button id="new-campaign-btn" type="button" class="btn btn-secondary btn-compact" aria-pressed="false">New</button>
           <button id="campaign-builder-btn" type="button" class="btn btn-secondary btn-compact" aria-pressed="false">Builder</button>
           <button id="library-view-btn" type="button" class="btn btn-secondary btn-compact" aria-pressed="false">Library</button>
-          <button id="edit-campaign-btn" type="button" class="btn btn-secondary btn-compact" disabled>Edit</button>
+          <button id="edit-campaign-btn" type="button" class="btn btn-secondary btn-compact" aria-pressed="false" disabled>Edit</button>
         </div>
         <div class="top-bar-group top-bar-status-actions">
           <button id="theme-toggle-btn" type="button" class="btn btn-secondary btn-compact" aria-label="Switch color theme">Light</button>
@@ -63,6 +63,7 @@
     </div>
     <section id="builder-view" class="builder-view is-hidden" aria-label="Campaign builder"></section>
     <section id="library-view" class="library-view is-hidden" aria-label="Library"></section>
+    <section id="campaign-editor-view" class="campaign-editor-view is-hidden" aria-label="Campaign editor"></section>
     <section id="story-reminder-panel" class="story-reminder-panel is-hidden" role="dialog" aria-modal="false" aria-label="Story reminder"></section>
     <div id="modal-root" class="modal-root"></div>
   </div>

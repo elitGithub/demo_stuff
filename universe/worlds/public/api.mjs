@@ -142,17 +142,23 @@ export class WorldsApi {
 
   static #OptionValidation = Object.freeze({
     ObjectType: 'object',
+    StringType: 'string',
+    SymbolType: 'symbol',
     Zero: 0,
     FlashbackDraftKeys: Object.freeze(['flashbackDraft', 'signal']),
     MuseDiscussKeys: Object.freeze(['question', 'exchanges', 'currentDraft', 'flashbackDraft', 'signal']),
     MuseRemindKeys: Object.freeze(['question', 'quote', 'includeSecrets', 'exchanges', 'signal']),
+    CopyWorldDefaultsKeys: Object.freeze(['worldDefault', 'signal']),
     PreviewTurnContext: 'previewTurn',
     MuseSuggestRepliesContext: 'museSuggestReplies',
     MuseDiscussContext: 'museDiscuss',
     MuseRemindContext: 'museRemind',
+    CopyWorldDefaultsContext: 'copyWorldDefaults',
     OptionsObjectPrefix: 'Options must be a plain object for ',
     UnknownOptionKeyPrefix: 'Unexpected option key for ',
     SymbolOptionKeyPrefix: 'Unexpected symbol option key for ',
+    WorldDefaultTypeError: 'worldDefault must be a string.',
+    WorldDefaultEmptyError: 'worldDefault must be a non-empty string.',
     ColonSpace: ': ',
   });
 
@@ -1723,12 +1729,24 @@ export class WorldsApi {
 
   /**
    * @param {string} campaignId
-   * @param {{signal?: AbortSignal | null}} [options]
+   * @param {{worldDefault?: string, signal?: AbortSignal | null}} [options]
    * @returns {Promise<{copied: number, skippedWorldDefaultHeadings: string[], poolsCopied: number, campaign: object}>}
-   * @throws {Error}
+   * @throws {TypeError | RangeError | Error}
    */
-  async copyWorldDefaults(campaignId, { signal = null } = {}) {
-    return await this.#postCampaignAction(campaignId, WorldsApi.Protocol.WorldDefaults, signal);
+  async copyWorldDefaults(campaignId, options = {}) {
+    const cfg = WorldsApi.#OptionValidation;
+    this.#assertPlainOptions(options, cfg.CopyWorldDefaultsKeys, cfg.CopyWorldDefaultsContext);
+    const { worldDefault, signal = null } = options;
+    if (worldDefault !== undefined) {
+      if (typeof worldDefault !== cfg.StringType) {
+        throw new TypeError(cfg.WorldDefaultTypeError);
+      }
+      if (worldDefault.length === cfg.Zero) {
+        throw new RangeError(cfg.WorldDefaultEmptyError);
+      }
+    }
+    const body = worldDefault !== undefined ? { worldDefault } : {};
+    return await this.#postCampaignAction(campaignId, WorldsApi.Protocol.WorldDefaults, signal, body);
   }
 
   /**
@@ -1745,15 +1763,16 @@ export class WorldsApi {
    * @param {string} campaignId
    * @param {string} segment
    * @param {AbortSignal | null} signal
+   * @param {object} [body]
    * @returns {Promise<object>}
    * @throws {Error}
    */
-  async #postCampaignAction(campaignId, segment, signal) {
+  async #postCampaignAction(campaignId, segment, signal, body = {}) {
     const protocol = WorldsApi.Protocol;
     return await this.#requestJson(
       WorldsApi.Glossary.MethodPost,
       `${protocol.Root}/${protocol.CampaignsSegment}/${encodeURIComponent(campaignId)}/${segment}`,
-      { body: {}, signal },
+      { body, signal },
     );
   }
 
@@ -3127,11 +3146,11 @@ export class WorldsApi {
     ) {
       throw new TypeError(`${cfg.OptionsObjectPrefix}${contextLabel}.`);
     }
-    if (Object.getOwnPropertySymbols(options).length > cfg.Zero) {
-      throw new TypeError(`${cfg.SymbolOptionKeyPrefix}${contextLabel}.`);
-    }
     const allowedSet = new Set(allowedKeys);
-    for (const optionKey of Object.keys(options)) {
+    for (const optionKey of Reflect.ownKeys(options)) {
+      if (typeof optionKey === cfg.SymbolType) {
+        throw new TypeError(`${cfg.SymbolOptionKeyPrefix}${contextLabel}.`);
+      }
       if (!allowedSet.has(optionKey)) {
         throw new TypeError(`${cfg.UnknownOptionKeyPrefix}${contextLabel}${cfg.ColonSpace}${optionKey}`);
       }

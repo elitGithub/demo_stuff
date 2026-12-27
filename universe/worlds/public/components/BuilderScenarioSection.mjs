@@ -771,6 +771,7 @@ export class BuilderScenarioSection {
             campaignType: draft.campaignType,
             plotIdea: trimmedPlot,
             hooksCount,
+            contentCeiling: draft.scenario.contentCeiling,
             modelOverride: modelOverride.length > cfg.Zero ? modelOverride : null,
           },
           { signal: controller.signal },

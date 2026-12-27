@@ -12,8 +12,8 @@ import { AvatarEditorModal } from '../public/components/AvatarEditorModal.mjs';
 import { AvatarPromptBuilder } from '../public/components/AvatarPromptBuilder.mjs';
 import { BeatTextFormatter } from '../public/components/BeatTextFormatter.mjs';
 import { BrainTab } from '../public/components/BrainTab.mjs';
+import { CampaignEditorView } from '../public/components/CampaignEditorView.mjs';
 import { CampaignIcon } from '../public/components/CampaignIcon.mjs';
-import { CampaignModal } from '../public/components/CampaignModal.mjs';
 import { CharacterModal } from '../public/components/CharacterModal.mjs';
 import { ChatView } from '../public/components/ChatView.mjs';
 import { CollapsibleSection } from '../public/components/CollapsibleSection.mjs';
@@ -306,6 +306,10 @@ const FakeDomConstants = Object.freeze({
   AttrType: 'type',
   AttrHref: 'href',
   AttrSrc: 'src',
+  AttrAriaPressed: 'aria-pressed',
+  AriaFalse: 'false',
+  NewCampaignBtnId: 'new-campaign-btn',
+  EditCampaignBtnId: 'edit-campaign-btn',
   RelIcon: 'icon',
   SvgMime: 'image/svg+xml',
   BadgeId: 'campaign-icon-badge',
@@ -357,6 +361,7 @@ const FakeDomConstants = Object.freeze({
     Object.freeze(['aside', 'inspector-drawer']),
     Object.freeze(['section', 'builder-view']),
     Object.freeze(['section', 'library-view']),
+    Object.freeze(['section', 'campaign-editor-view']),
     Object.freeze(['section', 'story-reminder-panel']),
     Object.freeze(['div', 'modal-root']),
   ]),
@@ -1040,6 +1045,9 @@ function createFakeDomEnvironment() {
     for (const [tag, elementId] of FakeDomConstants.ShellTopBarMenuElements) {
       const node = new FakeElement(tag);
       node.id = elementId;
+      if (elementId === FakeDomConstants.NewCampaignBtnId || elementId === FakeDomConstants.EditCampaignBtnId) {
+        node.setAttribute(FakeDomConstants.AttrAriaPressed, FakeDomConstants.AriaFalse);
+      }
       topBarMenu.append(node);
     }
     topBar.append(topBarMenu);
@@ -1065,6 +1073,25 @@ function createFakeDomEnvironment() {
  */
 function findAllButtonLabels(rootElement) {
   return rootElement.querySelectorAll('button').map((btn) => btn.textContent);
+}
+
+const CampaignEditorSelectors = Object.freeze({
+  View: '#campaign-editor-view',
+  SectionBtnPrefix: '#campaign-editor-section-btn-',
+  Shell: '.campaign-editor-shell',
+  ClickEvent: 'click',
+});
+
+/**
+ * @param {object} editorRoot
+ * @param {string} sectionKey
+ * @returns {Promise<void>}
+ * @throws {Error}
+ */
+async function openCampaignEditorSection(editorRoot, sectionKey) {
+  const sectionBtn = editorRoot.querySelector(`${CampaignEditorSelectors.SectionBtnPrefix}${sectionKey}`);
+  assert.notEqual(sectionBtn, null, `Expected rail button for section ${sectionKey}`);
+  await sectionBtn.dispatchEvent(CampaignEditorSelectors.ClickEvent);
 }
 
 /**
@@ -1750,8 +1777,8 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       'components/BuilderScenarioSection.mjs',
       'components/BuilderView.mjs',
       'components/BuilderWorldSection.mjs',
+      'components/CampaignEditorView.mjs',
       'components/CampaignIcon.mjs',
-      'components/CampaignModal.mjs',
       'components/CharacterModal.mjs',
       'components/CharacterTemplateEditor.mjs',
       'components/ChatView.mjs',
@@ -1918,7 +1945,8 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       '.scene-image-modal',
       '.scene-image-ref-grid',
       '.scene-image-lightbox',
-      '.campaign-modal-card',
+      '.campaign-editor-view',
+      '.campaign-editor-shell',
       '.campaign-field-pair',
       '.confirm-modal-card',
       '.field-control.is-invalid',
@@ -3106,7 +3134,7 @@ describe('Live WorldsServer static serving and WorldsApp boot integration', () =
       ['/components/BeatTextFormatter.mjs', 'application/javascript; charset=utf-8'],
       ['/components/ComposerBar.mjs', 'application/javascript; charset=utf-8'],
       ['/components/InspectorDrawer.mjs', 'application/javascript; charset=utf-8'],
-      ['/components/CampaignModal.mjs', 'application/javascript; charset=utf-8'],
+      ['/components/CampaignEditorView.mjs', 'application/javascript; charset=utf-8'],
       ['/components/CharacterModal.mjs', 'application/javascript; charset=utf-8'],
       ['/components/CollapsibleSection.mjs', 'application/javascript; charset=utf-8'],
       ['/components/ConfirmModal.mjs', 'application/javascript; charset=utf-8'],
@@ -8328,8 +8356,9 @@ describe('WorldsApp cast search, scene cast and campaign isolation (fake network
     await waitUntil(() => searchRecords.length === 1);
 
     const modalRoot = harness.shell.querySelector(PolishConstants.Id.ModalRoot);
+    const editorRoot = harness.shell.querySelector(CampaignEditorSelectors.View);
     await harness.shell.querySelector(PolishConstants.Id.EditCampaign).dispatchEvent(PolishConstants.Event.Click);
-    await findButton(modalRoot, PolishConstants.Label.Delete).dispatchEvent(PolishConstants.Event.Click);
+    await findButton(editorRoot, PolishConstants.Label.Delete).dispatchEvent(PolishConstants.Event.Click);
     await findButton(modalRoot, PolishConstants.Label.DeleteCampaign).dispatchEvent(PolishConstants.Event.Click);
     await pendingSearch;
     gate.resolve();
@@ -17937,9 +17966,9 @@ describe('Brain tab Round block', () => {
      * @throws {Error}
      */
     async function fireCampaignSave(harness) {
-      const modalRoot = harness.shell.querySelector(APP_SUITE.Selector.ModalRoot);
+      const editorRoot = harness.shell.querySelector(CampaignEditorSelectors.View);
       await harness.shell.querySelector(APP_SUITE.Notice.Selector.EditCampaign).dispatchEvent(BRAIN_SUITE.Event.Click);
-      await modalRoot.querySelector(APP_SUITE.Notice.Selector.Form).dispatchEvent(BRAIN_SUITE.Event.Submit);
+      await editorRoot.querySelector(APP_SUITE.Notice.Selector.Form).dispatchEvent(BRAIN_SUITE.Event.Submit);
     }
 
     const TriggerCases = Object.freeze([
@@ -18677,7 +18706,7 @@ function buildSoloTestCampaign(campaignId, campaignType, overrides = {}) {
   };
 }
 
-describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab, InspectorDrawer, WorldsApp)', () => {
+describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, EncountersTab, InspectorDrawer, WorldsApp)', () => {
   it('shows Edit only on standalone opening assistant Turn #1 and trailing user turns in ChatView', () => {
     const { documentRef, createRootShell } = createFakeDomEnvironment();
     const shell = createRootShell();
@@ -18801,14 +18830,14 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
     assert.equal(hasButtonWithText(cards[SoloUiSuite.Sample.Two], SoloUiSuite.ButtonLabel.Delete), true);
   });
 
-  it('handles CampaignModal type toggle, scribeInterval visibility/restore, forcedRelation presets, and edit payload preservation', async () => {
+  it('handles CampaignEditorView type toggle, scribeInterval visibility/restore, forcedRelation presets, and edit payload preservation', async () => {
     const { documentRef, createRootShell } = createFakeDomEnvironment();
     const shell = createRootShell();
-    const modalRoot = shell.querySelector(SoloUiSuite.Id.ModalRoot);
+    const editorRoot = shell.querySelector(CampaignEditorSelectors.View);
     const savedPayloads = [];
 
-    const modal = new CampaignModal({
-      modalRoot,
+    const editor = new CampaignEditorView({
+      container: editorRoot,
       documentRef,
       onSave: async (payload, existing) => {
         savedPayloads.push({ payload, existing });
@@ -18820,36 +18849,44 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
       ...buildBrowserSettings(),
       scribeInterval: SoloUiSuite.Sample.ScribeDefault,
     };
-    modal.open({ campaign: null, settings, loadProtocol: loadFixtureProtocol });
+    editor.open({ campaign: null, settings, loadProtocol: loadFixtureProtocol });
 
-    assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect).value, SoloUiSuite.CampaignType.Ensemble);
-    assert.notEqual(modalRoot.querySelector(SoloUiSuite.Id.CampaignScribeInput), null);
+    assert.equal(editorRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect).value, SoloUiSuite.CampaignType.Ensemble);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Encounters);
+    assert.notEqual(editorRoot.querySelector(SoloUiSuite.Id.CampaignScribeInput), null);
 
-    const typeSelect = modalRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    const typeSelect = editorRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect);
     typeSelect.value = SoloUiSuite.CampaignType.Solo;
     await typeSelect.dispatchEvent(SoloUiSuite.Event.Change);
-    assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignScribeInput), null);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Encounters);
+    assert.equal(editorRoot.querySelector(SoloUiSuite.Id.CampaignScribeInput), null);
 
-    modalRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect).value = SoloUiSuite.CampaignType.Ensemble;
-    await modalRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect).dispatchEvent(SoloUiSuite.Event.Change);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    editorRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect).value = SoloUiSuite.CampaignType.Ensemble;
+    await editorRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect).dispatchEvent(SoloUiSuite.Event.Change);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Encounters);
     assert.equal(
-      modalRoot.querySelector(SoloUiSuite.Id.CampaignScribeInput).value,
+      editorRoot.querySelector(SoloUiSuite.Id.CampaignScribeInput).value,
       String(SoloUiSuite.Sample.ScribeDefault),
     );
 
-    await modalRoot.querySelector(SoloUiSuite.Id.CampaignForcedPresetTwo).dispatchEvent(SoloUiSuite.Event.Click);
-    assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignForcedInput).value, SoloUiSuite.Preset.Attracted);
-    await modalRoot.querySelector(SoloUiSuite.Id.CampaignForcedClear).dispatchEvent(SoloUiSuite.Event.Click);
-    assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignForcedInput).value, SoloUiSuite.Empty);
+    await editorRoot.querySelector(SoloUiSuite.Id.CampaignForcedPresetTwo).dispatchEvent(SoloUiSuite.Event.Click);
+    assert.equal(editorRoot.querySelector(SoloUiSuite.Id.CampaignForcedInput).value, SoloUiSuite.Preset.Attracted);
+    await editorRoot.querySelector(SoloUiSuite.Id.CampaignForcedClear).dispatchEvent(SoloUiSuite.Event.Click);
+    assert.equal(editorRoot.querySelector(SoloUiSuite.Id.CampaignForcedInput).value, SoloUiSuite.Empty);
 
-    modalRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect).value = SoloUiSuite.CampaignType.Solo;
-    await modalRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect).dispatchEvent(SoloUiSuite.Event.Change);
-    await modalRoot.querySelector(SoloUiSuite.Id.CampaignForcedPresetZero).dispatchEvent(SoloUiSuite.Event.Click);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    editorRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect).value = SoloUiSuite.CampaignType.Solo;
+    await editorRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect).dispatchEvent(SoloUiSuite.Event.Change);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Encounters);
+    await editorRoot.querySelector(SoloUiSuite.Id.CampaignForcedPresetZero).dispatchEvent(SoloUiSuite.Event.Click);
 
-    const titleInput = modalRoot.querySelector(SoloUiSuite.Id.CampaignTitleInput);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    const titleInput = editorRoot.querySelector(SoloUiSuite.Id.CampaignTitleInput);
     titleInput.value = SoloUiSuite.Sample.TitleSolo;
     await titleInput.dispatchEvent(SoloUiSuite.Event.Input);
-    await modalRoot.querySelector(SoloUiSuite.Selector.Form).dispatchEvent(SoloUiSuite.Event.Submit);
+    await editorRoot.querySelector(SoloUiSuite.Selector.Form).dispatchEvent(SoloUiSuite.Event.Submit);
 
     assert.equal(savedPayloads.length, SoloUiSuite.Sample.One);
     assert.equal(savedPayloads[SoloUiSuite.Sample.Zero].payload.campaignType, SoloUiSuite.CampaignType.Solo);
@@ -18867,20 +18904,23 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
         stances: [...SoloUiSuite.Sample.ExistingConfig.stances],
       },
     });
-    modal.open({ campaign: existingEnsemble, settings, characters: [], loadProtocol: loadFixtureProtocol });
-    assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect), null);
-    assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignTypeBadge).textContent, SoloUiSuite.CampaignType.EnsembleLabel);
-    assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignForcedInput).value, SoloUiSuite.Preset.Wary);
+    editor.open({ campaign: existingEnsemble, settings, characters: [], loadProtocol: loadFixtureProtocol });
+    assert.equal(editorRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect), null);
+    assert.equal(editorRoot.querySelector(SoloUiSuite.Id.CampaignTypeBadge).textContent, SoloUiSuite.CampaignType.EnsembleLabel);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Encounters);
+    assert.equal(editorRoot.querySelector(SoloUiSuite.Id.CampaignForcedInput).value, SoloUiSuite.Preset.Wary);
 
-    modalRoot.querySelector(SoloUiSuite.Id.CampaignTitleInput).value = SoloUiSuite.Sample.TitleEdited;
-    await modalRoot.querySelector(SoloUiSuite.Id.CampaignTitleInput).dispatchEvent(SoloUiSuite.Event.Input);
-    await modalRoot.querySelector(SoloUiSuite.Selector.Form).dispatchEvent(SoloUiSuite.Event.Submit);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    editorRoot.querySelector(SoloUiSuite.Id.CampaignTitleInput).value = SoloUiSuite.Sample.TitleEdited;
+    await editorRoot.querySelector(SoloUiSuite.Id.CampaignTitleInput).dispatchEvent(SoloUiSuite.Event.Input);
+    await editorRoot.querySelector(SoloUiSuite.Selector.Form).dispatchEvent(SoloUiSuite.Event.Submit);
     assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.One].payload, SoloUiSuite.FieldKey.CampaignType), false);
     assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.One].payload, SoloUiSuite.FieldKey.EncounterConfig), false);
 
-    modal.open({ campaign: existingEnsemble, settings, characters: [], loadProtocol: loadFixtureProtocol });
-    await modalRoot.querySelector(SoloUiSuite.Id.CampaignForcedPresetZero).dispatchEvent(SoloUiSuite.Event.Click);
-    await modalRoot.querySelector(SoloUiSuite.Selector.Form).dispatchEvent(SoloUiSuite.Event.Submit);
+    editor.open({ campaign: existingEnsemble, settings, characters: [], loadProtocol: loadFixtureProtocol });
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Encounters);
+    await editorRoot.querySelector(SoloUiSuite.Id.CampaignForcedPresetZero).dispatchEvent(SoloUiSuite.Event.Click);
+    await editorRoot.querySelector(SoloUiSuite.Selector.Form).dispatchEvent(SoloUiSuite.Event.Submit);
     assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.Two].payload, SoloUiSuite.FieldKey.CampaignType), false);
     assert.deepEqual(savedPayloads[SoloUiSuite.Sample.Two].payload.encounterConfig, {
       ...existingEnsemble.encounterConfig,
@@ -18888,9 +18928,10 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
     });
 
     const existingSolo = buildSoloTestCampaign(SoloUiSuite.CampaignId.Solo, SoloUiSuite.CampaignType.Solo);
-    modal.open({ campaign: existingSolo, settings, characters: [], loadProtocol: loadFixtureProtocol });
-    assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignTypeBadge).textContent, SoloUiSuite.CampaignType.SoloLabel);
-    assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignScribeInput), null);
+    editor.open({ campaign: existingSolo, settings, characters: [], loadProtocol: loadFixtureProtocol });
+    assert.equal(editorRoot.querySelector(SoloUiSuite.Id.CampaignTypeBadge).textContent, SoloUiSuite.CampaignType.SoloLabel);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Encounters);
+    assert.equal(editorRoot.querySelector(SoloUiSuite.Id.CampaignScribeInput), null);
   });
 
   it('ignores stale async Glossary search and Encounters config save settlements after campaign switches', async () => {
@@ -19741,7 +19782,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
     assert.deepEqual(harness.unexpected, []);
   });
 
-  describe('CampaignModal rules and scene styles', () => {
+  describe('CampaignEditorView rules and scene styles', () => {
     const RulesSuite = Object.freeze({
       Id: Object.freeze({
         GroupPrefix: '#campaign-rule-group-',
@@ -19758,11 +19799,9 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
         Rules: 'rules',
         SceneStyles: 'sceneStyles',
         RuleSwitches: 'ruleSwitches',
-        Escape: 'Escape',
       }),
       Css: Object.freeze({
         IsLoading: 'is-loading',
-        Backdrop: '.modal-backdrop',
         ProtocolSection: '.protocol-section',
         ProtocolSectionHeader: '.protocol-section-header',
       }),
@@ -19782,7 +19821,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
         ResetRules: 'Reset rules to defaults',
         ResetStyles: 'Reset scene styles to defaults',
         LoadingDefaults: 'Loading defaults...',
-        Close: 'Close',
+        BackToPlay: 'Back to Play',
         ResetRulesFailed: 'Could not load default rules: ',
         ResetStylesFailed: 'Could not load default scene styles: ',
         EmptyRule: 'Rule text cannot be empty. Switch the rule off instead.',
@@ -19831,16 +19870,16 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
 
     /**
      * @param {(payload: object) => Promise<void>} [saveHandler]
-     * @returns {{modal: CampaignModal, modalRoot: object, documentRef: object, savedPayloads: Array<object>}}
+     * @returns {{modal: CampaignEditorView, modalRoot: object, documentRef: object, savedPayloads: Array<object>}}
      * @throws {Error}
      */
     function createProtocolModalHarness(saveHandler = async () => {}) {
       const { documentRef, createRootShell } = createFakeDomEnvironment();
       const shell = createRootShell();
-      const modalRoot = shell.querySelector(SoloUiSuite.Id.ModalRoot);
+      const modalRoot = shell.querySelector(CampaignEditorSelectors.View);
       const savedPayloads = [];
-      const modal = new CampaignModal({
-        modalRoot,
+      const modal = new CampaignEditorView({
+        container: modalRoot,
         documentRef,
         onSave: async (payload) => {
           savedPayloads.push(payload);
@@ -19864,6 +19903,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
      * @throws {Error}
      */
     async function waitForRules(modalRoot) {
+      await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Protocol);
       await waitUntil(() => modalRoot.querySelector(`${RulesSuite.Id.GroupPrefix}${SoloUiSuite.Sample.Zero}`) !== null);
     }
 
@@ -19942,6 +19982,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
       const toggledFirst = !FirstRule.enabled;
       firstBox.checked = toggledFirst;
       await firstBox.dispatchEvent(SoloUiSuite.Event.Change);
+      await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Basics);
       await typeValue(modalRoot.querySelector(SoloUiSuite.Id.CampaignTitleInput), RulesSuite.Text.NewTitle);
       await submitModal(modalRoot);
 
@@ -20003,6 +20044,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
       const editCampaign = buildEditCampaign();
       const gate = createDeferred();
       modal.open({ campaign: editCampaign, settings: null, characters: [], loadProtocol: () => gate.promise });
+      await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Protocol);
 
       assert.ok(modalRoot.textContent.includes(RulesSuite.Text.RulesLoading));
       assert.ok(modalRoot.textContent.includes(RulesSuite.Text.StylesLoading));
@@ -20022,6 +20064,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
           throw new Error(RulesSuite.Text.RejectedLoad);
         },
       });
+      await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Protocol);
       await waitUntil(() => readAlertTexts(modalRoot).length === SoloUiSuite.Sample.Two);
       assert.deepEqual(readAlertTexts(modalRoot), [
         `${RulesSuite.Text.RulesFailed}${RulesSuite.Text.RejectedLoad}`,
@@ -20043,6 +20086,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
           throw new Error(RulesSuite.Text.ThrownLoad);
         },
       });
+      await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Protocol);
       await waitUntil(() => readAlertTexts(modalRoot).length === SoloUiSuite.Sample.Two);
       assert.deepEqual(readAlertTexts(modalRoot), [
         `${RulesSuite.Text.RulesFailed}${RulesSuite.Text.ThrownLoad}`,
@@ -20097,9 +20141,11 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
 
       modalRoot.querySelector(`${RulesSuite.Id.GroupPrefix}${SoloUiSuite.Sample.One}`).open = true;
       await settleApp();
+      await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Basics);
       const typeSelect = modalRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect);
       typeSelect.value = SoloUiSuite.CampaignType.Solo;
       await typeSelect.dispatchEvent(SoloUiSuite.Event.Change);
+      await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Protocol);
       const groupElements = modalRoot.querySelectorAll(CollapsibleSection.Settings.DetailsTag);
       assert.deepEqual(
         groupElements.map((details) => details.open),
@@ -20110,6 +20156,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
       const currentGate = createDeferred();
       modal.open({ campaign: buildEditCampaign(), settings: null, characters: [], loadProtocol: () => staleGate.promise });
       modal.open({ campaign: null, settings: null, loadProtocol: () => currentGate.promise });
+      await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Protocol);
       staleGate.resolve(HarnessDefaults.Protocol);
       await settleApp();
 
@@ -20123,18 +20170,18 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
     it('app passes loadProtocol for new and edit', async () => {
       const harness = createBrowserHarness();
       await harness.app.init();
-      const modalRoot = harness.shell.querySelector(SoloUiSuite.Id.ModalRoot);
+      const editorRoot = harness.shell.querySelector(CampaignEditorSelectors.View);
 
       await harness.shell.querySelector(RulesSuite.Id.NewCampaignBtn).dispatchEvent(SoloUiSuite.Event.Click);
-      await waitForRules(modalRoot);
+      await waitForRules(editorRoot);
       assert.equal(hasProtocolRequest(harness, RulesSuite.Route.DefaultsPath), true);
-      assert.equal(readGroupLabels(modalRoot)[SoloUiSuite.Sample.Zero], FixtureLabels[SoloUiSuite.Sample.Zero]);
-      await findButton(modalRoot, SoloUiSuite.ButtonLabel.Cancel).dispatchEvent(SoloUiSuite.Event.Click);
+      assert.equal(readGroupLabels(editorRoot)[SoloUiSuite.Sample.Zero], FixtureLabels[SoloUiSuite.Sample.Zero]);
+      await findButton(editorRoot, SoloUiSuite.ButtonLabel.Cancel).dispatchEvent(SoloUiSuite.Event.Click);
 
       await harness.shell.querySelector(PolishConstants.Id.EditCampaign).dispatchEvent(SoloUiSuite.Event.Click);
-      await waitForRules(modalRoot);
+      await waitForRules(editorRoot);
       assert.equal(hasProtocolRequest(harness, RulesSuite.Route.CampaignPath), true);
-      assert.equal(readGroupLabels(modalRoot)[SoloUiSuite.Sample.Zero], FixtureLabels[SoloUiSuite.Sample.Zero]);
+      assert.equal(readGroupLabels(editorRoot)[SoloUiSuite.Sample.Zero], FixtureLabels[SoloUiSuite.Sample.Zero]);
       assert.deepEqual(harness.unexpected, []);
     });
 
@@ -20279,7 +20326,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
     });
 
     it('resets rules to defaults with busy guards, preserves persisted custom rules, clears rule errors, and keeps styles/autoAdvanceClock', async () => {
-      const { modal, modalRoot, documentRef } = createProtocolModalHarness();
+      const { modal, modalRoot } = createProtocolModalHarness();
       const { campaignProtocol, defaultProtocol } = buildResetProtocolFixtures();
       const resetGate = createDeferred();
       modal.open({
@@ -20296,9 +20343,11 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
       assert.notEqual(modalRoot.querySelector(`${RulesSuite.Id.ErrorPrefix}${SecondRule.ruleId}`), null);
 
       await typeValue(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${SceneStyle.Banter}`), RulesSuite.Text.DraftStyleText);
+      await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Encounters);
       const autoAdvanceBox = modalRoot.querySelector(RulesSuite.Id.AutoAdvanceClockInput);
       autoAdvanceBox.checked = false;
       await autoAdvanceBox.dispatchEvent(SoloUiSuite.Event.Change);
+      await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Protocol);
 
       const resetClickPromise = modalRoot.querySelector(RulesSuite.Id.ResetRulesBtn).dispatchEvent(SoloUiSuite.Event.Click);
       const pendingRulesBtn = modalRoot.querySelector(RulesSuite.Id.ResetRulesBtn);
@@ -20307,18 +20356,11 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
       assert.equal(pendingRulesBtn.classList.contains(RulesSuite.Css.IsLoading), true);
       assert.equal(pendingRulesBtn.disabled, true);
       assert.equal(pendingStylesBtn.disabled, true);
-      assert.equal(modalRoot.querySelector(SoloUiSuite.Id.CampaignTitleInput).disabled, true);
-      assert.equal(modalRoot.querySelector(RulesSuite.Id.AutoAdvanceClockInput).disabled, true);
-      assert.equal(findButton(modalRoot, RulesSuite.Text.Close).disabled, true);
+      assert.equal(findButton(modalRoot, RulesSuite.Text.BackToPlay).disabled, true);
       assert.equal(findButton(modalRoot, SoloUiSuite.ButtonLabel.Save).disabled, true);
       assert.equal(findButton(modalRoot, SoloUiSuite.ButtonLabel.Cancel).disabled, true);
       assert.equal(findButton(modalRoot, SoloUiSuite.ButtonLabel.Delete).disabled, true);
       assert.equal(findButton(modalRoot, SoloUiSuite.ButtonLabel.Save).textContent, SoloUiSuite.ButtonLabel.Save);
-
-      await documentRef.dispatchKeydown(RulesSuite.Key.Escape);
-      assert.notEqual(modalRoot.querySelector(SoloUiSuite.Selector.Form), null);
-      await modalRoot.querySelector(RulesSuite.Css.Backdrop).dispatchEvent(SoloUiSuite.Event.Click);
-      assert.notEqual(modalRoot.querySelector(SoloUiSuite.Selector.Form), null);
 
       resetGate.resolve(defaultProtocol);
       await resetClickPromise;
@@ -20335,11 +20377,12 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
       assert.equal(modalRoot.querySelector(`${RulesSuite.Id.ErrorPrefix}${SecondRule.ruleId}`), null);
       assert.deepEqual(readAlertTexts(modalRoot), []);
       assert.equal(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${SceneStyle.Banter}`).value, RulesSuite.Text.DraftStyleText);
+      await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Encounters);
       assert.equal(modalRoot.querySelector(RulesSuite.Id.AutoAdvanceClockInput).checked, false);
     });
 
     it('resets scene styles to defaults with busy guards, keeps rules/autoAdvanceClock untouched, supports cancel, and diffs Save against DB baseline', async () => {
-      const { modal, modalRoot, documentRef, savedPayloads } = createProtocolModalHarness();
+      const { modal, modalRoot, savedPayloads } = createProtocolModalHarness();
       const { campaignProtocol, defaultProtocol } = buildResetProtocolFixtures();
       const styleGate = createDeferred();
       modal.open({
@@ -20352,16 +20395,16 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
       await waitForRules(modalRoot);
 
       await typeValue(modalRoot.querySelector(`${RulesSuite.Id.TextPrefix}${SecondRule.ruleId}`), RulesSuite.Text.DraftRuleText);
+      await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Encounters);
       const autoAdvanceBox = modalRoot.querySelector(RulesSuite.Id.AutoAdvanceClockInput);
       autoAdvanceBox.checked = false;
       await autoAdvanceBox.dispatchEvent(SoloUiSuite.Event.Change);
+      await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Protocol);
 
       const styleClickPromise = modalRoot.querySelector(RulesSuite.Id.ResetStylesBtn).dispatchEvent(SoloUiSuite.Event.Click);
       assert.equal(modalRoot.querySelector(RulesSuite.Id.ResetStylesBtn).textContent, RulesSuite.Text.LoadingDefaults);
       assert.equal(modalRoot.querySelector(RulesSuite.Id.ResetRulesBtn).disabled, true);
       assert.equal(findButton(modalRoot, SoloUiSuite.ButtonLabel.Save).disabled, true);
-      await documentRef.dispatchKeydown(RulesSuite.Key.Escape);
-      assert.notEqual(modalRoot.querySelector(SoloUiSuite.Selector.Form), null);
 
       styleGate.resolve(defaultProtocol);
       await styleClickPromise;
@@ -20369,6 +20412,7 @@ describe('Playable Solo UI (ChatView, CampaignModal, GlossaryTab, EncountersTab,
       assert.equal(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${SceneStyle.Banter}`).value, RulesSuite.Text.UpdatedBanterText);
       assert.equal(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${SceneStyle.Tension}`).value, RulesSuite.Text.UpdatedTensionText);
       assert.equal(modalRoot.querySelector(`${RulesSuite.Id.TextPrefix}${SecondRule.ruleId}`).value, RulesSuite.Text.DraftRuleText);
+      await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Encounters);
       assert.equal(modalRoot.querySelector(RulesSuite.Id.AutoAdvanceClockInput).checked, false);
 
       await findButton(modalRoot, SoloUiSuite.ButtonLabel.Cancel).dispatchEvent(SoloUiSuite.Event.Click);
@@ -22241,15 +22285,15 @@ function readOptionPairs(selectElement) {
 
 /**
  * @param {(payload: object) => Promise<void>} onSave
- * @returns {{modal: CampaignModal, modalRoot: object}}
+ * @returns {{modal: CampaignEditorView, modalRoot: object}}
  * @throws {TypeError}
  */
 function createClockCampaignModal(onSave) {
   const { documentRef, createRootShell } = createFakeDomEnvironment();
   const shell = createRootShell();
-  const modalRoot = shell.querySelector(SoloUiSuite.Id.ModalRoot);
-  const modal = new CampaignModal({
-    modalRoot,
+  const modalRoot = shell.querySelector(CampaignEditorSelectors.View);
+  const modal = new CampaignEditorView({
+    container: modalRoot,
     documentRef,
     onSave,
     onRequestDelete: () => {},
@@ -22364,6 +22408,7 @@ describe('Time of day choices and time roll odds in the browser', () => {
       autoAdvanceClock: false,
     });
     modal.open({ campaign, settings: null, characters: [], loadProtocol: loadFixtureProtocol });
+    await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Encounters);
 
     const shownBox = modalRoot.querySelector(ClockUiSuite.Id.CampaignAutoAdvance);
     assert.equal(shownBox.checked, false);
@@ -22386,11 +22431,13 @@ describe('Time of day choices and time roll odds in the browser', () => {
     });
     const defaultsGate = createDeferred();
     modal.open({ campaign: null, settings: null, loadProtocol: () => defaultsGate.promise });
+    await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Encounters);
 
     const initialBox = modalRoot.querySelector(ClockUiSuite.Id.CampaignAutoAdvance);
     assert.equal(initialBox.checked, true);
     assert.equal(initialBox.disabled, false);
 
+    await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Basics);
     await submitWithValue(
       modalRoot,
       SoloUiSuite.Id.CampaignTitleInput,
@@ -24979,18 +25026,19 @@ describe(PINNING_AND_RESET_APP_SUITE.SuiteName, () => {
     });
     await harness.app.init();
 
-    const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+    const editorRoot = harness.shell.querySelector(CampaignEditorSelectors.View);
     await harness.shell.querySelector(suite.Selector.EditCampaignBtn).dispatchEvent(suite.Event.Click);
-    await waitUntil(() => modalRoot.querySelector(suite.Selector.RuleGroupZero) !== null);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Protocol);
+    await waitUntil(() => editorRoot.querySelector(suite.Selector.RuleGroupZero) !== null);
 
     const protocolCallCount = harness.requests.filter(
       (request) => request.method === suite.Method.Get && request.path === suite.Route.CampOneProtocol,
     ).length;
     assert.equal(protocolCallCount, suite.One);
 
-    await modalRoot.querySelector(suite.Selector.ResetRulesBtn).dispatchEvent(suite.Event.Click);
+    await editorRoot.querySelector(suite.Selector.ResetRulesBtn).dispatchEvent(suite.Event.Click);
     await settleApp();
-    await modalRoot.querySelector(suite.Selector.ResetStylesBtn).dispatchEvent(suite.Event.Click);
+    await editorRoot.querySelector(suite.Selector.ResetStylesBtn).dispatchEvent(suite.Event.Click);
     await settleApp();
 
     const defaultsCallCount = harness.requests.filter(
@@ -24998,7 +25046,7 @@ describe(PINNING_AND_RESET_APP_SUITE.SuiteName, () => {
     ).length;
     assert.equal(defaultsCallCount, suite.Two);
 
-    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
     await settleApp();
 
     const patchRequests = harness.requests.filter(
@@ -25208,8 +25256,9 @@ describe(PINNING_AND_RESET_APP_SUITE.SuiteName, () => {
     await harness.app.init();
 
     await harness.shell.querySelector(suite.Selector.EditCampaignBtn).dispatchEvent(suite.Event.Click);
+    const editorRoot = harness.shell.querySelector(CampaignEditorSelectors.View);
     const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
-    await findButton(modalRoot, SoloUiSuite.ButtonLabel.Delete).dispatchEvent(suite.Event.Click);
+    await findButton(editorRoot, SoloUiSuite.ButtonLabel.Delete).dispatchEvent(suite.Event.Click);
     await findButton(modalRoot, suite.Selector.ConfirmDeleteLabel).dispatchEvent(suite.Event.Click);
     await settleApp();
 
@@ -25257,14 +25306,14 @@ describe(PINNING_AND_RESET_APP_SUITE.SuiteName, () => {
 });
 
 const SECRET_ISOLATION_UI_SUITE = Object.freeze({
-  SuiteName: 'RP #4 Secret Isolation UI (CampaignModal)',
-  TestCampaignModalCreate: 'CampaignModal create renders secretPremise right after premise, starts empty, and submits multiline input verbatim',
-  TestCampaignModalEdit: 'CampaignModal edit hydrates secretPremise, defaults missing/null to empty, disables while busy, and submits updates',
+  SuiteName: 'RP #4 Secret Isolation UI (CampaignEditorView)',
+  TestCampaignModalCreate: 'CampaignEditorView create renders secretPremise right after premise, starts empty, and submits multiline input verbatim',
+  TestCampaignModalEdit: 'CampaignEditorView edit hydrates secretPremise, defaults missing/null to empty, disables while busy, and submits updates',
   Empty: '',
   Zero: 0,
   One: 1,
   Selector: Object.freeze({
-    ModalRoot: '#modal-root',
+    EditorView: '#campaign-editor-view',
     Form: 'form',
     CampaignTitleInput: '#campaign-title-input',
     CampaignPremiseInput: '#campaign-premise-input',
@@ -25287,11 +25336,11 @@ describe(SECRET_ISOLATION_UI_SUITE.SuiteName, () => {
     const suite = SECRET_ISOLATION_UI_SUITE;
     const { documentRef, createRootShell } = createFakeDomEnvironment();
     const shell = createRootShell();
-    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const modalRoot = shell.querySelector(suite.Selector.EditorView);
     const savedPayloads = [];
 
-    const modal = new CampaignModal({
-      modalRoot,
+    const modal = new CampaignEditorView({
+      container: modalRoot,
       documentRef,
       onSave: async (payload, existing) => {
         savedPayloads.push({ payload, existing });
@@ -25331,13 +25380,13 @@ describe(SECRET_ISOLATION_UI_SUITE.SuiteName, () => {
     const suite = SECRET_ISOLATION_UI_SUITE;
     const { documentRef, createRootShell } = createFakeDomEnvironment();
     const shell = createRootShell();
-    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const modalRoot = shell.querySelector(suite.Selector.EditorView);
     const settings = buildBrowserSettings();
     const savedPayloads = [];
     let pendingGate = null;
 
-    const modal = new CampaignModal({
-      modalRoot,
+    const modal = new CampaignEditorView({
+      container: modalRoot,
       documentRef,
       onSave: async (payload, existing) => {
         savedPayloads.push({ payload, existing });
@@ -25397,9 +25446,9 @@ describe(SECRET_ISOLATION_UI_SUITE.SuiteName, () => {
 });
 
 const WAVE_4_PROSE_AND_SAMPLING_UI_SUITE = Object.freeze({
-  SuiteName: 'RP Tuning Wave 4 UI (CampaignModal, InspectorDrawer)',
-  TestCampaignModalCreateAndValidation: 'CampaignModal renders prose controls after styleNotes with defaults, validates astral codepoints and control chars, and submits all 4 fields',
-  TestCampaignModalEditAndBusy: 'CampaignModal edit hydrates prose fields with legacy/unknown fallbacks, disables all 4 controls while busy, and submits updates',
+  SuiteName: 'RP Tuning Wave 4 UI (CampaignEditorView, InspectorDrawer)',
+  TestCampaignModalCreateAndValidation: 'CampaignEditorView renders prose controls in Prose section with defaults, validates astral codepoints and control chars, and submits all 4 fields',
+  TestCampaignModalEditAndBusy: 'CampaignEditorView edit hydrates prose fields with legacy/unknown fallbacks, disables all 4 controls while busy, and submits updates',
   TestInspectorSamplingControls: 'InspectorDrawer renders 5 sampling controls per slot in Campaign Settings and Global Default Editor, hydrates legacy sampling, rejects invalid penalties, disables while busy, and submits cleanly',
   TestCampaignModalReplyLengthHint: 'shows the Reply Length help line under the control',
   ReplyLengthHintText: 'The most a turn may run. The Director decides each turn how much the moment needs.',
@@ -25516,11 +25565,11 @@ describe(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.SuiteName, () => {
     const suite = WAVE_4_PROSE_AND_SAMPLING_UI_SUITE;
     const { documentRef, createRootShell } = createFakeDomEnvironment();
     const shell = createRootShell();
-    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const modalRoot = shell.querySelector(CampaignEditorSelectors.View);
     const savedPayloads = [];
 
-    const modal = new CampaignModal({
-      modalRoot,
+    const modal = new CampaignEditorView({
+      container: modalRoot,
       documentRef,
       onSave: async (payload, existing) => {
         savedPayloads.push({ payload, existing });
@@ -25535,6 +25584,11 @@ describe(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.SuiteName, () => {
     });
 
     const styleInput = modalRoot.querySelector(suite.Selector.CampaignStyleInput);
+    assert.notEqual(styleInput, null);
+    modalRoot.querySelector(suite.Selector.CampaignTitleInput).value = suite.Sample.Title;
+    await modalRoot.querySelector(suite.Selector.CampaignTitleInput).dispatchEvent(suite.Event.Input);
+
+    await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Prose);
     const replyLengthSelect = modalRoot.querySelector(suite.Selector.CampaignReplyLength);
     const prosePovSelect = modalRoot.querySelector(suite.Selector.CampaignProsePov);
     const proseTenseSelect = modalRoot.querySelector(suite.Selector.CampaignProseTense);
@@ -25555,13 +25609,8 @@ describe(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.SuiteName, () => {
     assert.equal(prosePovSelect.parentNode.parentNode, proseGrid);
     assert.equal(proseTenseSelect.parentNode.parentNode, proseGrid);
 
-    const bodyChildren = styleInput.parentNode.parentNode.children;
-    const styleIndex = bodyChildren.indexOf(styleInput.parentNode);
-    assert.equal(bodyChildren.indexOf(proseGrid), styleIndex + suite.One);
-    assert.equal(bodyChildren.indexOf(proseSampleInput.parentNode), styleIndex + suite.Two);
-
-    modalRoot.querySelector(suite.Selector.CampaignTitleInput).value = suite.Sample.Title;
-    await modalRoot.querySelector(suite.Selector.CampaignTitleInput).dispatchEvent(suite.Event.Input);
+    const proseSectionChildren = proseGrid.parentNode.children;
+    assert.equal(proseSectionChildren.indexOf(proseSampleInput.parentNode), proseSectionChildren.indexOf(proseGrid) + suite.One);
 
     modalRoot.querySelector(suite.Selector.CampaignProseSample).value = suite.AstralChar.repeat(suite.OverProseSampleLength);
     await modalRoot.querySelector(suite.Selector.CampaignProseSample).dispatchEvent(suite.Event.Input);
@@ -25593,13 +25642,13 @@ describe(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.SuiteName, () => {
     assert.equal(savedPayloads[suite.Zero].payload.proseSample, maxAstralSample);
   });
 
-  it(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.TestCampaignModalReplyLengthHint, () => {
+  it(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.TestCampaignModalReplyLengthHint, async () => {
     const suite = WAVE_4_PROSE_AND_SAMPLING_UI_SUITE;
     const { documentRef, createRootShell } = createFakeDomEnvironment();
     const shell = createRootShell();
-    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
-    const modal = new CampaignModal({
-      modalRoot,
+    const modalRoot = shell.querySelector(CampaignEditorSelectors.View);
+    const modal = new CampaignEditorView({
+      container: modalRoot,
       documentRef,
       onSave: async () => {},
       onRequestDelete: () => {},
@@ -25613,6 +25662,7 @@ describe(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.SuiteName, () => {
         characters: [],
         loadProtocol: loadFixtureProtocol,
       });
+      await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Prose);
       const replyLengthSelect = modalRoot.querySelector(suite.Selector.CampaignReplyLength);
       const fieldChildren = replyLengthSelect.parentNode.children;
       const shownHints = modalRoot
@@ -25628,13 +25678,13 @@ describe(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.SuiteName, () => {
     const suite = WAVE_4_PROSE_AND_SAMPLING_UI_SUITE;
     const { documentRef, createRootShell } = createFakeDomEnvironment();
     const shell = createRootShell();
-    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const modalRoot = shell.querySelector(CampaignEditorSelectors.View);
     const settings = buildBrowserSettings();
     const savedPayloads = [];
     let pendingGate = null;
 
-    const modal = new CampaignModal({
-      modalRoot,
+    const modal = new CampaignEditorView({
+      container: modalRoot,
       documentRef,
       onSave: async (payload, existing) => {
         savedPayloads.push({ payload, existing });
@@ -25657,6 +25707,7 @@ describe(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.SuiteName, () => {
       characters: [],
       loadProtocol: loadFixtureProtocol,
     });
+    await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Prose);
     assert.equal(modalRoot.querySelector(suite.Selector.CampaignReplyLength).value, suite.ReplyLength.Detailed);
     assert.equal(modalRoot.querySelector(suite.Selector.CampaignProsePov).value, suite.ProsePov.ThirdPerson);
     assert.equal(modalRoot.querySelector(suite.Selector.CampaignProseTense).value, suite.ProseTense.Past);
@@ -25674,6 +25725,7 @@ describe(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.SuiteName, () => {
       characters: [],
       loadProtocol: loadFixtureProtocol,
     });
+    await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Prose);
     assert.equal(modalRoot.querySelector(suite.Selector.CampaignReplyLength).value, suite.ReplyLength.Standard);
     assert.equal(modalRoot.querySelector(suite.Selector.CampaignProsePov).value, suite.ProsePov.ThirdPerson);
     assert.equal(modalRoot.querySelector(suite.Selector.CampaignProseTense).value, suite.ProseTense.Past);
@@ -25896,7 +25948,7 @@ describe(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.SuiteName, () => {
   });
 });
 
-describe('Story Drive Stage 3 UI (CampaignModal, EncountersTab, InspectorDrawer, WorldsApp)', () => {
+describe('Story Drive Stage 3 UI (CampaignEditorView, EncountersTab, InspectorDrawer, WorldsApp)', () => {
   const Stage3UiSuite = Object.freeze({
     Zero: 0,
     One: 1,
@@ -26058,15 +26110,15 @@ describe('Story Drive Stage 3 UI (CampaignModal, EncountersTab, InspectorDrawer,
     }
   }
 
-  it('CampaignModal #campaign-auto-advance-clock defaults true on Create, hydrates bool/legacy on Edit, disables while busy, and submits autoAdvanceClock', async () => {
+  it('CampaignEditorView #campaign-auto-advance-clock defaults true on Create, hydrates bool/legacy on Edit, disables while busy, and submits autoAdvanceClock', async () => {
     const { documentRef, createRootShell } = createFakeDomEnvironment();
     const shell = createRootShell();
-    const modalRoot = shell.querySelector(Stage3UiSuite.Selector.ModalRoot);
+    const modalRoot = shell.querySelector(CampaignEditorSelectors.View);
     const savedPayloads = [];
     let saveGate = null;
 
-    const modal = new CampaignModal({
-      modalRoot,
+    const modal = new CampaignEditorView({
+      container: modalRoot,
       documentRef,
       onSave: async (payload) => {
         savedPayloads.push(payload);
@@ -26078,6 +26130,11 @@ describe('Story Drive Stage 3 UI (CampaignModal, EncountersTab, InspectorDrawer,
     });
 
     modal.open({ campaign: null, settings: null, loadProtocol: loadFixtureProtocol });
+    const titleInput = modalRoot.querySelector(Stage3UiSuite.Selector.CampaignTitle);
+    titleInput.value = Stage3UiSuite.Text.TitleSolo;
+    await titleInput.dispatchEvent(Stage3UiSuite.Event.Input);
+
+    await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Encounters);
     const createCheckbox = modalRoot.querySelector(Stage3UiSuite.Selector.CampaignAutoAdvance);
     assert.notEqual(createCheckbox, null);
     assert.equal(createCheckbox.checked, true);
@@ -26086,9 +26143,6 @@ describe('Story Drive Stage 3 UI (CampaignModal, EncountersTab, InspectorDrawer,
 
     createCheckbox.checked = false;
     await createCheckbox.dispatchEvent(Stage3UiSuite.Event.Change);
-    const titleInput = modalRoot.querySelector(Stage3UiSuite.Selector.CampaignTitle);
-    titleInput.value = Stage3UiSuite.Text.TitleSolo;
-    await titleInput.dispatchEvent(Stage3UiSuite.Event.Input);
 
     saveGate = createDeferred();
     const pendingCreateSave = modalRoot.querySelector(Stage3UiSuite.Selector.Form).dispatchEvent(Stage3UiSuite.Event.Submit);
@@ -26105,6 +26159,7 @@ describe('Story Drive Stage 3 UI (CampaignModal, EncountersTab, InspectorDrawer,
       autoAdvanceClock: false,
     });
     modal.open({ campaign: editFalseCampaign, settings: null, characters: [], loadProtocol: loadFixtureProtocol });
+    await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Encounters);
     assert.equal(modalRoot.querySelector(Stage3UiSuite.Selector.CampaignAutoAdvance).checked, false);
 
     const legacyOffCampaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Ensemble, SoloUiSuite.CampaignType.Ensemble, {
@@ -26112,6 +26167,7 @@ describe('Story Drive Stage 3 UI (CampaignModal, EncountersTab, InspectorDrawer,
     });
     delete legacyOffCampaign.autoAdvanceClock;
     modal.open({ campaign: legacyOffCampaign, settings: null, characters: [], loadProtocol: loadFixtureProtocol });
+    await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Encounters);
     assert.equal(modalRoot.querySelector(Stage3UiSuite.Selector.CampaignAutoAdvance).checked, false);
 
     const legacyOnCampaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Ensemble, SoloUiSuite.CampaignType.Ensemble, {
@@ -26119,6 +26175,7 @@ describe('Story Drive Stage 3 UI (CampaignModal, EncountersTab, InspectorDrawer,
     });
     delete legacyOnCampaign.autoAdvanceClock;
     modal.open({ campaign: legacyOnCampaign, settings: null, characters: [], loadProtocol: loadFixtureProtocol });
+    await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Encounters);
     assert.equal(modalRoot.querySelector(Stage3UiSuite.Selector.CampaignAutoAdvance).checked, true);
 
     await modalRoot.querySelector(Stage3UiSuite.Selector.Form).dispatchEvent(Stage3UiSuite.Event.Submit);
@@ -28559,38 +28616,39 @@ describe(Stage5UiSuite.SuiteName, () => {
 
     await harness.app.init();
     const drawerEl = harness.shell.querySelector(suite.Selector.Drawer);
-    const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+    const editorRoot = harness.shell.querySelector(CampaignEditorSelectors.View);
     await drawerEl.querySelector(suite.Selector.GlossaryTabBtn).dispatchEvent(suite.Event.Click);
     await drawerEl.querySelector(suite.Selector.SubTabHooksBtn).dispatchEvent(suite.Event.Click);
 
     await harness.shell.querySelector(suite.Selector.EditCampaignBtn).dispatchEvent(suite.Event.Click);
-    await waitUntil(() => modalRoot.textContent.includes(suite.HookTextOne));
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Hooks);
+    await waitUntil(() => editorRoot.textContent.includes(suite.HookTextOne));
 
     rejectWithConflict = true;
-    await modalRoot.querySelector(suite.Selector.CampaignHookAddToggle).dispatchEvent(suite.Event.Click);
-    modalRoot.querySelector(suite.Selector.CampaignHookAddText).value = suite.HookTextTwo;
-    await modalRoot.querySelector(suite.Selector.CampaignHookAddText).dispatchEvent(suite.Event.Input);
-    await modalRoot.querySelector(suite.Selector.CampaignHookAddSave).dispatchEvent(suite.Event.Click);
-    await waitUntil(() => modalRoot.textContent.includes(suite.ConflictError));
-    assert.notEqual(modalRoot.querySelector(suite.Selector.ModalCard), null);
+    await editorRoot.querySelector(suite.Selector.CampaignHookAddToggle).dispatchEvent(suite.Event.Click);
+    editorRoot.querySelector(suite.Selector.CampaignHookAddText).value = suite.HookTextTwo;
+    await editorRoot.querySelector(suite.Selector.CampaignHookAddText).dispatchEvent(suite.Event.Input);
+    await editorRoot.querySelector(suite.Selector.CampaignHookAddSave).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => editorRoot.textContent.includes(suite.ConflictError));
+    assert.notEqual(editorRoot.querySelector(CampaignEditorSelectors.Shell), null);
 
     rejectWithConflict = false;
-    await modalRoot.querySelector(suite.Selector.CampaignHookAddSave).dispatchEvent(suite.Event.Click);
-    await waitUntil(() => modalRoot.textContent.includes(suite.HookTextTwo));
+    await editorRoot.querySelector(suite.Selector.CampaignHookAddSave).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => editorRoot.textContent.includes(suite.HookTextTwo));
     assert.equal(drawerEl.textContent.includes(suite.HookTextTwo), true);
 
-    await modalRoot.querySelector(`${suite.Selector.CampaignHookEditPrefix}${suite.HookIdOne}`).dispatchEvent(suite.Event.Click);
-    modalRoot.querySelector(`${suite.Selector.CampaignHookEditStatusPrefix}${suite.HookIdOne}`).value = HookStatus.Resolved;
-    await modalRoot.querySelector(`${suite.Selector.CampaignHookEditStatusPrefix}${suite.HookIdOne}`).dispatchEvent(suite.Event.Change);
-    await modalRoot.querySelector(`${suite.Selector.CampaignHookEditSavePrefix}${suite.HookIdOne}`).dispatchEvent(suite.Event.Click);
-    await waitUntil(() => modalRoot.querySelector(`${suite.Selector.CampaignHookEditPrefix}${suite.HookIdOne}`) !== null);
+    await editorRoot.querySelector(`${suite.Selector.CampaignHookEditPrefix}${suite.HookIdOne}`).dispatchEvent(suite.Event.Click);
+    editorRoot.querySelector(`${suite.Selector.CampaignHookEditStatusPrefix}${suite.HookIdOne}`).value = HookStatus.Resolved;
+    await editorRoot.querySelector(`${suite.Selector.CampaignHookEditStatusPrefix}${suite.HookIdOne}`).dispatchEvent(suite.Event.Change);
+    await editorRoot.querySelector(`${suite.Selector.CampaignHookEditSavePrefix}${suite.HookIdOne}`).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => editorRoot.querySelector(`${suite.Selector.CampaignHookEditPrefix}${suite.HookIdOne}`) !== null);
 
-    await modalRoot.querySelector(`${suite.Selector.CampaignHookResetPrefix}${suite.HookIdOne}`).dispatchEvent(suite.Event.Click);
-    await waitUntil(() => modalRoot.querySelector(`${suite.Selector.CampaignHookResetPrefix}${suite.HookIdOne}`) === null);
+    await editorRoot.querySelector(`${suite.Selector.CampaignHookResetPrefix}${suite.HookIdOne}`).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => editorRoot.querySelector(`${suite.Selector.CampaignHookResetPrefix}${suite.HookIdOne}`) === null);
     assert.equal(drawerEl.querySelector(`${suite.Selector.HookResetPrefix}${suite.HookIdOne}`), null);
 
-    await modalRoot.querySelector(`${suite.Selector.CampaignHookDeletePrefix}${suite.HookIdTwo}`).dispatchEvent(suite.Event.Click);
-    await waitUntil(() => !modalRoot.textContent.includes(suite.HookTextTwo));
+    await editorRoot.querySelector(`${suite.Selector.CampaignHookDeletePrefix}${suite.HookIdTwo}`).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => !editorRoot.textContent.includes(suite.HookTextTwo));
     assert.equal(drawerEl.textContent.includes(suite.HookTextTwo), false);
     assert.deepEqual(harness.unexpected, []);
   });
@@ -31449,15 +31507,15 @@ describe('Multi-Model Refusal & Explicit-Content Routing Task 4 UI', () => {
     assert.deepEqual(harness.unexpected, []);
   });
 
-  it('CampaignModal (create & edit) defaults, renders, and submits contentCeiling and refusalPolicy', async () => {
+  it('CampaignEditorView (create & edit) defaults, renders, and submits contentCeiling and refusalPolicy', async () => {
     const suite = RefusalRoutingUiSuite;
     const { documentRef, createRootShell } = createFakeDomEnvironment();
     const shell = createRootShell();
-    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const modalRoot = shell.querySelector(CampaignEditorSelectors.View);
     const savedCampaigns = [];
 
-    const campaignModal = new CampaignModal({
-      modalRoot,
+    const campaignModal = new CampaignEditorView({
+      container: modalRoot,
       documentRef,
       onSave: async (payload, existingCampaign) => {
         savedCampaigns.push({ payload, existingCampaign });
@@ -31468,6 +31526,10 @@ describe('Multi-Model Refusal & Explicit-Content Routing Task 4 UI', () => {
     const loadProtocol = async () => ({ groups: [], sceneStyles: { ...SceneStyle.Defaults } });
 
     campaignModal.open({ campaign: null, settings: null, characters: [], loadProtocol });
+    modalRoot.querySelector(suite.Selector.CampaignTitleInput).value = suite.Text.CampaignTitle;
+    await modalRoot.querySelector(suite.Selector.CampaignTitleInput).dispatchEvent(suite.Event.Input);
+
+    await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Prose);
     const ceilingSelect = modalRoot.querySelector(suite.Selector.CampaignContentCeiling);
     const policySelect = modalRoot.querySelector(suite.Selector.CampaignRefusalPolicy);
     const replyLengthSelect = modalRoot.querySelector(suite.Selector.CampaignReplyLength);
@@ -31487,8 +31549,6 @@ describe('Multi-Model Refusal & Explicit-Content Routing Task 4 UI', () => {
     assert.equal(ceilingSelect.value, suite.ContentCeiling.Sensual);
     assert.equal(policySelect.value, suite.RefusalPolicy.NonExplicitThenFallback);
 
-    modalRoot.querySelector(suite.Selector.CampaignTitleInput).value = suite.Text.CampaignTitle;
-    await modalRoot.querySelector(suite.Selector.CampaignTitleInput).dispatchEvent(suite.Event.Input);
     ceilingSelect.value = suite.ContentCeiling.Explicit;
     await ceilingSelect.dispatchEvent(suite.Event.Change);
     policySelect.value = suite.RefusalPolicy.FallbackThenNonExplicit;
@@ -31504,6 +31564,7 @@ describe('Multi-Model Refusal & Explicit-Content Routing Task 4 UI', () => {
       refusalPolicy: suite.UnknownValue,
     });
     campaignModal.open({ campaign: legacyCampaign, settings: null, characters: [], loadProtocol });
+    await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Prose);
     assert.equal(modalRoot.querySelector(suite.Selector.CampaignContentCeiling).value, suite.ContentCeiling.Sensual);
     assert.equal(
       modalRoot.querySelector(suite.Selector.CampaignRefusalPolicy).value,
@@ -31516,6 +31577,7 @@ describe('Multi-Model Refusal & Explicit-Content Routing Task 4 UI', () => {
       refusalPolicy: suite.RefusalPolicy.NonExplicitOnly,
     });
     campaignModal.open({ campaign: hydratedCampaign, settings: null, characters: [], loadProtocol });
+    await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Prose);
     const editCeiling = modalRoot.querySelector(suite.Selector.CampaignContentCeiling);
     const editPolicy = modalRoot.querySelector(suite.Selector.CampaignRefusalPolicy);
     assert.equal(editCeiling.value, suite.ContentCeiling.FadeToBlack);
@@ -34644,7 +34706,7 @@ const TaskOneWidescreenLayoutSuite = Object.freeze({
     Backdrop: '#drawer-backdrop',
     CastTabBtn: '#drawer-tab-cast',
     EncountersSubTabBtn: '#drawer-subtab-encounters',
-    CampaignCard: '.campaign-modal-card',
+    CampaignShell: '.campaign-editor-shell',
     CampaignFieldPair: '.campaign-field-pair',
     LegacyGridTwo: '.form-grid-two',
     ConfirmCard: '.confirm-modal-card',
@@ -34672,9 +34734,10 @@ const TaskOneWidescreenLayoutSuite = Object.freeze({
     AvatarLayoutDesktop: 'grid-template-columns: minmax(0, 1fr) 300px;',
     AvatarCropStage: '.avatar-crop-stage',
     StickyTop: 'position: sticky;',
-    CampaignCard: '.campaign-modal-card',
-    CampaignWidthDesktop: 'width: min(92vw, 900px);',
+    CampaignEditorBody: '.campaign-editor-body',
+    CampaignEditorBodyDesktop: 'grid-template-columns: 240px minmax(0, 1fr);',
     MediaMin640: '@media (min-width: 640px)',
+    MediaMin900: '@media (min-width: 900px)',
     MediaMin960: '@media (min-width: 960px)',
   }),
   Attr: Object.freeze({
@@ -34798,13 +34861,13 @@ describe(TaskOneWidescreenLayoutSuite.SuiteName, () => {
     assert.notEqual(avatarCropDesktop, undefined);
     assert.equal(avatarCropDesktop.body.includes(suite.CssRule.StickyTop), true);
 
-    const campaignCardDesktop = rules.find(
+    const campaignEditorBodyDesktop = rules.find(
       (entry) =>
-        entry.selector === suite.CssRule.CampaignCard &&
-        entry.atRules.includes(suite.CssRule.MediaMin960),
+        entry.selector.includes(suite.CssRule.CampaignEditorBody) &&
+        entry.atRules.includes(suite.CssRule.MediaMin900),
     );
-    assert.notEqual(campaignCardDesktop, undefined);
-    assert.equal(campaignCardDesktop.body.includes(suite.CssRule.CampaignWidthDesktop), true);
+    assert.notEqual(campaignEditorBodyDesktop, undefined);
+    assert.equal(campaignEditorBodyDesktop.body.includes(suite.CssRule.CampaignEditorBodyDesktop), true);
   });
 
   it('labels #drawer-subtab-encounters as Encounters & Walk-ons in Ensemble and preserves Encounters in Solo', async () => {
@@ -35025,30 +35088,33 @@ describe(TaskOneWidescreenLayoutSuite.SuiteName, () => {
     modal.close({ restoreFocus: false, runAfterClose: false });
   });
 
-  it('applies widescreen classes on CampaignModal and compact width class on ConfirmModal', () => {
+  it('applies full-page layout classes on CampaignEditorView and compact width class on ConfirmModal', async () => {
     const suite = TaskOneWidescreenLayoutSuite;
     const { documentRef, createRootShell } = createFakeDomEnvironment();
     const shell = createRootShell();
+    const editorRoot = shell.querySelector(CampaignEditorSelectors.View);
     const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
 
-    const campaignModal = new CampaignModal({
-      modalRoot,
+    const campaignEditor = new CampaignEditorView({
+      container: editorRoot,
       documentRef,
       onSave: async () => {},
       onRequestDelete: () => {},
     });
-    campaignModal.open({
+    campaignEditor.open({
       campaign: null,
       characters: [],
       settings: { scribeInterval: suite.Number.Zero },
       loadProtocol: loadFixtureProtocol,
     });
-    const campaignCard = modalRoot.querySelector(suite.Selector.CampaignCard);
-    assert.notEqual(campaignCard, null);
-    assert.equal(campaignCard.classList.contains(suite.Attr.ModalCardClass), true);
-    assert.equal(modalRoot.querySelectorAll(suite.Selector.CampaignFieldPair).length, suite.Number.Three);
-    assert.equal(modalRoot.querySelectorAll(suite.Selector.LegacyGridTwo).length, suite.Number.Zero);
-    campaignModal.close();
+    const campaignShell = editorRoot.querySelector(suite.Selector.CampaignShell);
+    assert.notEqual(campaignShell, null);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Prose);
+    assert.equal(editorRoot.querySelectorAll(suite.Selector.CampaignFieldPair).length, suite.Number.One);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Encounters);
+    assert.equal(editorRoot.querySelectorAll(suite.Selector.CampaignFieldPair).length, suite.Number.Two);
+    assert.equal(editorRoot.querySelectorAll(suite.Selector.LegacyGridTwo).length, suite.Number.Zero);
+    campaignEditor.close();
 
     const confirmModal = new ConfirmModal({ modalRoot, documentRef });
     confirmModal.open({
@@ -39388,17 +39454,18 @@ describe('Task 3: Dismissible Alerts Across the App', () => {
     await waitUntil(() => findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsSuccess) === null);
     avatarModal.close({ restoreFocus: false, runAfterClose: false });
 
-    const campaignModal = new CampaignModal({
-      modalRoot,
+    const editorRoot = shell.querySelector(CampaignEditorSelectors.View);
+    const campaignEditor = new CampaignEditorView({
+      container: editorRoot,
       documentRef,
       onSave: async () => {},
       onRequestDelete: () => {},
     });
     testContext.after(() => {
-      campaignModal.close();
+      campaignEditor.close();
     });
 
-    campaignModal.open({
+    campaignEditor.open({
       campaign: BrowserCampaign,
       characters: [],
       loadProtocol: async () => HarnessDefaults.Protocol,
@@ -39406,28 +39473,30 @@ describe('Task 3: Dismissible Alerts Across the App', () => {
         throw new Error(suite.Text.CampaignResetRulesError);
       },
     });
-    await waitUntil(() => modalRoot.querySelector(suite.Selector.CampaignResetRulesBtn) !== null);
-    await modalRoot.querySelector(suite.Selector.CampaignResetRulesBtn).dispatchEvent(suite.Event.Click);
-    const resetRulesErr = findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Protocol);
+    await waitUntil(() => editorRoot.querySelector(suite.Selector.CampaignResetRulesBtn) !== null);
+    await editorRoot.querySelector(suite.Selector.CampaignResetRulesBtn).dispatchEvent(suite.Event.Click);
+    const resetRulesErr = findInlineAlertByLevel(editorRoot, AlertBanner.Css.IsDanger);
     assert.equal(resetRulesErr.textContent.includes(suite.Text.CampaignResetRulesError), true);
     resetRulesErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger), null);
+    assert.equal(findInlineAlertByLevel(editorRoot, AlertBanner.Css.IsDanger), null);
 
-    await modalRoot.querySelector(suite.Selector.CampaignResetStylesBtn).dispatchEvent(suite.Event.Click);
-    const resetStylesErr = findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger);
+    await editorRoot.querySelector(suite.Selector.CampaignResetStylesBtn).dispatchEvent(suite.Event.Click);
+    const resetStylesErr = findInlineAlertByLevel(editorRoot, AlertBanner.Css.IsDanger);
     assert.notEqual(resetStylesErr, null);
     resetStylesErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger), null);
+    assert.equal(findInlineAlertByLevel(editorRoot, AlertBanner.Css.IsDanger), null);
 
-    const titleInput = modalRoot.querySelector(suite.Selector.CampaignTitleInput);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    const titleInput = editorRoot.querySelector(suite.Selector.CampaignTitleInput);
     titleInput.value = suite.Text.Empty;
     titleInput.dispatchEvent(suite.Event.Input);
-    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
-    const campErr = findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    const campErr = findInlineAlertByLevel(editorRoot, AlertBanner.Css.IsDanger);
     assert.notEqual(campErr, null);
     campErr.querySelector(suite.Selector.DismissBtn).dispatchEvent(suite.Event.Click);
-    assert.equal(findInlineAlertByLevel(modalRoot, AlertBanner.Css.IsDanger), null);
-    campaignModal.close();
+    assert.equal(findInlineAlertByLevel(editorRoot, AlertBanner.Css.IsDanger), null);
+    campaignEditor.close();
 
     const confirmModal = new ConfirmModal({ modalRoot, documentRef });
     testContext.after(() => {
@@ -40951,16 +41020,16 @@ describe(CampaignIdentityUiSuite.SuiteTitle, () => {
     const editBtn = harness.shell.querySelector(suite.Selector.EditCampaignBtn);
     await editBtn.dispatchEvent(suite.Event.Click);
 
-    const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+    const editorRoot = harness.shell.querySelector(CampaignEditorSelectors.View);
     await waitForUiSyncCondition(() => {
-      const saveBtn = findButton(modalRoot, suite.Label.SaveButton);
+      const saveBtn = findButton(editorRoot, suite.Label.SaveButton);
       return saveBtn !== null && saveBtn.disabled === false;
     });
 
-    const titleInput = modalRoot.querySelector(suite.Selector.CampaignTitleInput);
+    const titleInput = editorRoot.querySelector(suite.Selector.CampaignTitleInput);
     titleInput.value = suite.Sample.RenamedTitleA;
     await titleInput.dispatchEvent(suite.Event.Input);
-    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
     await waitForUiSyncCondition(() => harness.documentRef.title === suite.Sample.RenamedTitleA);
 
     assert.equal(harness.faviconEl.getAttribute(suite.Attr.Href), initialHref);
@@ -40979,9 +41048,10 @@ describe(CampaignIdentityUiSuite.SuiteTitle, () => {
     await waitForUiSyncCondition(() => harness.documentRef.title === suite.Sample.CampaignA.title);
 
     await harness.shell.querySelector(suite.Selector.EditCampaignBtn).dispatchEvent(suite.Event.Click);
+    const editorRoot = harness.shell.querySelector(CampaignEditorSelectors.View);
     const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
-    await waitForUiSyncCondition(() => findButton(modalRoot, suite.Label.DeleteButton) !== null);
-    await findButton(modalRoot, suite.Label.DeleteButton).dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => findButton(editorRoot, suite.Label.DeleteButton) !== null);
+    await findButton(editorRoot, suite.Label.DeleteButton).dispatchEvent(suite.Event.Click);
 
     await waitForUiSyncCondition(() => findButton(modalRoot, suite.Label.ConfirmDeleteButton) !== null);
     await findButton(modalRoot, suite.Label.ConfirmDeleteButton).dispatchEvent(suite.Event.Click);
@@ -43750,25 +43820,28 @@ describe(SCENE_IMAGE_TASK3_UI_SUITE.SuiteName, () => {
     assert.equal(showSceneTriggeredCount, suite.Two);
 
     const savedCampaignPayloads = [];
-    const campaignModal = new CampaignModal({
-      modalRoot,
+    const editorRoot = env.documentRef.createElement(suite.Selector.DivTag);
+    env.documentRef.body.append(editorRoot);
+    const campaignEditor = new CampaignEditorView({
+      container: editorRoot,
       documentRef: env.documentRef,
       onSave: async (payload) => {
         savedCampaignPayloads.push(payload);
       },
       onRequestDelete: () => {},
     });
-    campaignModal.open({
+    campaignEditor.open({
       campaign: soloCampaign,
       settings: buildBrowserSettings(),
       loadProtocol: loadFixtureProtocol,
     });
-    assert.equal(modalRoot.querySelector(suite.Selector.CampaignStylePreset).value, suite.PresetAnime);
-    assert.equal(modalRoot.querySelector(suite.Selector.CampaignStyleAspect).value, suite.Aspect4x3);
-    assert.equal(modalRoot.querySelector(suite.Selector.CampaignStyleCustom).value, suite.CustomStyleText);
-    modalRoot.querySelector(suite.Selector.CampaignStylePreset).value = suite.PresetDarkOil;
-    await modalRoot.querySelector(suite.Selector.CampaignStylePreset).dispatchEvent(suite.Event.Change);
-    await modalRoot.querySelector(suite.Selector.FormTag).dispatchEvent(suite.Event.Submit);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Encounters);
+    assert.equal(editorRoot.querySelector(suite.Selector.CampaignStylePreset).value, suite.PresetAnime);
+    assert.equal(editorRoot.querySelector(suite.Selector.CampaignStyleAspect).value, suite.Aspect4x3);
+    assert.equal(editorRoot.querySelector(suite.Selector.CampaignStyleCustom).value, suite.CustomStyleText);
+    editorRoot.querySelector(suite.Selector.CampaignStylePreset).value = suite.PresetDarkOil;
+    await editorRoot.querySelector(suite.Selector.CampaignStylePreset).dispatchEvent(suite.Event.Change);
+    await editorRoot.querySelector(suite.Selector.FormTag).dispatchEvent(suite.Event.Submit);
     assert.equal(savedCampaignPayloads.length, suite.One);
     assert.deepEqual(savedCampaignPayloads[suite.Zero].visualStyle, {
       stylePreset: suite.PresetDarkOil,
@@ -50905,14 +50978,14 @@ const WorldDefaultWindowUiSuite = Object.freeze({
   CopyResult: Object.freeze({ copied: 6, skippedWorldDefaultHeadings: Object.freeze(['Money', 'Order']) }),
   CopyNotice: 'Copied headings: 6. Not copied, the name is already used: Money, Order',
   CopyFailure: 'The copy could not be made.',
-  CopyHint: 'Save a world default first to copy it.',
+  CopyHint: 'Select a world default to copy it.',
   LoadingClass: 'is-loading',
   Zero: 0,
   One: 1,
   CampaignWithoutSet: Object.freeze({ id: 'camp-none', title: 'Plain', campaignType: CampaignType.Ensemble, worldDefault: null }),
   CampaignWithSet: Object.freeze({ id: 'camp-modern', title: 'Modern', campaignType: CampaignType.Ensemble, worldDefault: 'modern_day' }),
   Selector: Object.freeze({
-    ModalRoot: '#modal-root',
+    EditorView: '#campaign-editor-view',
     Form: 'form',
     Select: 'select',
     Title: '#campaign-title-input',
@@ -50920,7 +50993,7 @@ const WorldDefaultWindowUiSuite = Object.freeze({
     VariantPrefix: 'campaign-world-variant-',
     MagicVariant: '#campaign-world-variant-magic',
     CopyButton: '#campaign-copy-defaults-btn',
-    ModalCard: '.campaign-modal-card',
+    EditorShell: '.campaign-editor-shell',
     EditCampaign: '#edit-campaign-btn',
   }),
   Event: Object.freeze({
@@ -50937,16 +51010,16 @@ const WorldDefaultWindowUiSuite = Object.freeze({
 });
 
 /**
- * @param {{[onCopyWorldDefaults]: ((campaignId: string) => Promise<object>) | null}} [options]
- * @returns {{modal: CampaignModal, modalRoot: object, savedPayloads: Array<object>}}
+ * @param {{onCopyWorldDefaults?: ((campaignId: string, worldDefault: string) => Promise<object>) | null}} [options]
+ * @returns {{modal: CampaignEditorView, modalRoot: object, savedPayloads: Array<object>}}
  * @throws {TypeError}
  */
 function createWorldDefaultWindowHarness({ onCopyWorldDefaults = null } = {}) {
   const { documentRef, createRootShell } = createFakeDomEnvironment();
-  const modalRoot = createRootShell().querySelector(WorldDefaultWindowUiSuite.Selector.ModalRoot);
+  const modalRoot = createRootShell().querySelector(WorldDefaultWindowUiSuite.Selector.EditorView);
   const savedPayloads = [];
-  const modal = new CampaignModal({
-    modalRoot,
+  const modal = new CampaignEditorView({
+    container: modalRoot,
     documentRef,
     /**
      * @param {object} payload
@@ -50965,7 +51038,7 @@ function createWorldDefaultWindowHarness({ onCopyWorldDefaults = null } = {}) {
 }
 
 /**
- * @param {{modal: CampaignModal, modalRoot: object}} harness
+ * @param {{modal: CampaignEditorView, modalRoot: object}} harness
  * @param {object | null} campaign
  * @returns {Promise<void>}
  * @throws {Error}
@@ -51047,10 +51120,11 @@ describe(WorldDefaultWindowUiSuite.SuiteName, () => {
     const harness = createWorldDefaultWindowHarness({
       /**
        * @param {string} campaignId
+       * @param {string} worldDefault
        * @returns {Promise<object>}
        */
-      onCopyWorldDefaults: (campaignId) => {
-        copyCalls.push(campaignId);
+      onCopyWorldDefaults: (campaignId, worldDefault) => {
+        copyCalls.push({ campaignId, worldDefault });
         return new Promise((resolve, reject) => {
           settleCopy = { resolve, reject };
         });
@@ -51066,7 +51140,8 @@ describe(WorldDefaultWindowUiSuite.SuiteName, () => {
     assert.equal(copyButton().disabled, true);
     assert.equal(modalRoot.textContent.includes(suite.CopyHint), true);
     await chooseWorldDefaultOption(modalRoot, suite.Selector.SetSelect, suite.ModernSetKey);
-    assert.equal(copyButton().disabled, true);
+    assert.equal(copyButton().disabled, false);
+    assert.equal(modalRoot.textContent.includes(suite.CopyHint), false);
     await saveWorldDefaultWindow(modalRoot);
     assert.equal(savedPayloads[suite.Zero].worldDefault, suite.ModernSetKey);
     assert.equal(Object.hasOwn(savedPayloads[suite.Zero], suite.VariantsProperty), false);
@@ -51078,23 +51153,24 @@ describe(WorldDefaultWindowUiSuite.SuiteName, () => {
 
     await openWorldDefaultWindow(harness, suite.CampaignWithSet);
     await chooseWorldDefaultOption(modalRoot, suite.Selector.SetSelect, suite.NoSetKey);
+    assert.equal(copyButton().disabled, true);
+    assert.equal(modalRoot.textContent.includes(suite.CopyHint), true);
     await saveWorldDefaultWindow(modalRoot);
     assert.equal(savedPayloads.at(-suite.One).worldDefault, null);
 
     await openWorldDefaultWindow(harness, suite.CampaignWithSet);
     assert.equal(copyButton().disabled, false);
     await chooseWorldDefaultOption(modalRoot, suite.Selector.SetSelect, suite.FantasySetKey);
-    assert.equal(copyButton().disabled, true);
-    await chooseWorldDefaultOption(modalRoot, suite.Selector.SetSelect, suite.ModernSetKey);
+    assert.equal(copyButton().disabled, false);
     const pendingClick = copyButton().dispatchEvent(suite.Event.Click);
-    assert.deepEqual(copyCalls, [suite.CampaignWithSet.id]);
+    assert.deepEqual(copyCalls, [{ campaignId: suite.CampaignWithSet.id, worldDefault: suite.FantasySetKey }]);
     assert.equal(copyButton().disabled, true);
     assert.equal(copyButton().className.includes(suite.LoadingClass), true);
     settleCopy.resolve(suite.CopyResult);
     await pendingClick;
     assert.equal(copyButton().disabled, false);
     assert.equal(modalRoot.textContent.includes(suite.CopyNotice), true);
-    await chooseWorldDefaultOption(modalRoot, suite.Selector.SetSelect, suite.FantasySetKey);
+    await chooseWorldDefaultOption(modalRoot, suite.Selector.SetSelect, suite.NoSetKey);
     assert.equal(modalRoot.textContent.includes(suite.CopyNotice), false);
     assert.equal(modalRoot.textContent.includes(suite.CopyHint), true);
     await chooseWorldDefaultOption(modalRoot, suite.Selector.SetSelect, suite.ModernSetKey);
@@ -51103,7 +51179,7 @@ describe(WorldDefaultWindowUiSuite.SuiteName, () => {
     settleCopy.reject(new Error(suite.CopyFailure));
     await failingClick;
     assert.equal(modalRoot.textContent.includes(suite.CopyFailure), true);
-    assert.notEqual(modalRoot.querySelector(suite.Selector.ModalCard), null);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.EditorShell), null);
   });
 
   it(WorldDefaultWindowUiSuite.TestNoLoader, async () => {
@@ -51151,19 +51227,19 @@ describe(WorldDefaultWindowUiSuite.SuiteName, () => {
     const listRouteKeys = () => harness.requests.map((request) => `${request.method} ${request.path}`);
     try {
       await harness.app.init();
-      const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+      const editorRoot = harness.shell.querySelector(suite.Selector.EditorView);
       await harness.shell.querySelector(suite.Selector.EditCampaign).dispatchEvent(suite.Event.Click);
-      await waitUntil(() => modalRoot.querySelector(suite.Selector.CopyButton)?.disabled === false);
-      await modalRoot.querySelector(suite.Selector.CopyButton).dispatchEvent(suite.Event.Click);
+      await waitUntil(() => editorRoot.querySelector(suite.Selector.CopyButton)?.disabled === false);
+      await editorRoot.querySelector(suite.Selector.CopyButton).dispatchEvent(suite.Event.Click);
 
       const copyRequests = harness.requests.filter(
         (request) => `${request.method} ${request.path}` === suite.Route.Copy,
       );
       assert.equal(copyRequests.length, suite.One);
-      assert.deepEqual(copyRequests[suite.Zero].body, {});
+      assert.deepEqual(copyRequests[suite.Zero].body, { worldDefault: suite.ModernSetKey });
       const routeKeys = listRouteKeys();
       assert.equal(routeKeys.lastIndexOf(suite.Route.Glossary) > routeKeys.indexOf(suite.Route.Copy), true);
-      assert.equal(modalRoot.textContent.includes(suite.CopyNotice), true);
+      assert.equal(editorRoot.textContent.includes(suite.CopyNotice), true);
       assert.deepEqual(harness.unexpected, []);
     } finally {
       harness.app.destroy();
@@ -51988,7 +52064,7 @@ const ResetToTurnOneUiSuite = Object.freeze({
   CampaignsPath: '/api/campaigns',
   TurnsPath: '/api/campaigns/camp-1/turns',
   Selector: Object.freeze({
-    Footer: '.modal-footer',
+    Footer: '.campaign-editor-footer',
     NewCampaignBtn: '#new-campaign-btn',
     Input: 'input',
   }),
@@ -52043,7 +52119,7 @@ async function openEditCampaignWindow(harness) {
   await harness.app.init();
   await harness.shell.querySelector(PolishConstants.Id.EditCampaign).dispatchEvent(PolishConstants.Event.Click);
   await settleApp();
-  return harness.shell.querySelector(PolishConstants.Id.ModalRoot);
+  return harness.shell.querySelector(CampaignEditorSelectors.View);
 }
 
 /**
@@ -52052,9 +52128,9 @@ async function openEditCampaignWindow(harness) {
  * @throws {Error}
  */
 async function openResetConfirmation(harness) {
-  const modalRoot = await openEditCampaignWindow(harness);
-  await findButton(modalRoot, ResetToTurnOneUiSuite.Label.Reset).dispatchEvent(PolishConstants.Event.Click);
-  return modalRoot;
+  const editorRoot = await openEditCampaignWindow(harness);
+  await findButton(editorRoot, ResetToTurnOneUiSuite.Label.Reset).dispatchEvent(PolishConstants.Event.Click);
+  return harness.shell.querySelector(PolishConstants.Id.ModalRoot);
 }
 
 /**
@@ -52159,8 +52235,9 @@ describe(ResetToTurnOneUiSuite.SuiteName, () => {
   it('clears drawer state on reload', async () => {
     const suite = ResetToTurnOneUiSuite;
     const harness = createResetHarness(() => jsonAnswer(suite.Result.Nothing));
-    const modalRoot = await openEditCampaignWindow(harness);
-    await findButton(modalRoot, suite.Label.Cancel).dispatchEvent(PolishConstants.Event.Click);
+    const editorRoot = await openEditCampaignWindow(harness);
+    const modalRoot = harness.shell.querySelector(PolishConstants.Id.ModalRoot);
+    await findButton(editorRoot, suite.Label.Cancel).dispatchEvent(PolishConstants.Event.Click);
     const drawerEl = harness.shell.querySelector(PolishConstants.Id.Drawer);
     await openDrawerTab(harness, PolishConstants.Tab.Memory);
     const search = findDrawerSearchInput(drawerEl);
@@ -52168,7 +52245,7 @@ describe(ResetToTurnOneUiSuite.SuiteName, () => {
     await search.dispatchEvent(PolishConstants.Event.Input);
 
     await harness.shell.querySelector(PolishConstants.Id.EditCampaign).dispatchEvent(PolishConstants.Event.Click);
-    await findButton(modalRoot, suite.Label.Reset).dispatchEvent(PolishConstants.Event.Click);
+    await findButton(editorRoot, suite.Label.Reset).dispatchEvent(PolishConstants.Event.Click);
     await confirmResetAndWaitForReload(harness, modalRoot);
 
     assert.equal(findDrawerSearchInput(drawerEl).value, suite.Text.Empty);
@@ -53515,16 +53592,16 @@ const DirectorInitiativeModalSuite = Object.freeze({
   }),
 });
 
-describe('Director initiative UI (CampaignModal)', () => {
+describe('Director initiative UI (CampaignEditorView)', () => {
   it('defaults, renders inside proseRow with hint, and submits on create, Ensemble edit, bogus fallback, and Solo edit', async () => {
     const suite = DirectorInitiativeModalSuite;
     const { documentRef, createRootShell } = createFakeDomEnvironment();
     const shell = createRootShell();
-    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const modalRoot = shell.querySelector(CampaignEditorSelectors.View);
     const savedCalls = [];
 
-    const campaignModal = new CampaignModal({
-      modalRoot,
+    const campaignModal = new CampaignEditorView({
+      container: modalRoot,
       documentRef,
       /**
        * @param {Record<string, unknown>} payload
@@ -53555,10 +53632,16 @@ describe('Director initiative UI (CampaignModal)', () => {
       loadProtocol,
     });
 
+    const styleInput = modalRoot.querySelector(suite.Selector.StyleInput);
+    assert.notEqual(styleInput, null);
+    const titleInput = modalRoot.querySelector(suite.Selector.TitleInput);
+    titleInput.value = suite.Fixture.CreateTitle;
+    await titleInput.dispatchEvent(suite.Event.Input);
+
+    await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Prose);
     const createSelect = modalRoot.querySelector(suite.Selector.DirectorInitiativeSelect);
     const replyLengthSelect = modalRoot.querySelector(suite.Selector.ReplyLengthSelect);
     const refusalPolicySelect = modalRoot.querySelector(suite.Selector.RefusalPolicySelect);
-    const styleInput = modalRoot.querySelector(suite.Selector.StyleInput);
     const proseSampleInput = modalRoot.querySelector(suite.Selector.ProseSampleInput);
 
     assert.notEqual(createSelect, null);
@@ -53567,10 +53650,8 @@ describe('Director initiative UI (CampaignModal)', () => {
     assert.equal(refusalPolicySelect.parentNode.parentNode, proseRow);
     assert.equal(createSelect.parentNode.parentNode, proseRow);
 
-    const bodyChildren = styleInput.parentNode.parentNode.children;
-    const styleIndex = bodyChildren.indexOf(styleInput.parentNode);
-    assert.equal(bodyChildren.indexOf(proseRow), styleIndex + suite.One);
-    assert.equal(bodyChildren.indexOf(proseSampleInput.parentNode), styleIndex + suite.Two);
+    const proseChildren = proseRow.parentNode.children;
+    assert.equal(proseChildren.indexOf(proseSampleInput.parentNode), proseChildren.indexOf(proseRow) + suite.One);
 
     assert.equal(createSelect.value, suite.Values.Balanced);
     assert.deepEqual(
@@ -53581,9 +53662,6 @@ describe('Director initiative UI (CampaignModal)', () => {
     assert.notEqual(createHint, null);
     assert.equal(createHint.textContent, suite.HintText);
 
-    const titleInput = modalRoot.querySelector(suite.Selector.TitleInput);
-    titleInput.value = suite.Fixture.CreateTitle;
-    await titleInput.dispatchEvent(suite.Event.Input);
     createSelect.value = suite.Values.PullThePlot;
     await createSelect.dispatchEvent(suite.Event.Change);
     await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
@@ -53625,6 +53703,7 @@ describe('Director initiative UI (CampaignModal)', () => {
       characters: [...suite.Fixture.Cast],
       loadProtocol,
     });
+    await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Prose);
 
     const editSelect = modalRoot.querySelector(suite.Selector.DirectorInitiativeSelect);
     assert.notEqual(editSelect, null);
@@ -53651,6 +53730,7 @@ describe('Director initiative UI (CampaignModal)', () => {
       characters: [...suite.Fixture.Cast],
       loadProtocol,
     });
+    await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Prose);
     assert.equal(modalRoot.querySelector(suite.Selector.DirectorInitiativeSelect).value, suite.Values.Balanced);
 
     const soloCampaign = buildSoloTestCampaign(suite.Fixture.SoloId, CampaignType.Solo, {
@@ -53663,6 +53743,7 @@ describe('Director initiative UI (CampaignModal)', () => {
       characters: [],
       loadProtocol,
     });
+    await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Prose);
     const soloEditSelect = modalRoot.querySelector(suite.Selector.DirectorInitiativeSelect);
     assert.equal(soloEditSelect.value, suite.Values.PullThePlot);
     soloEditSelect.value = suite.Values.WaitForPlayer;
@@ -54909,8 +54990,9 @@ describe('Story Reminder UI (ChatView, ComposerBar, StoryReminderPanel, Inspecto
     await waitUntil(() => panelEl.querySelector(suite.Selector.PendingQuote).classList.contains(suite.ClassName.IsHidden));
     assert.equal(panelEl.querySelector(suite.Selector.PendingQuote).classList.contains(suite.ClassName.IsHidden), true);
 
+    const editorRoot = harness.shell.querySelector(CampaignEditorSelectors.View);
     await editCampaignBtn.dispatchEvent(suite.Event.Click);
-    await findButton(modalRoot, suite.Label.ResetCampaign).dispatchEvent(suite.Event.Click);
+    await findButton(editorRoot, suite.Label.ResetCampaign).dispatchEvent(suite.Event.Click);
     await findButton(modalRoot.querySelector(suite.Selector.ConfirmModalCard), suite.Label.Reset).dispatchEvent(suite.Event.Click);
     await waitUntil(() => !remindBtn.classList.contains(suite.ClassName.IsActive));
     await waitUntil(() => chatEl.querySelectorAll(suite.Selector.TurnCard).length > suite.Zero);
@@ -54925,14 +55007,14 @@ describe('Story Reminder UI (ChatView, ComposerBar, StoryReminderPanel, Inspecto
     assert.equal(remindBtn.classList.contains(suite.ClassName.IsActive), true);
 
     await editCampaignBtn.dispatchEvent(suite.Event.Click);
-    await findButton(modalRoot, suite.Label.Delete).dispatchEvent(suite.Event.Click);
+    await findButton(editorRoot, suite.Label.Delete).dispatchEvent(suite.Event.Click);
     await findButton(modalRoot.querySelector(suite.Selector.ConfirmModalCard), suite.Label.DeleteCampaign).dispatchEvent(suite.Event.Click);
     await waitUntil(() => campaignSelect.value === suite.Fixture.CampaignTwoId);
     assert.equal(campaignSelect.value, suite.Fixture.CampaignTwoId);
     assert.equal(remindBtn.classList.contains(suite.ClassName.IsActive), false);
 
     await editCampaignBtn.dispatchEvent(suite.Event.Click);
-    await findButton(modalRoot, suite.Label.Delete).dispatchEvent(suite.Event.Click);
+    await findButton(editorRoot, suite.Label.Delete).dispatchEvent(suite.Event.Click);
     await findButton(modalRoot.querySelector(suite.Selector.ConfirmModalCard), suite.Label.DeleteCampaign).dispatchEvent(suite.Event.Click);
     await waitUntil(() => remindBtn.disabled === true);
     assert.equal(panelEl.classList.contains(suite.ClassName.IsHidden), true);
@@ -54977,7 +55059,7 @@ const AmbiencePoolsCampaignModalSuite = Object.freeze({
   StreetLifePoolsKey: 'streetLifePools',
   ResetConfirmLabel: 'Reset pools',
   ResetBusyLabel: 'Resetting...',
-  CloseLabel: 'Close',
+  BackToPlayLabel: 'Back to Play',
   CopiedPoolsNotice: 'Copied place types: 6.',
   CopiedHeadingsNotice: 'Copied headings: 2.',
   StylesCssRelativePath: 'styles.css',
@@ -54997,6 +55079,7 @@ const AmbiencePoolsCampaignModalSuite = Object.freeze({
   }),
   Selector: Object.freeze({
     ModalRoot: '#modal-root',
+    EditorView: '#campaign-editor-view',
     Form: 'form',
     Option: 'option',
     AllElements: '*',
@@ -55016,7 +55099,7 @@ const AmbiencePoolsCampaignModalSuite = Object.freeze({
     PoolRemovePrefix: '#campaign-street-life-remove-',
     DangerAlert: 'is-danger',
     ConfirmCard: '.confirm-modal-card',
-    CampaignCard: '.campaign-modal-card',
+    EditorShell: '.campaign-editor-shell',
     EditCampaignBtn: '#edit-campaign-btn',
   }),
   ErrorText: Object.freeze({
@@ -55030,19 +55113,20 @@ const AmbiencePoolsCampaignModalSuite = Object.freeze({
   BogusOptionValue: 'unexpected',
 });
 
-describe('Ambience pools, Explicit (world-driven), ModalLayer stacking, and WorldsApp copy sync (CampaignModal)', () => {
-  it('supports 4th ceiling, Ambience select, Create-mode world default switching, poolsCustomized, validation, ModalLayer ConfirmModal Escape isolation, missing-pools safety, strict option keys, and zero inline styles/raw colors', async () => {
+describe('Ambience pools, Explicit (world-driven), ConfirmModal stacking, and WorldsApp copy sync (CampaignEditorView)', () => {
+  it('supports 4th ceiling, Ambience select, Create-mode world default switching, poolsCustomized, validation, ConfirmModal Escape isolation, missing-pools safety, strict option keys, and zero inline styles/raw colors', async () => {
     const suite = AmbiencePoolsCampaignModalSuite;
     const { documentRef, createRootShell } = createFakeDomEnvironment();
     const shell = createRootShell();
     const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const editorRoot = shell.querySelector(suite.Selector.EditorView);
     const confirmModal = new ConfirmModal({ modalRoot, documentRef });
     const stockSets = JSON.parse(JSON.stringify(new WorldDefaults().list()));
     const savedCalls = [];
 
     assert.throws(
-      () => new CampaignModal({
-        modalRoot,
+      () => new CampaignEditorView({
+        container: editorRoot,
         documentRef,
         onSave: async () => {},
         onRequestDelete: () => {},
@@ -55051,8 +55135,8 @@ describe('Ambience pools, Explicit (world-driven), ModalLayer stacking, and Worl
       TypeError,
     );
     assert.throws(
-      () => new CampaignModal({
-        modalRoot,
+      () => new CampaignEditorView({
+        container: editorRoot,
         documentRef,
         onSave: async () => {},
         onRequestDelete: () => {},
@@ -55061,8 +55145,8 @@ describe('Ambience pools, Explicit (world-driven), ModalLayer stacking, and Worl
       TypeError,
     );
     assert.throws(
-      () => new CampaignModal({
-        modalRoot,
+      () => new CampaignEditorView({
+        container: editorRoot,
         documentRef,
         onSave: async () => {},
         onRequestDelete: () => {},
@@ -55071,8 +55155,8 @@ describe('Ambience pools, Explicit (world-driven), ModalLayer stacking, and Worl
       TypeError,
     );
     assert.throws(
-      () => new CampaignModal({
-        modalRoot,
+      () => new CampaignEditorView({
+        container: editorRoot,
         documentRef,
         onSave: async () => {},
         onRequestDelete: () => {},
@@ -55081,8 +55165,8 @@ describe('Ambience pools, Explicit (world-driven), ModalLayer stacking, and Worl
       TypeError,
     );
 
-    const campaignModal = new CampaignModal({
-      modalRoot,
+    const campaignEditor = new CampaignEditorView({
+      container: editorRoot,
       documentRef,
       /**
        * @param {Record<string, unknown>} payload
@@ -55120,15 +55204,19 @@ describe('Ambience pools, Explicit (world-driven), ModalLayer stacking, and Worl
     });
 
     assert.throws(
-      () => campaignModal.open({ loadProtocol, bogusKey: suite.BogusOptionValue }),
+      () => campaignEditor.open({ loadProtocol, bogusKey: suite.BogusOptionValue }),
       TypeError,
     );
     assert.throws(
-      () => campaignModal.open({ loadProtocol, [suite.OptionSymbol]: suite.BogusOptionValue }),
+      () => campaignEditor.open({ loadProtocol, [suite.OptionSymbol]: suite.BogusOptionValue }),
+      TypeError,
+    );
+    assert.throws(
+      () => campaignEditor.open({ loadProtocol, mode: CampaignEditorView.Mode.Edit }),
       TypeError,
     );
 
-    campaignModal.open({
+    campaignEditor.open({
       campaign: null,
       settings: buildBrowserSettings(),
       loadProtocol,
@@ -55137,59 +55225,72 @@ describe('Ambience pools, Explicit (world-driven), ModalLayer stacking, and Worl
        */
       loadWorldDefaults: async () => ({ sets: stockSets }),
     });
-    await waitUntil(() => modalRoot.querySelector(suite.Selector.WorldDefault) !== null);
+    await waitUntil(() => editorRoot.querySelector(suite.Selector.WorldDefault) !== null);
 
-    const ceilingSelect = modalRoot.querySelector(suite.Selector.ContentCeiling);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Prose);
+    const ceilingSelect = editorRoot.querySelector(suite.Selector.ContentCeiling);
     assert.equal(
       ceilingSelect.querySelectorAll(suite.Selector.Option).some((opt) => opt.textContent === suite.ExplicitOpenLabel),
       true,
     );
-    const ambienceSelect = modalRoot.querySelector(suite.Selector.AmbienceCadence);
+    const ambienceSelect = editorRoot.querySelector(suite.Selector.AmbienceCadence);
     assert.notEqual(ambienceSelect, null);
     assert.equal(ambienceSelect.value, suite.AmbienceValues.Occasional);
     assert.deepEqual(
       ambienceSelect.querySelectorAll(suite.Selector.Option).map((opt) => opt.textContent),
       suite.AmbienceLabels,
     );
-    assert.equal(modalRoot.querySelector(suite.Selector.ResetPoolsButton), null);
 
-    const worldDefaultSelect = modalRoot.querySelector(suite.Selector.WorldDefault);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.StreetLife);
+    assert.equal(editorRoot.querySelector(suite.Selector.ResetPoolsButton), null);
+
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    const worldDefaultSelect = editorRoot.querySelector(suite.Selector.WorldDefault);
     worldDefaultSelect.value = suite.FantasySetKey;
     await worldDefaultSelect.dispatchEvent(suite.Event.Change);
-    assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Five);
-    assert.notEqual(modalRoot.querySelector(suite.Selector.ResetPoolsButton), null);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.StreetLife);
+    assert.equal(editorRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Five);
+    assert.notEqual(editorRoot.querySelector(suite.Selector.ResetPoolsButton), null);
 
-    modalRoot.querySelector(suite.Selector.WorldDefault).value = suite.ModernSetKey;
-    await modalRoot.querySelector(suite.Selector.WorldDefault).dispatchEvent(suite.Event.Change);
-    assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Six);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    editorRoot.querySelector(suite.Selector.WorldDefault).value = suite.ModernSetKey;
+    await editorRoot.querySelector(suite.Selector.WorldDefault).dispatchEvent(suite.Event.Change);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.StreetLife);
+    assert.equal(editorRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Six);
 
-    modalRoot.querySelector(suite.Selector.WorldDefault).value = suite.NoSetKey;
-    await modalRoot.querySelector(suite.Selector.WorldDefault).dispatchEvent(suite.Event.Change);
-    assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Zero);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    editorRoot.querySelector(suite.Selector.WorldDefault).value = suite.NoSetKey;
+    await editorRoot.querySelector(suite.Selector.WorldDefault).dispatchEvent(suite.Event.Change);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.StreetLife);
+    assert.equal(editorRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Zero);
 
-    modalRoot.querySelector(suite.Selector.WorldDefault).value = suite.ModernSetKey;
-    await modalRoot.querySelector(suite.Selector.WorldDefault).dispatchEvent(suite.Event.Change);
-    assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Six);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    editorRoot.querySelector(suite.Selector.WorldDefault).value = suite.ModernSetKey;
+    await editorRoot.querySelector(suite.Selector.WorldDefault).dispatchEvent(suite.Event.Change);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.StreetLife);
+    assert.equal(editorRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Six);
 
-    modalRoot.querySelector(suite.Selector.TitleInput).value = suite.CreateTitle;
-    await modalRoot.querySelector(suite.Selector.TitleInput).dispatchEvent(suite.Event.Input);
-    modalRoot.querySelector(suite.Selector.ContentCeiling).value = suite.ExplicitOpenValue;
-    await modalRoot.querySelector(suite.Selector.ContentCeiling).dispatchEvent(suite.Event.Change);
-    modalRoot.querySelector(suite.Selector.AmbienceCadence).value = suite.AmbienceValues.Steady;
-    await modalRoot.querySelector(suite.Selector.AmbienceCadence).dispatchEvent(suite.Event.Change);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    editorRoot.querySelector(suite.Selector.TitleInput).value = suite.CreateTitle;
+    await editorRoot.querySelector(suite.Selector.TitleInput).dispatchEvent(suite.Event.Input);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Prose);
+    editorRoot.querySelector(suite.Selector.ContentCeiling).value = suite.ExplicitOpenValue;
+    await editorRoot.querySelector(suite.Selector.ContentCeiling).dispatchEvent(suite.Event.Change);
+    editorRoot.querySelector(suite.Selector.AmbienceCadence).value = suite.AmbienceValues.Steady;
+    await editorRoot.querySelector(suite.Selector.AmbienceCadence).dispatchEvent(suite.Event.Change);
 
-    for (const element of modalRoot.querySelectorAll(suite.Selector.AllElements)) {
+    for (const element of editorRoot.querySelectorAll(suite.Selector.AllElements)) {
       assert.equal(element.getAttribute(suite.Selector.StyleAttr), null);
     }
 
-    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
     assert.equal(savedCalls.length, suite.One);
     assert.equal(savedCalls[suite.Zero].payload.contentCeiling, suite.ExplicitOpenValue);
     assert.equal(savedCalls[suite.Zero].payload.ambienceCadence, suite.AmbienceValues.Steady);
     assert.equal(savedCalls[suite.Zero].payload.streetLifePools.length, suite.Six);
 
     const setsWithoutPools = stockSets.map(({ key, label, headings }) => ({ key, label, headings }));
-    campaignModal.open({
+    campaignEditor.open({
       campaign: null,
       settings: buildBrowserSettings(),
       loadProtocol,
@@ -55198,18 +55299,20 @@ describe('Ambience pools, Explicit (world-driven), ModalLayer stacking, and Worl
        */
       loadWorldDefaults: async () => ({ sets: setsWithoutPools }),
     });
-    await waitUntil(() => modalRoot.querySelector(suite.Selector.WorldDefault) !== null);
-    modalRoot.querySelector(suite.Selector.WorldDefault).value = suite.ModernSetKey;
-    await modalRoot.querySelector(suite.Selector.WorldDefault).dispatchEvent(suite.Event.Change);
-    assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Zero);
-    assert.equal(modalRoot.querySelector(suite.Selector.ResetPoolsButton), null);
-    modalRoot.querySelector(suite.Selector.TitleInput).value = suite.CreateTitle;
-    await modalRoot.querySelector(suite.Selector.TitleInput).dispatchEvent(suite.Event.Input);
-    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    await waitUntil(() => editorRoot.querySelector(suite.Selector.WorldDefault) !== null);
+    editorRoot.querySelector(suite.Selector.WorldDefault).value = suite.ModernSetKey;
+    await editorRoot.querySelector(suite.Selector.WorldDefault).dispatchEvent(suite.Event.Change);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.StreetLife);
+    assert.equal(editorRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Zero);
+    assert.equal(editorRoot.querySelector(suite.Selector.ResetPoolsButton), null);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    editorRoot.querySelector(suite.Selector.TitleInput).value = suite.CreateTitle;
+    await editorRoot.querySelector(suite.Selector.TitleInput).dispatchEvent(suite.Event.Input);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
     assert.equal(savedCalls.length, suite.Two);
     assert.equal(Object.hasOwn(savedCalls[suite.One].payload, suite.StreetLifePoolsKey), false);
 
-    campaignModal.open({
+    campaignEditor.open({
       campaign: null,
       settings: buildBrowserSettings(),
       loadProtocol,
@@ -55218,41 +55321,46 @@ describe('Ambience pools, Explicit (world-driven), ModalLayer stacking, and Worl
        */
       loadWorldDefaults: async () => ({ sets: stockSets }),
     });
-    await waitUntil(() => modalRoot.querySelector(suite.Selector.WorldDefault) !== null);
-    modalRoot.querySelector(suite.Selector.WorldDefault).value = suite.ModernSetKey;
-    await modalRoot.querySelector(suite.Selector.WorldDefault).dispatchEvent(suite.Event.Change);
-    assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Six);
+    await waitUntil(() => editorRoot.querySelector(suite.Selector.WorldDefault) !== null);
+    editorRoot.querySelector(suite.Selector.WorldDefault).value = suite.ModernSetKey;
+    await editorRoot.querySelector(suite.Selector.WorldDefault).dispatchEvent(suite.Event.Change);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.StreetLife);
+    assert.equal(editorRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Six);
 
-    await modalRoot.querySelector(`${suite.Selector.PoolRemovePrefix}${suite.Zero}`).dispatchEvent(suite.Event.Click);
-    assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Five);
+    await editorRoot.querySelector(`${suite.Selector.PoolRemovePrefix}${suite.Zero}`).dispatchEvent(suite.Event.Click);
+    assert.equal(editorRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Five);
 
-    modalRoot.querySelector(suite.Selector.WorldDefault).value = suite.FantasySetKey;
-    await modalRoot.querySelector(suite.Selector.WorldDefault).dispatchEvent(suite.Event.Change);
-    assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Five);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    editorRoot.querySelector(suite.Selector.WorldDefault).value = suite.FantasySetKey;
+    await editorRoot.querySelector(suite.Selector.WorldDefault).dispatchEvent(suite.Event.Change);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.StreetLife);
+    assert.equal(editorRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Five);
 
-    await modalRoot.querySelector(suite.Selector.ResetPoolsButton).dispatchEvent(suite.Event.Click);
+    await editorRoot.querySelector(suite.Selector.ResetPoolsButton).dispatchEvent(suite.Event.Click);
     const confirmCard = modalRoot.querySelector(suite.Selector.ConfirmCard);
     assert.notEqual(confirmCard, null);
-    assert.notEqual(modalRoot.querySelector(suite.Selector.CampaignCard), null);
+    assert.notEqual(editorRoot.querySelector(suite.Selector.EditorShell), null);
     assert.equal(findButton(confirmCard, suite.ResetConfirmLabel).textContent, suite.ResetConfirmLabel);
 
     await documentRef.dispatchKeydown(suite.EscapeKey);
     assert.equal(confirmModal.isOpen(), false);
     assert.equal(modalRoot.querySelector(suite.Selector.ConfirmCard), null);
-    assert.notEqual(modalRoot.querySelector(suite.Selector.CampaignCard), null);
-    assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Five);
+    assert.notEqual(editorRoot.querySelector(suite.Selector.EditorShell), null);
+    assert.equal(editorRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Five);
 
-    await modalRoot.querySelector(suite.Selector.ResetPoolsButton).dispatchEvent(suite.Event.Click);
+    await editorRoot.querySelector(suite.Selector.ResetPoolsButton).dispatchEvent(suite.Event.Click);
     await findButton(modalRoot.querySelector(suite.Selector.ConfirmCard), suite.ResetConfirmLabel).dispatchEvent(suite.Event.Click);
     assert.equal(confirmModal.isOpen(), false);
-    assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Five);
-    modalRoot.querySelector(suite.Selector.WorldDefault).value = suite.ModernSetKey;
-    await modalRoot.querySelector(suite.Selector.WorldDefault).dispatchEvent(suite.Event.Change);
-    assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Six);
-    campaignModal.close();
+    assert.equal(editorRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Five);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    editorRoot.querySelector(suite.Selector.WorldDefault).value = suite.ModernSetKey;
+    await editorRoot.querySelector(suite.Selector.WorldDefault).dispatchEvent(suite.Event.Change);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.StreetLife);
+    assert.equal(editorRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Six);
+    campaignEditor.close();
 
-    const noConfirmModal = new CampaignModal({
-      modalRoot,
+    const noConfirmEditor = new CampaignEditorView({
+      container: editorRoot,
       documentRef,
       /**
        * @param {Record<string, unknown>} payload
@@ -55267,58 +55375,61 @@ describe('Ambience pools, Explicit (world-driven), ModalLayer stacking, and Worl
        */
       onRequestDelete: () => {},
     });
-    noConfirmModal.open({
+    noConfirmEditor.open({
       campaign: null,
       settings: buildBrowserSettings(),
       loadProtocol,
     });
-    assert.notEqual(modalRoot.querySelector(suite.Selector.AmbienceCadence), null);
-    assert.notEqual(modalRoot.querySelector(suite.Selector.StreetLifeSection), null);
-    assert.equal(modalRoot.querySelector(suite.Selector.ResetPoolsButton), null);
+    editorRoot.querySelector(suite.Selector.TitleInput).value = suite.CreateTitle;
+    await editorRoot.querySelector(suite.Selector.TitleInput).dispatchEvent(suite.Event.Input);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Prose);
+    assert.notEqual(editorRoot.querySelector(suite.Selector.AmbienceCadence), null);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.StreetLife);
+    assert.notEqual(editorRoot.querySelector(suite.Selector.StreetLifeSection), null);
+    assert.equal(editorRoot.querySelector(suite.Selector.ResetPoolsButton), null);
 
-    modalRoot.querySelector(suite.Selector.TitleInput).value = suite.CreateTitle;
-    await modalRoot.querySelector(suite.Selector.TitleInput).dispatchEvent(suite.Event.Input);
-    await modalRoot.querySelector(suite.Selector.AddPoolButton).dispatchEvent(suite.Event.Click);
+    await editorRoot.querySelector(suite.Selector.AddPoolButton).dispatchEvent(suite.Event.Click);
 
-    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
-    assert.deepEqual(listAlertTexts(modalRoot, suite.Selector.DangerAlert), [suite.ErrorText.BlankLabel]);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.deepEqual(listAlertTexts(editorRoot, suite.Selector.DangerAlert), [suite.ErrorText.BlankLabel]);
 
-    modalRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.Zero}`).value = suite.NoneLabel;
-    await modalRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.Zero}`).dispatchEvent(suite.Event.Input);
-    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
-    assert.deepEqual(listAlertTexts(modalRoot, suite.Selector.DangerAlert), [suite.ErrorText.NoneLabel]);
+    editorRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.Zero}`).value = suite.NoneLabel;
+    await editorRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.Zero}`).dispatchEvent(suite.Event.Input);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.deepEqual(listAlertTexts(editorRoot, suite.Selector.DangerAlert), [suite.ErrorText.NoneLabel]);
 
-    modalRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.Zero}`).value = suite.ForbiddenLabel;
-    await modalRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.Zero}`).dispatchEvent(suite.Event.Input);
-    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
-    assert.deepEqual(listAlertTexts(modalRoot, suite.Selector.DangerAlert), [suite.ErrorText.ForbiddenLabel]);
+    editorRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.Zero}`).value = suite.ForbiddenLabel;
+    await editorRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.Zero}`).dispatchEvent(suite.Event.Input);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.deepEqual(listAlertTexts(editorRoot, suite.Selector.DangerAlert), [suite.ErrorText.ForbiddenLabel]);
 
-    modalRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.Zero}`).value = suite.CustomPoolLabel;
-    await modalRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.Zero}`).dispatchEvent(suite.Event.Input);
-    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
-    assert.deepEqual(listAlertTexts(modalRoot, suite.Selector.DangerAlert), [suite.ErrorText.BlankLines]);
+    editorRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.Zero}`).value = suite.CustomPoolLabel;
+    await editorRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.Zero}`).dispatchEvent(suite.Event.Input);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.deepEqual(listAlertTexts(editorRoot, suite.Selector.DangerAlert), [suite.ErrorText.BlankLines]);
 
-    modalRoot.querySelector(`${suite.Selector.PoolLinesPrefix}${suite.Zero}`).value = suite.CustomPoolLines;
-    await modalRoot.querySelector(`${suite.Selector.PoolLinesPrefix}${suite.Zero}`).dispatchEvent(suite.Event.Input);
-    modalRoot.querySelector(`${suite.Selector.PoolSettingPrefix}${suite.Zero}`).value = suite.SettingOutdoors;
-    await modalRoot.querySelector(`${suite.Selector.PoolSettingPrefix}${suite.Zero}`).dispatchEvent(suite.Event.Change);
+    editorRoot.querySelector(`${suite.Selector.PoolLinesPrefix}${suite.Zero}`).value = suite.CustomPoolLines;
+    await editorRoot.querySelector(`${suite.Selector.PoolLinesPrefix}${suite.Zero}`).dispatchEvent(suite.Event.Input);
+    editorRoot.querySelector(`${suite.Selector.PoolSettingPrefix}${suite.Zero}`).value = suite.SettingOutdoors;
+    await editorRoot.querySelector(`${suite.Selector.PoolSettingPrefix}${suite.Zero}`).dispatchEvent(suite.Event.Change);
 
-    await modalRoot.querySelector(suite.Selector.AddPoolButton).dispatchEvent(suite.Event.Click);
-    modalRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.One}`).value = suite.DuplicatePoolLabel;
-    await modalRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.One}`).dispatchEvent(suite.Event.Input);
-    modalRoot.querySelector(`${suite.Selector.PoolLinesPrefix}${suite.One}`).value = suite.SecondPoolLines;
-    await modalRoot.querySelector(`${suite.Selector.PoolLinesPrefix}${suite.One}`).dispatchEvent(suite.Event.Input);
-    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    await editorRoot.querySelector(suite.Selector.AddPoolButton).dispatchEvent(suite.Event.Click);
+    editorRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.One}`).value = suite.DuplicatePoolLabel;
+    await editorRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.One}`).dispatchEvent(suite.Event.Input);
+    editorRoot.querySelector(`${suite.Selector.PoolLinesPrefix}${suite.One}`).value = suite.SecondPoolLines;
+    await editorRoot.querySelector(`${suite.Selector.PoolLinesPrefix}${suite.One}`).dispatchEvent(suite.Event.Input);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
     assert.equal(
-      listAlertTexts(modalRoot, suite.Selector.DangerAlert)[suite.Zero].startsWith(suite.ErrorText.DuplicatePrefix),
+      listAlertTexts(editorRoot, suite.Selector.DangerAlert)[suite.Zero].startsWith(suite.ErrorText.DuplicatePrefix),
       true,
     );
 
-    modalRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.One}`).value = suite.SecondPoolLabel;
-    await modalRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.One}`).dispatchEvent(suite.Event.Input);
-    modalRoot.querySelector(suite.Selector.AmbienceCadence).value = suite.AmbienceValues.Off;
-    await modalRoot.querySelector(suite.Selector.AmbienceCadence).dispatchEvent(suite.Event.Change);
-    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    editorRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.One}`).value = suite.SecondPoolLabel;
+    await editorRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.One}`).dispatchEvent(suite.Event.Input);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Prose);
+    editorRoot.querySelector(suite.Selector.AmbienceCadence).value = suite.AmbienceValues.Off;
+    await editorRoot.querySelector(suite.Selector.AmbienceCadence).dispatchEvent(suite.Event.Change);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
     assert.equal(savedCalls.length, suite.Three);
     assert.equal(savedCalls[suite.Two].payload.ambienceCadence, suite.AmbienceValues.Off);
     assert.deepEqual(savedCalls[suite.Two].payload.streetLifePools, [
@@ -55341,7 +55452,7 @@ describe('Ambience pools, Explicit (world-driven), ModalLayer stacking, and Worl
     assert.equal(suite.RawColorPattern.test(streetLifeBlock), false);
   });
 
-  it('refreshes modal pools and WorldsApp cached campaign on Copy defaults even when closed without saving', async () => {
+  it('refreshes editor pools and WorldsApp cached campaign on Copy defaults even when closed without saving', async () => {
     const suite = AmbiencePoolsCampaignModalSuite;
     const stockSets = JSON.parse(JSON.stringify(new WorldDefaults().list()));
     const modernPools = stockSets.find((setEntry) => setEntry.key === suite.ModernSetKey).pools;
@@ -55382,25 +55493,896 @@ describe('Ambience pools, Explicit (world-driven), ModalLayer stacking, and Worl
     });
     try {
       await harness.app.init();
-      const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+      const editorRoot = harness.shell.querySelector(suite.Selector.EditorView);
       await harness.shell.querySelector(suite.Selector.EditCampaignBtn).dispatchEvent(suite.Event.Click);
-      await waitUntil(() => modalRoot.querySelector(suite.Selector.CopyButton)?.disabled === false);
-      assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Zero);
+      await waitUntil(() => editorRoot.querySelector(suite.Selector.CopyButton)?.disabled === false);
+      await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.StreetLife);
+      assert.equal(editorRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Zero);
 
-      await modalRoot.querySelector(suite.Selector.CopyButton).dispatchEvent(suite.Event.Click);
-      assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Six);
-      assert.equal(modalRoot.textContent.includes(suite.CopiedHeadingsNotice), true);
-      assert.equal(modalRoot.textContent.includes(suite.CopiedPoolsNotice), true);
+      await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+      await editorRoot.querySelector(suite.Selector.CopyButton).dispatchEvent(suite.Event.Click);
+      assert.equal(editorRoot.textContent.includes(suite.CopiedHeadingsNotice), true);
+      assert.equal(editorRoot.textContent.includes(suite.CopiedPoolsNotice), true);
+      await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.StreetLife);
+      assert.equal(editorRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Six);
 
-      await findButton(modalRoot.querySelector(suite.Selector.CampaignCard), suite.CloseLabel).dispatchEvent(suite.Event.Click);
-      assert.equal(modalRoot.querySelector(suite.Selector.CampaignCard), null);
+      await findButton(editorRoot.querySelector(suite.Selector.EditorShell), suite.BackToPlayLabel).dispatchEvent(suite.Event.Click);
+      assert.equal(editorRoot.querySelector(suite.Selector.EditorShell), null);
 
       await harness.shell.querySelector(suite.Selector.EditCampaignBtn).dispatchEvent(suite.Event.Click);
-      await waitUntil(() => modalRoot.querySelector(suite.Selector.WorldDefault) !== null);
-      assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Six);
+      await waitUntil(() => editorRoot.querySelector(suite.Selector.WorldDefault) !== null);
+      await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.StreetLife);
+      assert.equal(editorRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Six);
       assert.deepEqual(harness.unexpected, []);
     } finally {
       harness.app.destroy();
     }
+  });
+});
+
+const CampaignEditorTask2Suite = Object.freeze({
+  SuiteTitle: 'Task 2 — Full-Page CampaignEditorView, 4-Way Workspace Switching, Dirty Guard, Cross-Section Validation, 1-Click Copy Defaults, and WorldsApi.copyWorldDefaults',
+  Zero: 0,
+  One: 1,
+  Three: 3,
+  Six: 6,
+  ScrollMid: 240,
+  ScrollDeep: 600,
+  StatusOk: 200,
+  StatusCreated: 201,
+  StatusServerError: 500,
+  ModernSetKey: 'modern_day',
+  FantasySetKey: 'fantasy',
+  EscapeKey: 'Escape',
+  MethodGet: 'GET',
+  MethodPost: 'POST',
+  MethodPatch: 'PATCH',
+  MethodDelete: 'DELETE',
+  HiddenClass: 'is-hidden',
+  OpenClass: 'is-open',
+  AriaPressed: 'aria-pressed',
+  AriaInvalid: 'aria-invalid',
+  AriaTrue: 'true',
+  AriaFalse: 'false',
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Change: 'change',
+    Submit: 'submit',
+  }),
+  Selector: Object.freeze({
+    WorkspaceGrid: '.workspace-grid',
+    BuilderView: '#builder-view',
+    LibraryView: '#library-view',
+    EditorView: '#campaign-editor-view',
+    ModalRoot: '#modal-root',
+    ConfirmCard: '.confirm-modal-card',
+    DirtyPill: '#campaign-editor-dirty-pill',
+    BackBtn: '#campaign-editor-back-btn',
+    NewCampaignBtn: '#new-campaign-btn',
+    EditCampaignBtn: '#edit-campaign-btn',
+    BuilderBtn: '#campaign-builder-btn',
+    LibraryBtn: '#library-view-btn',
+    OpenBuilderBtn: '#campaign-open-builder-btn',
+    InspectorToggleBtn: '#inspector-toggle-btn',
+    InspectorDrawer: '#inspector-drawer',
+    RailCount: '.campaign-editor-rail-count',
+    Form: 'form',
+    TitleInput: '#campaign-title-input',
+    WorldDefaultSelect: '#campaign-world-default-select',
+    CopyDefaultsBtn: '#campaign-copy-defaults-btn',
+    ProseSampleInput: '#campaign-prose-sample-input',
+    AddPoolBtn: '#campaign-street-life-add-btn',
+    PoolCard: '.street-life-pool-card',
+    PoolLabelZero: '#campaign-street-life-label-0',
+    PoolLinesZero: '#campaign-street-life-lines-0',
+    PoolRemoveZero: '#campaign-street-life-remove-0',
+    VisualCustomInput: '#campaign-visual-custom-style-input',
+    ForcedRelationInput: '#campaign-forced-relation-input',
+    PublicOddsInput: '#campaign-public-odds-input',
+    PrivateOddsInput: '#campaign-private-odds-input',
+    ScribeIntervalInput: '#campaign-scribe-interval-input',
+    RuleTextPrefix: '#campaign-rule-text-',
+    HookAddToggle: '#campaign-hook-add-toggle',
+    HookAddText: '#campaign-hook-add-text',
+    HookAddSave: '#campaign-hook-add-save',
+    HookEditPrefix: '#campaign-hook-edit-',
+    HookEditTextPrefix: '#campaign-hook-edit-text-',
+    HookEditStatusPrefix: '#campaign-hook-edit-status-',
+    HookEditConsequencePrefix: '#campaign-hook-edit-consequence-',
+    HookEditCancelPrefix: '#campaign-hook-edit-cancel-',
+    HookDeletePrefix: '#campaign-hook-delete-',
+  }),
+  Label: Object.freeze({
+    Cancel: 'Cancel',
+    Delete: 'Delete',
+    DeleteCampaign: 'Delete Campaign',
+    ResetToTurnOne: 'Reset to turn one',
+    ResetConfirm: 'Reset',
+    DiscardConfirm: 'Discard changes',
+    UnsavedChanges: 'Unsaved changes',
+  }),
+  Route: Object.freeze({
+    CampOne: '/api/campaigns/camp-1',
+    CampOneReset: '/api/campaigns/camp-1/reset',
+    CampOneHooks: '/api/campaigns/camp-1/hooks',
+    CampOneHookPrefix: '/api/campaigns/camp-1/hooks/',
+    LibraryWorlds: '/api/library/world-templates',
+    LibraryCharacters: '/api/library/characters',
+    BuilderDrafts: '/api/builder/drafts',
+  }),
+  Text: Object.freeze({
+    NewCampaignDocTitle: 'New Campaign — Worlds',
+    EditDocTitleSuffix: ' — Edit Campaign — Worlds',
+    DirtyTitleDraft: 'Unsaved Renamed Campaign',
+    CreateDraftTitle: 'Fresh Create Draft',
+    SaveFailureMsg: 'Server rejected campaign save.',
+    EmptyText: '',
+    BadControlProse: 'Control\u0007char',
+    LoneSurrogateLabel: 'Broken\uD800Pool',
+    LoneSurrogateLine: 'Broken\uD800line',
+    ValidPoolLabel: 'Skyway',
+    ValidPoolLine: 'Glass walkway humming overhead.',
+    ExistingPoolLabel: 'Old Pier',
+    ExistingPoolLine: 'Gulls circling weathered pilings.',
+    BadNulVisual: 'Oil\u0000paint',
+    BadForcedRelation: 'Hostile <tag>',
+    BadOddsNegative: '-1',
+    BadOddsAlpha: 'abc',
+    BadScribeAlpha: 'xyz',
+    ValidOddsText: '8',
+    ValidScribeText: '10',
+    BlankRuleText: '   ',
+    HookIdOne: 'hook-t2-1',
+    HookIdTwo: 'hook-t2-2',
+    HookCodeOne: 'H1',
+    HookCodeTwo: 'H2',
+    HookTextOne: 'Missing harbor ledger',
+    HookTextTwo: 'Smuggler signal on the pier',
+    HookEditedText: 'Updated harbor ledger mystery',
+    HookConsequenceDraft: 'Dockmaster alerted.',
+    CopiedZeroPoolsNotice: 'Copied headings: 3.',
+    CopiedPlaceTypesSegment: 'Copied place types:',
+    SettingOutdoors: 'outdoors',
+    CsrfToken: 'csrf-t2-token',
+    ApiBaseUrl: 'http://localhost',
+    CampaignIdOne: 'camp-1',
+    NumericWorldDefault: 42,
+    ExtraOptionObject: Object.freeze({ extra: true }),
+    SymbolDescription: 'copyDefaultsOptionSym',
+    ContentTypeHeader: 'content-type',
+    JsonContentType: 'application/json',
+  }),
+});
+
+describe(CampaignEditorTask2Suite.SuiteTitle, () => {
+  it('switches 4 ways cleanly, guards disabled top-bar buttons, closes overlays, ignores Escape, and prompts dirty Create -> Builder', async () => {
+    const suite = CampaignEditorTask2Suite;
+    const harness = createBrowserHarness({
+      /**
+       * @param {object} request
+       * @returns {{status: number, body: object} | null}
+       */
+      routeOverride: (request) => {
+        if (request.method === suite.MethodGet && request.path === suite.Route.BuilderDrafts) {
+          return { status: suite.StatusOk, body: { items: [], total: suite.Zero, nextCursor: null } };
+        }
+        if (request.method === suite.MethodGet && request.path === suite.Route.LibraryWorlds) {
+          return { status: suite.StatusOk, body: { items: [], total: suite.Zero, nextCursor: null } };
+        }
+        if (request.method === suite.MethodGet && request.path === suite.Route.LibraryCharacters) {
+          return { status: suite.StatusOk, body: { items: [], total: suite.Zero, nextCursor: null } };
+        }
+        return null;
+      },
+    });
+    try {
+      await harness.app.init();
+      const workspaceGrid = harness.shell.querySelector(suite.Selector.WorkspaceGrid);
+      const editorView = harness.shell.querySelector(suite.Selector.EditorView);
+      const builderView = harness.shell.querySelector(suite.Selector.BuilderView);
+      const libraryView = harness.shell.querySelector(suite.Selector.LibraryView);
+      const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+      const newBtn = harness.shell.querySelector(suite.Selector.NewCampaignBtn);
+      const editBtn = harness.shell.querySelector(suite.Selector.EditCampaignBtn);
+      const builderBtn = harness.shell.querySelector(suite.Selector.BuilderBtn);
+      const libraryBtn = harness.shell.querySelector(suite.Selector.LibraryBtn);
+      const drawerEl = harness.shell.querySelector(suite.Selector.InspectorDrawer);
+
+      assert.equal(editorView.classList.contains(suite.HiddenClass), true);
+      assert.equal(newBtn.getAttribute(suite.AriaPressed), suite.AriaFalse);
+      assert.equal(editBtn.getAttribute(suite.AriaPressed), suite.AriaFalse);
+
+      await harness.shell.querySelector(suite.Selector.InspectorToggleBtn).dispatchEvent(suite.Event.Click);
+      assert.equal(drawerEl.classList.contains(suite.OpenClass), true);
+
+      await editBtn.dispatchEvent(suite.Event.Click);
+      assert.equal(editorView.classList.contains(suite.HiddenClass), false);
+      assert.equal(workspaceGrid.classList.contains(suite.HiddenClass), true);
+      assert.equal(drawerEl.classList.contains(suite.OpenClass), false);
+      assert.equal(editBtn.getAttribute(suite.AriaPressed), suite.AriaTrue);
+      assert.equal(editBtn.disabled, false);
+      assert.equal(newBtn.disabled, true);
+      assert.equal(harness.documentRef.title, `${BrowserCampaign.title}${suite.Text.EditDocTitleSuffix}`);
+
+      await newBtn.dispatchEvent(suite.Event.Click);
+      assert.equal(editBtn.getAttribute(suite.AriaPressed), suite.AriaTrue);
+      assert.equal(harness.documentRef.title, `${BrowserCampaign.title}${suite.Text.EditDocTitleSuffix}`);
+
+      await harness.documentRef.dispatchKeydown(suite.EscapeKey);
+      assert.equal(editorView.classList.contains(suite.HiddenClass), false);
+
+      await editBtn.dispatchEvent(suite.Event.Click);
+      assert.equal(editorView.classList.contains(suite.HiddenClass), true);
+      assert.equal(workspaceGrid.classList.contains(suite.HiddenClass), false);
+      assert.equal(editBtn.getAttribute(suite.AriaPressed), suite.AriaFalse);
+
+      await editBtn.dispatchEvent(suite.Event.Click);
+      assert.equal(editorView.classList.contains(suite.HiddenClass), false);
+      await editorView.querySelector(suite.Selector.BackBtn).dispatchEvent(suite.Event.Click);
+      assert.equal(editorView.classList.contains(suite.HiddenClass), true);
+      assert.equal(workspaceGrid.classList.contains(suite.HiddenClass), false);
+
+      await newBtn.dispatchEvent(suite.Event.Click);
+      assert.equal(editorView.classList.contains(suite.HiddenClass), false);
+      assert.equal(newBtn.getAttribute(suite.AriaPressed), suite.AriaTrue);
+      assert.equal(editBtn.disabled, true);
+      assert.equal(harness.documentRef.title, suite.Text.NewCampaignDocTitle);
+
+      const titleInput = editorView.querySelector(suite.Selector.TitleInput);
+      titleInput.value = suite.Text.CreateDraftTitle;
+      await titleInput.dispatchEvent(suite.Event.Input);
+      assert.equal(editorView.querySelector(suite.Selector.DirtyPill).classList.contains(suite.HiddenClass), false);
+
+      await editorView.querySelector(suite.Selector.OpenBuilderBtn).dispatchEvent(suite.Event.Click);
+      assert.notEqual(modalRoot.querySelector(suite.Selector.ConfirmCard), null);
+      assert.equal(editorView.classList.contains(suite.HiddenClass), false);
+
+      await findButton(modalRoot.querySelector(suite.Selector.ConfirmCard), suite.Label.Cancel).dispatchEvent(suite.Event.Click);
+      assert.equal(modalRoot.querySelector(suite.Selector.ConfirmCard), null);
+      assert.equal(editorView.classList.contains(suite.HiddenClass), false);
+      assert.equal(builderView.classList.contains(suite.HiddenClass), true);
+
+      await editorView.querySelector(suite.Selector.OpenBuilderBtn).dispatchEvent(suite.Event.Click);
+      await findButton(modalRoot.querySelector(suite.Selector.ConfirmCard), suite.Label.DiscardConfirm).dispatchEvent(suite.Event.Click);
+      assert.equal(builderView.classList.contains(suite.HiddenClass), false);
+      assert.equal(editorView.classList.contains(suite.HiddenClass), true);
+      assert.equal(newBtn.disabled, true);
+      assert.equal(editBtn.disabled, true);
+
+      await newBtn.dispatchEvent(suite.Event.Click);
+      assert.equal(builderView.classList.contains(suite.HiddenClass), false);
+      assert.equal(editorView.classList.contains(suite.HiddenClass), true);
+
+      await libraryBtn.dispatchEvent(suite.Event.Click);
+      await waitUntil(() => !libraryView.classList.contains(suite.HiddenClass));
+      assert.equal(editorView.classList.contains(suite.HiddenClass), true);
+      assert.equal(newBtn.disabled, true);
+      assert.equal(editBtn.disabled, true);
+
+      await builderBtn.dispatchEvent(suite.Event.Click);
+      await waitUntil(() => !builderView.classList.contains(suite.HiddenClass));
+      assert.equal(editorView.classList.contains(suite.HiddenClass), true);
+      assert.deepEqual(harness.unexpected, []);
+    } finally {
+      harness.app.destroy();
+    }
+  });
+
+  it('tracks live dirty pill without re-render, ignores async protocol load, tracks real GlossaryTab hook drafts, and guards Delete/Reset/Save exits', async () => {
+    const suite = CampaignEditorTask2Suite;
+    let rejectNextPatch = false;
+    let serverHooks = [
+      {
+        id: suite.Text.HookIdOne,
+        campaignId: BrowserCampaign.id,
+        code: suite.Text.HookCodeOne,
+        text: suite.Text.HookTextOne,
+        status: HookStatus.Unused,
+        consequence: suite.Text.EmptyText,
+      },
+    ];
+    const harness = createBrowserHarness({
+      /**
+       * @param {object} request
+       * @returns {{status: number, body: object} | null}
+       */
+      routeOverride: (request) => {
+        if (request.method === suite.MethodPatch && request.path === suite.Route.CampOne) {
+          if (rejectNextPatch) {
+            return { status: suite.StatusServerError, body: { error: suite.Text.SaveFailureMsg } };
+          }
+          return { status: suite.StatusOk, body: { ...BrowserCampaign, ...request.body } };
+        }
+        if (request.method === suite.MethodPost && request.path === suite.Route.CampOneReset) {
+          return {
+            status: suite.StatusOk,
+            body: { removedTurnCount: suite.One, keptOpening: true, rewrittenRelationshipCharacters: [] },
+          };
+        }
+        if (request.method === suite.MethodDelete && request.path === suite.Route.CampOne) {
+          return { status: suite.StatusOk, body: { deleted: true } };
+        }
+        if (request.path === suite.Route.CampOneHooks) {
+          if (request.method === suite.MethodGet) {
+            return { status: suite.StatusOk, body: { items: [...serverHooks] } };
+          }
+          if (request.method === suite.MethodPost) {
+            const created = {
+              id: suite.Text.HookIdTwo,
+              campaignId: BrowserCampaign.id,
+              code: suite.Text.HookCodeTwo,
+              text: request.body.text,
+              status: HookStatus.Unused,
+              consequence: suite.Text.EmptyText,
+            };
+            serverHooks = [...serverHooks, created];
+            return { status: suite.StatusCreated, body: created };
+          }
+        }
+        if (request.path.startsWith(suite.Route.CampOneHookPrefix) && request.method === suite.MethodDelete) {
+          const hookId = request.path.slice(suite.Route.CampOneHookPrefix.length);
+          serverHooks = serverHooks.filter((item) => item.id !== hookId);
+          return { status: suite.StatusOk, body: { deleted: true, id: hookId } };
+        }
+        return null;
+      },
+    });
+    try {
+      await harness.app.init();
+      const editorView = harness.shell.querySelector(suite.Selector.EditorView);
+      const workspaceGrid = harness.shell.querySelector(suite.Selector.WorkspaceGrid);
+      const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+      const editBtn = harness.shell.querySelector(suite.Selector.EditCampaignBtn);
+
+      await editBtn.dispatchEvent(suite.Event.Click);
+      await settleApp();
+      const dirtyPill = editorView.querySelector(suite.Selector.DirtyPill);
+      assert.equal(dirtyPill.textContent, suite.Label.UnsavedChanges);
+      assert.equal(dirtyPill.classList.contains(suite.HiddenClass), true);
+
+      const titleInputBefore = editorView.querySelector(suite.Selector.TitleInput);
+      titleInputBefore.value = suite.Text.DirtyTitleDraft;
+      await titleInputBefore.dispatchEvent(suite.Event.Input);
+      assert.equal(editorView.querySelector(suite.Selector.TitleInput), titleInputBefore);
+      assert.equal(dirtyPill.classList.contains(suite.HiddenClass), false);
+
+      titleInputBefore.value = BrowserCampaign.title;
+      await titleInputBefore.dispatchEvent(suite.Event.Input);
+      assert.equal(dirtyPill.classList.contains(suite.HiddenClass), true);
+
+      await openCampaignEditorSection(editorView, CampaignEditorView.Section.Hooks);
+      await waitUntil(() => editorView.textContent.includes(suite.Text.HookTextOne));
+      assert.equal(editorView.querySelector(suite.Selector.DirtyPill).classList.contains(suite.HiddenClass), true);
+
+      await editorView.querySelector(suite.Selector.HookAddToggle).dispatchEvent(suite.Event.Click);
+      assert.equal(editorView.querySelector(suite.Selector.DirtyPill).classList.contains(suite.HiddenClass), true);
+      const hookAddArea = editorView.querySelector(suite.Selector.HookAddText);
+      hookAddArea.value = suite.Text.HookTextTwo;
+      await hookAddArea.dispatchEvent(suite.Event.Input);
+      assert.equal(editorView.querySelector(suite.Selector.DirtyPill).classList.contains(suite.HiddenClass), false);
+
+      await editorView.querySelector(suite.Selector.HookAddSave).dispatchEvent(suite.Event.Click);
+      await waitUntil(() => editorView.textContent.includes(suite.Text.HookTextTwo));
+      assert.equal(editorView.querySelector(suite.Selector.DirtyPill).classList.contains(suite.HiddenClass), true);
+
+      await editorView.querySelector(`${suite.Selector.HookDeletePrefix}${suite.Text.HookIdTwo}`).dispatchEvent(suite.Event.Click);
+      await waitUntil(() => !editorView.textContent.includes(suite.Text.HookTextTwo));
+      assert.equal(editorView.querySelector(suite.Selector.DirtyPill).classList.contains(suite.HiddenClass), true);
+
+      await editorView.querySelector(`${suite.Selector.HookEditPrefix}${suite.Text.HookIdOne}`).dispatchEvent(suite.Event.Click);
+      assert.equal(editorView.querySelector(suite.Selector.DirtyPill).classList.contains(suite.HiddenClass), true);
+      const hookEditText = editorView.querySelector(`${suite.Selector.HookEditTextPrefix}${suite.Text.HookIdOne}`);
+      hookEditText.value = suite.Text.HookEditedText;
+      await hookEditText.dispatchEvent(suite.Event.Input);
+      assert.equal(editorView.querySelector(suite.Selector.DirtyPill).classList.contains(suite.HiddenClass), false);
+      hookEditText.value = suite.Text.HookTextOne;
+      await hookEditText.dispatchEvent(suite.Event.Input);
+      assert.equal(editorView.querySelector(suite.Selector.DirtyPill).classList.contains(suite.HiddenClass), true);
+
+      const hookEditStatus = editorView.querySelector(`${suite.Selector.HookEditStatusPrefix}${suite.Text.HookIdOne}`);
+      hookEditStatus.value = HookStatus.Active;
+      await hookEditStatus.dispatchEvent(suite.Event.Change);
+      assert.equal(editorView.querySelector(suite.Selector.DirtyPill).classList.contains(suite.HiddenClass), false);
+      hookEditStatus.value = HookStatus.Unused;
+      await hookEditStatus.dispatchEvent(suite.Event.Change);
+      assert.equal(editorView.querySelector(suite.Selector.DirtyPill).classList.contains(suite.HiddenClass), true);
+
+      const hookEditConsequence = editorView.querySelector(`${suite.Selector.HookEditConsequencePrefix}${suite.Text.HookIdOne}`);
+      hookEditConsequence.value = suite.Text.HookConsequenceDraft;
+      await hookEditConsequence.dispatchEvent(suite.Event.Input);
+      assert.equal(editorView.querySelector(suite.Selector.DirtyPill).classList.contains(suite.HiddenClass), false);
+
+      await editorView.querySelector(`${suite.Selector.HookEditCancelPrefix}${suite.Text.HookIdOne}`).dispatchEvent(suite.Event.Click);
+      assert.equal(editorView.querySelector(suite.Selector.DirtyPill).classList.contains(suite.HiddenClass), true);
+
+      await openCampaignEditorSection(editorView, CampaignEditorView.Section.Basics);
+      const titleInput = editorView.querySelector(suite.Selector.TitleInput);
+      titleInput.value = suite.Text.DirtyTitleDraft;
+      await titleInput.dispatchEvent(suite.Event.Input);
+
+      await findButton(editorView, suite.Label.ResetToTurnOne).dispatchEvent(suite.Event.Click);
+      assert.notEqual(modalRoot.querySelector(suite.Selector.ConfirmCard), null);
+      assert.equal(editorView.classList.contains(suite.HiddenClass), false);
+      await findButton(modalRoot.querySelector(suite.Selector.ConfirmCard), suite.Label.Cancel).dispatchEvent(suite.Event.Click);
+      assert.equal(editorView.classList.contains(suite.HiddenClass), false);
+      assert.equal(editorView.querySelector(suite.Selector.TitleInput).value, suite.Text.DirtyTitleDraft);
+
+      await findButton(editorView, suite.Label.ResetToTurnOne).dispatchEvent(suite.Event.Click);
+      await findButton(modalRoot.querySelector(suite.Selector.ConfirmCard), suite.Label.ResetConfirm).dispatchEvent(suite.Event.Click);
+      await waitUntil(() => editorView.classList.contains(suite.HiddenClass));
+      assert.equal(workspaceGrid.classList.contains(suite.HiddenClass), false);
+      assert.equal(modalRoot.querySelector(suite.Selector.ConfirmCard), null);
+
+      await editBtn.dispatchEvent(suite.Event.Click);
+      await settleApp();
+      editorView.querySelector(suite.Selector.TitleInput).value = suite.Text.DirtyTitleDraft;
+      await editorView.querySelector(suite.Selector.TitleInput).dispatchEvent(suite.Event.Input);
+
+      rejectNextPatch = true;
+      await editorView.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+      assert.equal(editorView.classList.contains(suite.HiddenClass), false);
+      assert.equal(editorView.textContent.includes(suite.Text.SaveFailureMsg), true);
+      assert.equal(editorView.querySelector(suite.Selector.TitleInput).value, suite.Text.DirtyTitleDraft);
+
+      rejectNextPatch = false;
+      await editorView.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+      assert.equal(editorView.classList.contains(suite.HiddenClass), true);
+      assert.equal(workspaceGrid.classList.contains(suite.HiddenClass), false);
+      assert.equal(modalRoot.querySelector(suite.Selector.ConfirmCard), null);
+
+      await editBtn.dispatchEvent(suite.Event.Click);
+      await settleApp();
+      editorView.querySelector(suite.Selector.TitleInput).value = suite.Text.CreateDraftTitle;
+      await editorView.querySelector(suite.Selector.TitleInput).dispatchEvent(suite.Event.Input);
+
+      await findButton(editorView, suite.Label.Delete).dispatchEvent(suite.Event.Click);
+      await findButton(modalRoot.querySelector(suite.Selector.ConfirmCard), suite.Label.Cancel).dispatchEvent(suite.Event.Click);
+      assert.equal(editorView.classList.contains(suite.HiddenClass), false);
+      assert.equal(editorView.querySelector(suite.Selector.TitleInput).value, suite.Text.CreateDraftTitle);
+
+      await findButton(editorView, suite.Label.Delete).dispatchEvent(suite.Event.Click);
+      await findButton(modalRoot.querySelector(suite.Selector.ConfirmCard), suite.Label.DeleteCampaign).dispatchEvent(suite.Event.Click);
+      await waitUntil(() => editorView.classList.contains(suite.HiddenClass));
+      assert.equal(workspaceGrid.classList.contains(suite.HiddenClass), false);
+      assert.equal(modalRoot.querySelector(suite.Selector.ConfirmCard), null);
+      assert.deepEqual(harness.unexpected, []);
+    } finally {
+      harness.app.destroy();
+    }
+  });
+
+  it('jumps across all 5 validated sections with focus, enforces .isWellFormed(), preserves scrollTop, and submits empty streetLifePools: []', async () => {
+    const suite = CampaignEditorTask2Suite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const editorRoot = shell.querySelector(suite.Selector.EditorView);
+    const savedCalls = [];
+    const firstRule = HarnessDefaults.Protocol.groups[suite.Zero].rules[suite.Zero];
+
+    const editor = new CampaignEditorView({
+      container: editorRoot,
+      documentRef,
+      /**
+       * @param {object} payload
+       * @returns {Promise<void>}
+       */
+      onSave: async (payload) => {
+        savedCalls.push(payload);
+      },
+      onRequestDelete: () => {},
+    });
+
+    const editCampaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Ensemble, SoloUiSuite.CampaignType.Ensemble, {
+      streetLifePools: [
+        { label: suite.Text.ExistingPoolLabel, setting: suite.Text.SettingOutdoors, lines: [suite.Text.ExistingPoolLine] },
+      ],
+    });
+    editor.open({ campaign: editCampaign, settings: buildBrowserSettings(), characters: [], loadProtocol: loadFixtureProtocol });
+    await settleApp();
+
+    editorRoot.scrollTop = suite.ScrollMid;
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Encounters);
+    assert.equal(editorRoot.scrollTop, suite.Zero);
+
+    editorRoot.scrollTop = suite.ScrollMid;
+    await editorRoot.querySelector(SoloUiSuite.Id.CampaignForcedPresetZero).dispatchEvent(suite.Event.Click);
+    assert.equal(editorRoot.scrollTop, suite.ScrollMid);
+
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    editorRoot.querySelector(suite.Selector.TitleInput).value = suite.Text.EmptyText;
+    await editorRoot.querySelector(suite.Selector.TitleInput).dispatchEvent(suite.Event.Input);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Encounters);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(documentRef.activeElement.id, suite.Selector.TitleInput.slice(suite.One));
+
+    editorRoot.querySelector(suite.Selector.TitleInput).value = editCampaign.title;
+    await editorRoot.querySelector(suite.Selector.TitleInput).dispatchEvent(suite.Event.Input);
+
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Prose);
+    editorRoot.querySelector(suite.Selector.ProseSampleInput).value = suite.Text.BadControlProse;
+    await editorRoot.querySelector(suite.Selector.ProseSampleInput).dispatchEvent(suite.Event.Input);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(documentRef.activeElement.id, suite.Selector.ProseSampleInput.slice(suite.One));
+
+    editorRoot.querySelector(suite.Selector.ProseSampleInput).value = suite.Text.EmptyText;
+    await editorRoot.querySelector(suite.Selector.ProseSampleInput).dispatchEvent(suite.Event.Input);
+
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.StreetLife);
+    editorRoot.querySelector(suite.Selector.PoolLabelZero).value = suite.Text.LoneSurrogateLabel;
+    await editorRoot.querySelector(suite.Selector.PoolLabelZero).dispatchEvent(suite.Event.Input);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(documentRef.activeElement.id, suite.Selector.PoolLabelZero.slice(suite.One));
+
+    editorRoot.querySelector(suite.Selector.PoolLabelZero).value = suite.Text.ValidPoolLabel;
+    await editorRoot.querySelector(suite.Selector.PoolLabelZero).dispatchEvent(suite.Event.Input);
+    editorRoot.querySelector(suite.Selector.PoolLinesZero).value = suite.Text.LoneSurrogateLine;
+    await editorRoot.querySelector(suite.Selector.PoolLinesZero).dispatchEvent(suite.Event.Input);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(documentRef.activeElement.id, suite.Selector.PoolLinesZero.slice(suite.One));
+
+    editorRoot.querySelector(suite.Selector.PoolLinesZero).value = suite.Text.ValidPoolLine;
+    await editorRoot.querySelector(suite.Selector.PoolLinesZero).dispatchEvent(suite.Event.Input);
+
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Encounters);
+    editorRoot.querySelector(suite.Selector.VisualCustomInput).value = suite.Text.BadNulVisual;
+    await editorRoot.querySelector(suite.Selector.VisualCustomInput).dispatchEvent(suite.Event.Input);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(documentRef.activeElement.id, suite.Selector.VisualCustomInput.slice(suite.One));
+    editorRoot.querySelector(suite.Selector.VisualCustomInput).value = suite.Text.EmptyText;
+    await editorRoot.querySelector(suite.Selector.VisualCustomInput).dispatchEvent(suite.Event.Input);
+
+    editorRoot.querySelector(suite.Selector.ForcedRelationInput).value = suite.Text.BadForcedRelation;
+    await editorRoot.querySelector(suite.Selector.ForcedRelationInput).dispatchEvent(suite.Event.Input);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(documentRef.activeElement.id, suite.Selector.ForcedRelationInput.slice(suite.One));
+    editorRoot.querySelector(suite.Selector.ForcedRelationInput).value = suite.Text.EmptyText;
+    await editorRoot.querySelector(suite.Selector.ForcedRelationInput).dispatchEvent(suite.Event.Input);
+
+    editorRoot.querySelector(suite.Selector.PublicOddsInput).value = suite.Text.BadOddsNegative;
+    await editorRoot.querySelector(suite.Selector.PublicOddsInput).dispatchEvent(suite.Event.Input);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(documentRef.activeElement.id, suite.Selector.PublicOddsInput.slice(suite.One));
+    editorRoot.querySelector(suite.Selector.PublicOddsInput).value = suite.Text.ValidOddsText;
+    await editorRoot.querySelector(suite.Selector.PublicOddsInput).dispatchEvent(suite.Event.Input);
+
+    editorRoot.querySelector(suite.Selector.PrivateOddsInput).value = suite.Text.BadOddsAlpha;
+    await editorRoot.querySelector(suite.Selector.PrivateOddsInput).dispatchEvent(suite.Event.Input);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(documentRef.activeElement.id, suite.Selector.PrivateOddsInput.slice(suite.One));
+    editorRoot.querySelector(suite.Selector.PrivateOddsInput).value = suite.Text.ValidOddsText;
+    await editorRoot.querySelector(suite.Selector.PrivateOddsInput).dispatchEvent(suite.Event.Input);
+
+    editorRoot.querySelector(suite.Selector.ScribeIntervalInput).value = suite.Text.BadScribeAlpha;
+    await editorRoot.querySelector(suite.Selector.ScribeIntervalInput).dispatchEvent(suite.Event.Input);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(documentRef.activeElement.id, suite.Selector.ScribeIntervalInput.slice(suite.One));
+    editorRoot.querySelector(suite.Selector.ScribeIntervalInput).value = suite.Text.ValidScribeText;
+    await editorRoot.querySelector(suite.Selector.ScribeIntervalInput).dispatchEvent(suite.Event.Input);
+
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Protocol);
+    const firstRuleTextSelector = `${suite.Selector.RuleTextPrefix}${firstRule.ruleId}`;
+    editorRoot.querySelector(firstRuleTextSelector).value = suite.Text.BlankRuleText;
+    await editorRoot.querySelector(firstRuleTextSelector).dispatchEvent(suite.Event.Input);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(documentRef.activeElement.id, firstRuleTextSelector.slice(suite.One));
+
+    editorRoot.querySelector(firstRuleTextSelector).value = firstRule.text;
+    await editorRoot.querySelector(firstRuleTextSelector).dispatchEvent(suite.Event.Input);
+
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.StreetLife);
+    await editorRoot.querySelector(suite.Selector.PoolRemoveZero).dispatchEvent(suite.Event.Click);
+    assert.equal(editorRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Zero);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+
+    assert.equal(savedCalls.length, suite.One);
+    assert.deepEqual(savedCalls[suite.Zero].streetLifePools, []);
+  });
+
+  it('auto-fills empty Edit pools on World default switch, preserves existing & customized pools on 1-click Copy defaults, and keeps legacy 0-pool notice', async () => {
+    const suite = CampaignEditorTask2Suite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const editorRoot = shell.querySelector(suite.Selector.EditorView);
+    const stockSets = JSON.parse(JSON.stringify(new WorldDefaults().list()));
+    const modernPools = stockSets.find((entry) => entry.key === suite.ModernSetKey).pools;
+    const copyCalls = [];
+    let nextCopyResponse = null;
+
+    const editor = new CampaignEditorView({
+      container: editorRoot,
+      documentRef,
+      onSave: async () => {},
+      onRequestDelete: () => {},
+      /**
+       * @param {string} campaignId
+       * @param {string} worldDefault
+       * @returns {Promise<object>}
+       */
+      onCopyWorldDefaults: async (campaignId, worldDefault) => {
+        copyCalls.push({ campaignId, worldDefault });
+        return nextCopyResponse;
+      },
+    });
+
+    const emptyPoolsCampaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Ensemble, SoloUiSuite.CampaignType.Ensemble, {
+      worldDefault: null,
+      streetLifePools: [],
+    });
+    editor.open({
+      campaign: emptyPoolsCampaign,
+      settings: buildBrowserSettings(),
+      characters: [],
+      loadProtocol: loadFixtureProtocol,
+      /**
+       * @returns {Promise<{sets: Array<object>}>}
+       */
+      loadWorldDefaults: async () => ({ sets: stockSets }),
+    });
+    await waitUntil(() => editorRoot.querySelector(suite.Selector.WorldDefaultSelect) !== null);
+
+    editorRoot.querySelector(suite.Selector.WorldDefaultSelect).value = suite.ModernSetKey;
+    await editorRoot.querySelector(suite.Selector.WorldDefaultSelect).dispatchEvent(suite.Event.Change);
+    assert.equal(editorRoot.querySelector(suite.Selector.CopyDefaultsBtn).disabled, false);
+    const streetLifeRailBtn = editorRoot.querySelector(
+      `${CampaignEditorSelectors.SectionBtnPrefix}${CampaignEditorView.Section.StreetLife}`,
+    );
+    assert.equal(streetLifeRailBtn.querySelector(suite.Selector.RailCount).textContent, String(suite.Six));
+    assert.equal(editor.hasUnsavedChanges(), true);
+
+    nextCopyResponse = {
+      copied: suite.Three,
+      skippedWorldDefaultHeadings: [],
+      poolsCopied: suite.Six,
+      campaign: { ...emptyPoolsCampaign, worldDefault: suite.ModernSetKey, streetLifePools: modernPools },
+    };
+    await editorRoot.querySelector(suite.Selector.CopyDefaultsBtn).dispatchEvent(suite.Event.Click);
+    assert.deepEqual(copyCalls, [{ campaignId: emptyPoolsCampaign.id, worldDefault: suite.ModernSetKey }]);
+    assert.equal(editor.hasUnsavedChanges(), false);
+
+    editor.open({
+      campaign: emptyPoolsCampaign,
+      settings: buildBrowserSettings(),
+      characters: [],
+      loadProtocol: loadFixtureProtocol,
+      /**
+       * @returns {Promise<{sets: Array<object>}>}
+       */
+      loadWorldDefaults: async () => ({ sets: stockSets }),
+    });
+    await waitUntil(() => editorRoot.querySelector(suite.Selector.WorldDefaultSelect) !== null);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.StreetLife);
+    await editorRoot.querySelector(suite.Selector.AddPoolBtn).dispatchEvent(suite.Event.Click);
+    editorRoot.querySelector(suite.Selector.PoolLabelZero).value = suite.Text.ValidPoolLabel;
+    await editorRoot.querySelector(suite.Selector.PoolLabelZero).dispatchEvent(suite.Event.Input);
+    editorRoot.querySelector(suite.Selector.PoolLinesZero).value = suite.Text.ValidPoolLine;
+    await editorRoot.querySelector(suite.Selector.PoolLinesZero).dispatchEvent(suite.Event.Input);
+
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    editorRoot.querySelector(suite.Selector.WorldDefaultSelect).value = suite.ModernSetKey;
+    await editorRoot.querySelector(suite.Selector.WorldDefaultSelect).dispatchEvent(suite.Event.Change);
+    await editorRoot.querySelector(suite.Selector.CopyDefaultsBtn).dispatchEvent(suite.Event.Click);
+
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.StreetLife);
+    assert.equal(editorRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.One);
+    assert.equal(editorRoot.querySelector(suite.Selector.PoolLabelZero).value, suite.Text.ValidPoolLabel);
+    assert.equal(editor.hasUnsavedChanges(), true);
+
+    const existingPoolsCampaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Ensemble, SoloUiSuite.CampaignType.Ensemble, {
+      worldDefault: null,
+      streetLifePools: [
+        { label: suite.Text.ExistingPoolLabel, setting: suite.Text.SettingOutdoors, lines: [suite.Text.ExistingPoolLine] },
+      ],
+    });
+    editor.open({
+      campaign: existingPoolsCampaign,
+      settings: buildBrowserSettings(),
+      characters: [],
+      loadProtocol: loadFixtureProtocol,
+      /**
+       * @returns {Promise<{sets: Array<object>}>}
+       */
+      loadWorldDefaults: async () => ({ sets: stockSets }),
+    });
+    await waitUntil(() => editorRoot.querySelector(suite.Selector.WorldDefaultSelect) !== null);
+    editorRoot.querySelector(suite.Selector.WorldDefaultSelect).value = suite.FantasySetKey;
+    await editorRoot.querySelector(suite.Selector.WorldDefaultSelect).dispatchEvent(suite.Event.Change);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.StreetLife);
+    assert.equal(editorRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.One);
+    assert.equal(editorRoot.querySelector(suite.Selector.PoolLabelZero).value, suite.Text.ExistingPoolLabel);
+
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    nextCopyResponse = {
+      copied: suite.Three,
+      skippedWorldDefaultHeadings: [],
+      poolsCopied: suite.Zero,
+      campaign: { ...existingPoolsCampaign, worldDefault: suite.FantasySetKey },
+    };
+    await editorRoot.querySelector(suite.Selector.CopyDefaultsBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(editorRoot.textContent.includes(suite.Text.CopiedZeroPoolsNotice), true);
+    assert.equal(editorRoot.textContent.includes(suite.Text.CopiedPlaceTypesSegment), false);
+    editor.close();
+  });
+
+  it('validates WorldsApi.copyWorldDefaults options strictly and forwards worldDefault and signal', async () => {
+    const suite = CampaignEditorTask2Suite;
+    const fetchCalls = [];
+    const api = new WorldsApi({
+      baseUrl: suite.Text.ApiBaseUrl,
+      csrfToken: suite.Text.CsrfToken,
+      /**
+       * @param {string} url
+       * @param {object} init
+       * @returns {Promise<object>}
+       * @throws {SyntaxError}
+       */
+      fetchImpl: async (url, init) => {
+        fetchCalls.push({ url, init, body: JSON.parse(init.body) });
+        return {
+          ok: true,
+          status: suite.StatusOk,
+          headers: {
+            /**
+             * @param {string} headerName
+             * @returns {string}
+             */
+            get: (headerName) => (headerName === suite.Text.ContentTypeHeader ? suite.Text.JsonContentType : suite.Text.EmptyText),
+          },
+          json: async () => ({ copied: suite.Zero, skippedWorldDefaultHeadings: [], poolsCopied: suite.Zero, campaign: {} }),
+        };
+      },
+    });
+
+    await api.copyWorldDefaults(suite.Text.CampaignIdOne);
+    assert.deepEqual(fetchCalls[suite.Zero].body, {});
+
+    const abortController = new AbortController();
+    await api.copyWorldDefaults(suite.Text.CampaignIdOne, {
+      worldDefault: suite.ModernSetKey,
+      signal: abortController.signal,
+    });
+    assert.deepEqual(fetchCalls[suite.One].body, { worldDefault: suite.ModernSetKey });
+    assert.equal(fetchCalls[suite.One].init.signal, abortController.signal);
+
+    await assert.rejects(() => api.copyWorldDefaults(suite.Text.CampaignIdOne, null), TypeError);
+    await assert.rejects(() => api.copyWorldDefaults(suite.Text.CampaignIdOne, []), TypeError);
+    await assert.rejects(() => api.copyWorldDefaults(suite.Text.CampaignIdOne, new Date()), TypeError);
+    await assert.rejects(() => api.copyWorldDefaults(suite.Text.CampaignIdOne, suite.Text.ExtraOptionObject), TypeError);
+    await assert.rejects(
+      () => api.copyWorldDefaults(suite.Text.CampaignIdOne, { [Symbol(suite.Text.SymbolDescription)]: suite.One }),
+      TypeError,
+    );
+    await assert.rejects(
+      () => api.copyWorldDefaults(suite.Text.CampaignIdOne, { worldDefault: suite.Text.NumericWorldDefault }),
+      TypeError,
+    );
+    await assert.rejects(
+      () => api.copyWorldDefaults(suite.Text.CampaignIdOne, { worldDefault: null }),
+      TypeError,
+    );
+    await assert.rejects(
+      () => api.copyWorldDefaults(suite.Text.CampaignIdOne, { worldDefault: suite.Text.EmptyText }),
+      RangeError,
+    );
+  });
+
+  it('blocks clean CampaignEditorView workspace exits while busy or confirming, and scrolls top + sets aria-invalid on save or same-section validation error', async () => {
+    const suite = CampaignEditorTask2Suite;
+    const patchGate = createDeferred();
+    const harness = createBrowserHarness({
+      /**
+       * @param {object} request
+       * @returns {Promise<{status: number, body: object}> | {status: number, body: object} | null}
+       */
+      routeOverride: (request) => {
+        if (request.method === suite.MethodPatch && request.path === suite.Route.CampOne) {
+          return patchGate.promise.then(() => ({ status: suite.StatusOk, body: { ...BrowserCampaign } }));
+        }
+        if (request.method === suite.MethodGet && request.path === suite.Route.BuilderDrafts) {
+          return { status: suite.StatusOk, body: { items: [], total: suite.Zero, nextCursor: null } };
+        }
+        if (request.method === suite.MethodGet && request.path === suite.Route.LibraryWorlds) {
+          return { status: suite.StatusOk, body: { items: [], total: suite.Zero, nextCursor: null } };
+        }
+        if (request.method === suite.MethodGet && request.path === suite.Route.LibraryCharacters) {
+          return { status: suite.StatusOk, body: { items: [], total: suite.Zero, nextCursor: null } };
+        }
+        return null;
+      },
+    });
+    try {
+      await harness.app.init();
+      const workspaceGrid = harness.shell.querySelector(suite.Selector.WorkspaceGrid);
+      const editorView = harness.shell.querySelector(suite.Selector.EditorView);
+      const builderView = harness.shell.querySelector(suite.Selector.BuilderView);
+      const libraryView = harness.shell.querySelector(suite.Selector.LibraryView);
+      const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+      const editBtn = harness.shell.querySelector(suite.Selector.EditCampaignBtn);
+      const builderBtn = harness.shell.querySelector(suite.Selector.BuilderBtn);
+      const libraryBtn = harness.shell.querySelector(suite.Selector.LibraryBtn);
+
+      await editBtn.dispatchEvent(suite.Event.Click);
+      await settleApp();
+      assert.equal(editorView.classList.contains(suite.HiddenClass), false);
+      assert.equal(editorView.querySelector(suite.Selector.DirtyPill).classList.contains(suite.HiddenClass), true);
+
+      await findButton(editorView, suite.Label.Delete).dispatchEvent(suite.Event.Click);
+      assert.notEqual(modalRoot.querySelector(suite.Selector.ConfirmCard), null);
+
+      await libraryBtn.dispatchEvent(suite.Event.Click);
+      await builderBtn.dispatchEvent(suite.Event.Click);
+      await editBtn.dispatchEvent(suite.Event.Click);
+      assert.equal(editorView.classList.contains(suite.HiddenClass), false);
+      assert.equal(libraryView.classList.contains(suite.HiddenClass), true);
+      assert.equal(builderView.classList.contains(suite.HiddenClass), true);
+      assert.equal(workspaceGrid.classList.contains(suite.HiddenClass), true);
+
+      await findButton(modalRoot.querySelector(suite.Selector.ConfirmCard), suite.Label.Cancel).dispatchEvent(suite.Event.Click);
+      assert.equal(modalRoot.querySelector(suite.Selector.ConfirmCard), null);
+
+      const pendingSave = editorView.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+      await libraryBtn.dispatchEvent(suite.Event.Click);
+      await builderBtn.dispatchEvent(suite.Event.Click);
+      await editBtn.dispatchEvent(suite.Event.Click);
+      assert.equal(editorView.classList.contains(suite.HiddenClass), false);
+      assert.equal(libraryView.classList.contains(suite.HiddenClass), true);
+      assert.equal(builderView.classList.contains(suite.HiddenClass), true);
+      assert.equal(workspaceGrid.classList.contains(suite.HiddenClass), true);
+
+      patchGate.resolve();
+      await pendingSave;
+      assert.equal(editorView.classList.contains(suite.HiddenClass), true);
+      assert.equal(workspaceGrid.classList.contains(suite.HiddenClass), false);
+      assert.deepEqual(harness.unexpected, []);
+    } finally {
+      harness.app.destroy();
+    }
+
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const standaloneRoot = shell.querySelector(suite.Selector.EditorView);
+    const editor = new CampaignEditorView({
+      container: standaloneRoot,
+      documentRef,
+      /**
+       * @returns {Promise<void>}
+       * @throws {Error}
+       */
+      onSave: async () => {
+        throw new Error(suite.Text.SaveFailureMsg);
+      },
+      onRequestDelete: () => {},
+    });
+    editor.open({
+      campaign: buildSoloTestCampaign(SoloUiSuite.CampaignId.Ensemble, SoloUiSuite.CampaignType.Ensemble),
+      settings: buildBrowserSettings(),
+      characters: [],
+      loadProtocol: loadFixtureProtocol,
+    });
+    await settleApp();
+
+    standaloneRoot.scrollTop = suite.ScrollDeep;
+    await standaloneRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(standaloneRoot.scrollTop, suite.Zero);
+    assert.equal(standaloneRoot.textContent.includes(suite.Text.SaveFailureMsg), true);
+
+    standaloneRoot.scrollTop = suite.ScrollDeep;
+    const titleInput = standaloneRoot.querySelector(suite.Selector.TitleInput);
+    titleInput.value = suite.Text.EmptyText;
+    await titleInput.dispatchEvent(suite.Event.Input);
+    await standaloneRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(standaloneRoot.scrollTop, suite.Zero);
+    assert.equal(standaloneRoot.querySelector(suite.Selector.TitleInput).getAttribute(suite.AriaInvalid), suite.AriaTrue);
+    assert.equal(documentRef.activeElement.id, suite.Selector.TitleInput.slice(suite.One));
+    editor.close();
   });
 });

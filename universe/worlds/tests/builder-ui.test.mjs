@@ -212,6 +212,8 @@ const Fixtures = Object.freeze({
     BuilderViewClass: 'builder-view is-hidden',
     LibraryViewId: 'library-view',
     LibraryViewClass: 'library-view is-hidden',
+    CampaignEditorViewId: 'campaign-editor-view',
+    CampaignEditorViewClass: 'campaign-editor-view is-hidden',
     ModalRootId: 'modal-root',
     TopBarNodes: Object.freeze([
       Object.freeze(['img', 'campaign-icon-badge']),
@@ -240,6 +242,7 @@ const Fixtures = Object.freeze({
     LibraryBtn: '#library-view-btn',
     BuilderView: '#builder-view',
     LibraryView: '#library-view',
+    CampaignEditorView: '#campaign-editor-view',
     WorkspaceGrid: '.workspace-grid',
     CampaignSelect: '#campaign-select',
     LoadMoreCampaignsBtn: '#load-more-campaigns-btn',
@@ -1103,10 +1106,14 @@ function createFakeDom() {
     libraryView.id = Fixtures.Dom.LibraryViewId;
     libraryView.className = Fixtures.Dom.LibraryViewClass;
 
+    const campaignEditorView = new FakeElement(Fixtures.Dom.HtmlSection);
+    campaignEditorView.id = Fixtures.Dom.CampaignEditorViewId;
+    campaignEditorView.className = Fixtures.Dom.CampaignEditorViewClass;
+
     const modalRoot = new FakeElement(Fixtures.Dom.HtmlDiv);
     modalRoot.id = Fixtures.Dom.ModalRootId;
 
-    appRoot.append(workspaceGrid, builderView, libraryView, modalRoot);
+    appRoot.append(workspaceGrid, builderView, libraryView, campaignEditorView, modalRoot);
     bodyElement.replaceChildren(appRoot);
     return appRoot;
   };
@@ -1501,11 +1508,14 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       assert.equal(root.querySelector(Fixtures.Selector.ComposerInput).value, Fixtures.DraftMessage);
       assert.ok(root.querySelector(Fixtures.Selector.ChatView).textContent.includes(Fixtures.TurnText));
 
+      const campaignEditorViewEl = root.querySelector(Fixtures.Selector.CampaignEditorView);
       root.querySelector(Fixtures.Selector.NewCampaignBtn).click();
-      const openBuilderFromModal = root.querySelector(Fixtures.Selector.CampaignModalOpenBuilderBtn);
-      assert.ok(openBuilderFromModal !== null);
-      openBuilderFromModal.click();
+      assert.equal(campaignEditorViewEl.classList.contains(Fixtures.HiddenClass), false);
+      const openBuilderFromEditor = campaignEditorViewEl.querySelector(Fixtures.Selector.CampaignModalOpenBuilderBtn);
+      assert.ok(openBuilderFromEditor !== null);
+      openBuilderFromEditor.click();
       await waitUntil(() => !builderViewEl.classList.contains(Fixtures.HiddenClass));
+      assert.equal(campaignEditorViewEl.classList.contains(Fixtures.HiddenClass), true);
       assert.equal(root.querySelector(Fixtures.Selector.ModalRoot).children.length, Fixtures.Zero);
     } finally {
       app.destroy();
@@ -2034,6 +2044,7 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       container.querySelector(Fixtures.Selector.GenerateScenarioBtn).click();
       await waitUntil(() => container.querySelector(Fixtures.Selector.ScenarioTitle).value === Fixtures.DraftTitleOne);
       assert.equal(genScenarioCalls[Fixtures.Zero].modelOverride, Fixtures.ModelOverride);
+      assert.equal(genScenarioCalls[Fixtures.Zero].contentCeiling, BuilderDraftState.ContentCeiling.Explicit);
       assert.equal(container.querySelector(Fixtures.Selector.ScenarioSecretPremise).value, Fixtures.SecretPremise);
       assert.equal(container.querySelector(Fixtures.Selector.HookInputZero).value, Fixtures.HookOne);
 

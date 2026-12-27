@@ -18,7 +18,6 @@ import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { FlashbackMode } from '../src/store/enums/FlashbackMode.mjs';
 import { HookStatus } from '../src/store/enums/HookStatus.mjs';
 import { ItemHolderKind } from '../src/store/enums/ItemHolderKind.mjs';
-import { ItemStatus } from '../src/store/enums/ItemStatus.mjs';
 import { LoreCategory } from '../src/store/enums/LoreCategory.mjs';
 import { PactStatus } from '../src/store/enums/PactStatus.mjs';
 import { RefusalPolicy } from '../src/store/enums/RefusalPolicy.mjs';
@@ -54,7 +53,22 @@ const ReminderSuite = Object.freeze({
   EmptyText: '',
   StringType: 'string',
   LineSeparator: '\n',
+  CommaSpace: ', ',
   PadChar: 'x',
+  UnexpectedRequestPrefix: 'Unexpected OpenRouter request to ',
+  SpoilerLeakMessagePrefix: 'Spoiler-free prompt leaked forbidden sentinel: ',
+  SecretsMissingMessagePrefix: 'Secrets mode missed expected GM canon: ',
+  GlossaryOpenTag: '<glossary>',
+  GlossaryCloseTag: '</glossary>',
+  SubjectsOpenTag: '<subjects>',
+  SubjectsCloseTag: '</subjects>',
+  ThreadsOpenTag: '<threads>',
+  ThreadsCloseTag: '</threads>',
+  SearchTermsOpenTag: '<search_terms>',
+  SearchTermsCloseTag: '</search_terms>',
+  GlossaryIdPrefix: 'G:',
+  CharacterIdPrefix: 'C:',
+  NpcIdPrefix: 'N:',
   TitleEnsemble: 'Echoes of Eldoria',
   TitleSolo: 'Finally Unsealed',
   PublicPremise: 'A frostbound frontier built over an ancient stone spine.',
@@ -268,7 +282,7 @@ function createReminderFakeClient(responses, { store = null } = {}) {
       calls.push({ body: parsedBody, logContext: meta.logContext, maxTokens: meta.maxTokens });
       const responder = queue.shift();
       if (responder === undefined) {
-        throw new Error(`Unexpected OpenRouter request to ${requestUrl}`);
+        throw new Error(`${ReminderSuite.UnexpectedRequestPrefix}${requestUrl}`);
       }
       const text = typeof responder === ReminderSuite.StringType ? responder : responder.text;
       const finishReason = typeof responder === ReminderSuite.StringType
@@ -875,10 +889,10 @@ describe('StoryReminderContext and StoryReminderService', () => {
 
     try {
       const planResponse = [
-        `<glossary>${suite.KeystoneTerm}, ${suite.VaultTerm}, ${suite.BloodTerm}, ${suite.GlossarySecretOnlyTerm}</glossary>`,
-        `<subjects>C:${faye.id}, N:${suite.DornNpcHandle}, ${suite.UnintroducedCastName}</subjects>`,
+        `${suite.GlossaryOpenTag}${[suite.KeystoneTerm, suite.VaultTerm, suite.BloodTerm, suite.GlossarySecretOnlyTerm].join(suite.CommaSpace)}${suite.GlossaryCloseTag}`,
+        `${suite.SubjectsOpenTag}${[`${suite.CharacterIdPrefix}${faye.id}`, `${suite.NpcIdPrefix}${suite.DornNpcHandle}`, suite.UnintroducedCastName].join(suite.CommaSpace)}${suite.SubjectsCloseTag}`,
         suite.PlanWorldStatePicks,
-        `<threads>${suite.VisibleThreadId}</threads>`,
+        `${suite.ThreadsOpenTag}${suite.VisibleThreadId}${suite.ThreadsCloseTag}`,
         suite.PlanHookPick,
         suite.PlanSearchSpoilerFree,
       ].join(suite.LineSeparator);
@@ -923,7 +937,7 @@ describe('StoryReminderContext and StoryReminderService', () => {
 
       const stepOnePrompt = calls[suite.Zero].body.messages[suite.One].content;
       const stepTwoPrompt = calls[suite.One].body.messages[suite.One].content;
-      const combinedPrompts = `${stepOnePrompt}\n${stepTwoPrompt}`;
+      const combinedPrompts = `${stepOnePrompt}${suite.LineSeparator}${stepTwoPrompt}`;
 
       const forbiddenSentinels = [
         suite.SecretPremiseSentinel,
@@ -966,7 +980,7 @@ describe('StoryReminderContext and StoryReminderService', () => {
         assert.equal(
           combinedPrompts.includes(sentinel),
           false,
-          `Spoiler-free prompt leaked forbidden sentinel: ${sentinel}`,
+          `${suite.SpoilerLeakMessagePrefix}${sentinel}`,
         );
       }
 
@@ -1021,12 +1035,12 @@ describe('StoryReminderContext and StoryReminderService', () => {
       }
 
       const planResponse = [
-        `<glossary>${suite.KeystoneTerm}, ${suite.GlossarySecretOnlyTerm}</glossary>`,
-        `<subjects>C:${faye.id}, C:${mara.id}, C:${vesper.id}, N:${suite.DornNpcHandle}</subjects>`,
+        `${suite.GlossaryOpenTag}${[suite.KeystoneTerm, suite.GlossarySecretOnlyTerm].join(suite.CommaSpace)}${suite.GlossaryCloseTag}`,
+        `${suite.SubjectsOpenTag}${[`${suite.CharacterIdPrefix}${faye.id}`, `${suite.CharacterIdPrefix}${mara.id}`, `${suite.CharacterIdPrefix}${vesper.id}`, `${suite.NpcIdPrefix}${suite.DornNpcHandle}`].join(suite.CommaSpace)}${suite.SubjectsCloseTag}`,
         suite.PlanWorldStatePicks,
-        `<threads>${suite.VisibleThreadId}</threads>`,
+        `${suite.ThreadsOpenTag}${suite.VisibleThreadId}${suite.ThreadsCloseTag}`,
         suite.PlanHookPick,
-        `<search_terms>${suite.CutawayBeatSentinel}</search_terms>`,
+        `${suite.SearchTermsOpenTag}${suite.CutawayBeatSentinel}${suite.SearchTermsCloseTag}`,
       ].join(suite.LineSeparator);
 
       const { client, calls } = createReminderFakeClient(
@@ -1057,7 +1071,7 @@ describe('StoryReminderContext and StoryReminderService', () => {
 
       const stepOnePrompt = calls[suite.Zero].body.messages[suite.One].content;
       const stepTwoPrompt = calls[suite.One].body.messages[suite.One].content;
-      const combinedPrompts = `${stepOnePrompt}\n${stepTwoPrompt}`;
+      const combinedPrompts = `${stepOnePrompt}${suite.LineSeparator}${stepTwoPrompt}`;
 
       assert.equal(stepOnePrompt.includes(suite.CatalogHookPrefix), true);
       assert.equal(stepOnePrompt.includes(`${suite.ItemBatchPrefix}${suite.FiftyFive}`), true);
@@ -1092,7 +1106,7 @@ describe('StoryReminderContext and StoryReminderService', () => {
         assert.equal(
           combinedPrompts.includes(expected),
           true,
-          `Secrets mode missed expected GM canon: ${expected}`,
+          `${suite.SecretsMissingMessagePrefix}${expected}`,
         );
       }
 
@@ -1183,8 +1197,8 @@ describe('StoryReminderContext and StoryReminderService', () => {
       };
 
       const stepOnePlan = [
-        `<glossary>G:${glossaryEntry.id}</glossary>`,
-        `<subjects>N:${suite.DornNpcHandle}</subjects>`,
+        `${suite.GlossaryOpenTag}${suite.GlossaryIdPrefix}${glossaryEntry.id}${suite.GlossaryCloseTag}`,
+        `${suite.SubjectsOpenTag}${suite.NpcIdPrefix}${suite.DornNpcHandle}${suite.SubjectsCloseTag}`,
         suite.PlanEmptyWorldState,
         suite.PlanEmptyThreads,
         suite.PlanEmptyHooks,
@@ -1450,6 +1464,727 @@ describe('StoryReminderContext and StoryReminderService', () => {
       assert.equal(fallbackSnapshot.playerSubjectId !== null, true);
     } finally {
       store.close();
+    }
+  });
+
+  it('prevents cut-away scene, mid-scene arrival, and unwitnessed merge alias leaks while formatting scene days and unmigrated relations cleanly (H1, H2, L6, L9)', () => {
+    const suite = ReminderSuite;
+    const fixSuite = Object.freeze({
+      Title: 'Fix Round Scene And Merge Campaign',
+      VillainSlug: 'malakor',
+      VillainName: 'SENTINEL_VILLAIN_MALAKOR',
+      VillainCutawayText: 'SENTINEL_CUTAWAY_PLOT_TEXT',
+      MidSceneVillainSummary: 'SENTINEL_MIDSCENE_VILLAIN_SUMMARY',
+      SharedScenePlace: 'Ashbridge Hall',
+      CutawayPlace: 'Obsidian Cellar',
+      KillerSubjectId: 'S-killer',
+      KillerAliasSentinel: 'SENTINEL_NIGHT_KILLER_ALIAS',
+      KillerAliasOpName: 'Night Killer',
+      ShadowSubjectId: 'S-shadow',
+      ShadowAliasSentinel: 'SENTINEL_HIDDEN_AKA_MERGE',
+      HiddenAkaFactId: 'F-aka-hidden-merge',
+      RelationFactId: 'F-rel-faye-frost',
+      RelationText: 'owes a blood debt',
+      ExpectedRelationSnippet: 'relation -> Frost: owes a blood debt',
+      MixedSceneId: 'SC-mixed-uuid-999',
+      ExpectedDayHeading: 'Day 1 (Turns #1-#4):',
+      StaleBeatId: 'stale-nonexistent-beat-id',
+      UserTurnOne: 'Frost greets Faye inside Ashbridge Hall.',
+      AssistantTurnTwo: 'Faye nods and hands Frost a lantern.',
+      UserTurnThree: 'After Frost leaves, Malakor steps from the shadows.',
+      AssistantTurnFour: 'Malakor unveils the stolen crown.',
+      UserTurnFive: 'Meanwhile inside the cellar.',
+      DayOne: 1,
+      SceneOne: 1,
+      SceneTwo: 2,
+      TurnSeqTwo: 2,
+      TurnSeqThree: 3,
+      TurnSeqFour: 4,
+    });
+
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const created = store.createCampaign({
+        title: fixSuite.Title,
+        campaignType: CampaignType.Ensemble,
+        premise: suite.PublicPremise,
+      });
+      store.setCampaignWorldStateMigratedAt(created.id, null);
+      const player = store.createCharacter(created.id, {
+        slug: suite.PlayerSlug,
+        name: suite.PlayerName,
+        isPlayer: true,
+      });
+      const faye = store.createCharacter(created.id, {
+        slug: suite.FayeSlug,
+        name: suite.FayeName,
+        tier: CharacterTier.Main,
+      });
+      const villain = store.createCharacter(created.id, {
+        slug: fixSuite.VillainSlug,
+        name: fixSuite.VillainName,
+        tier: CharacterTier.Recurring,
+      });
+
+      const hallTogether = createSceneState(fixSuite.SharedScenePlace, fixSuite.SceneOne, [player.id, faye.id]);
+      const hallAfterPlayerLeft = createSceneState(fixSuite.SharedScenePlace, fixSuite.SceneOne, [faye.id, villain.id]);
+      const cellarCutaway = createSceneState(fixSuite.CutawayPlace, fixSuite.SceneTwo, [villain.id]);
+      store.updateCampaign(created.id, { playerCharacterId: player.id, sceneState: hallTogether });
+
+      const pairOne = store.commitTurnPair({
+        campaignId: created.id,
+        userTurn: { mode: TurnMode.Normal, rawText: fixSuite.UserTurnOne, sceneNumber: fixSuite.SceneOne, witnessIds: [player.id, faye.id] },
+        userBeat: { speakerType: SpeakerType.Player, characterId: player.id, speakerName: player.name, text: fixSuite.UserTurnOne, witnessIds: [player.id, faye.id] },
+        assistantTurn: { mode: TurnMode.Normal, rawText: fixSuite.AssistantTurnTwo, sceneNumber: fixSuite.SceneOne, witnessIds: [player.id, faye.id] },
+        assistantBeats: [{ speakerType: SpeakerType.Character, characterId: faye.id, speakerName: faye.name, text: fixSuite.AssistantTurnTwo, witnessIds: [player.id, faye.id] }],
+        nextSceneState: hallTogether,
+      });
+
+      const pairTwo = store.commitTurnPair({
+        campaignId: created.id,
+        userTurn: { mode: TurnMode.Narrator, rawText: fixSuite.UserTurnThree, sceneNumber: fixSuite.SceneOne, witnessIds: [faye.id, villain.id] },
+        userBeat: { speakerType: SpeakerType.Narrator, characterId: null, speakerName: SpeakerType.label(SpeakerType.Narrator), text: fixSuite.UserTurnThree, witnessIds: [faye.id, villain.id] },
+        assistantTurn: { mode: TurnMode.Normal, rawText: fixSuite.AssistantTurnFour, sceneNumber: fixSuite.SceneOne, witnessIds: [faye.id, villain.id] },
+        assistantBeats: [{ speakerType: SpeakerType.Character, characterId: villain.id, speakerName: villain.name, text: fixSuite.AssistantTurnFour, witnessIds: [faye.id, villain.id] }],
+        nextSceneState: hallAfterPlayerLeft,
+      });
+
+      const pairCutaway = store.commitTurnPair({
+        campaignId: created.id,
+        userTurn: { mode: TurnMode.Narrator, rawText: fixSuite.UserTurnFive, sceneNumber: fixSuite.SceneTwo, witnessIds: [villain.id] },
+        userBeat: { speakerType: SpeakerType.Narrator, characterId: null, speakerName: SpeakerType.label(SpeakerType.Narrator), text: fixSuite.UserTurnFive, witnessIds: [villain.id] },
+        assistantTurn: { mode: TurnMode.Normal, rawText: fixSuite.VillainCutawayText, sceneNumber: fixSuite.SceneTwo, witnessIds: [villain.id] },
+        assistantBeats: [{ speakerType: SpeakerType.Character, characterId: villain.id, speakerName: villain.name, text: fixSuite.VillainCutawayText, witnessIds: [villain.id] }],
+        nextSceneState: cellarCutaway,
+      });
+
+      const scribeService = new ScribeService({ store });
+      const log = ScribeLogCore.create();
+      let replayState = ScribeReplay.run(log, []);
+      const syncedPlayer = ScribeLogCore.syncCharacterSubject(log, replayState, {
+        subjectId: null,
+        name: player.name,
+        aliases: [],
+      });
+      replayState = ScribeReplay.run(log, []);
+      const syncedFaye = ScribeLogCore.syncCharacterSubject(log, replayState, {
+        subjectId: null,
+        name: faye.name,
+        aliases: [],
+      });
+      replayState = ScribeReplay.run(log, []);
+      const syncedVillain = ScribeLogCore.syncCharacterSubject(log, replayState, {
+        subjectId: null,
+        name: villain.name,
+        aliases: [],
+      });
+      store.updateCharacter(created.id, player.id, { scribeSubjectId: syncedPlayer.subjectId });
+      store.updateCharacter(created.id, faye.id, { scribeSubjectId: syncedFaye.subjectId });
+      store.updateCharacter(created.id, villain.id, { scribeSubjectId: syncedVillain.subjectId });
+
+      const allCharsMap = new Map(
+        scribeService.listAllCharacters(created.id).map((character) => [character.id, character]),
+      );
+      const cutawayTurns = [
+        store.getTurn(created.id, pairCutaway.userTurn.id),
+        store.getTurn(created.id, pairCutaway.assistantTurn.id),
+      ];
+      const synthesizedCutawayOps = scribeService.synthesizeSceneOperations(cutawayTurns, allCharsMap);
+      assert.equal(synthesizedCutawayOps.length, suite.One);
+      assert.equal(synthesizedCutawayOps[suite.Zero].reach, ScribeAnswer.Reach.Public);
+
+      const recordedCutawayOps = synthesizedCutawayOps.map((sceneOp) => ({
+        ...sceneOp,
+        first: pairCutaway.userTurn.id,
+        last: pairCutaway.assistantTurn.id,
+        firstPosition: pairCutaway.userTurn.seq,
+        lastPosition: pairCutaway.assistantTurn.seq,
+      }));
+
+      log.entries.push({
+        sequence: log.nextSequence,
+        kind: ScribeLogCore.Kind.Update,
+        origin: ScribeLogCore.Origin.Story,
+        messageIds: [
+          pairOne.userTurn.id,
+          pairOne.assistantTurn.id,
+          pairTwo.userTurn.id,
+          pairTwo.assistantTurn.id,
+          pairCutaway.userTurn.id,
+          pairCutaway.assistantTurn.id,
+        ],
+        operations: [
+          ...recordedCutawayOps,
+          {
+            type: ScribeAnswer.Type.Scene,
+            sceneId: fixSuite.MixedSceneId,
+            day: fixSuite.DayOne,
+            first: pairOne.userTurn.id,
+            last: pairTwo.assistantTurn.id,
+            place: fixSuite.SharedScenePlace,
+            reach: ScribeAnswer.Reach.Public,
+            present: [
+              { subject: syncedPlayer.subjectId, from: suite.One, until: fixSuite.TurnSeqTwo },
+              { subject: syncedFaye.subjectId, from: suite.One, until: fixSuite.TurnSeqFour },
+              { subject: syncedVillain.subjectId, from: fixSuite.TurnSeqThree, until: fixSuite.TurnSeqFour },
+            ],
+            summary: fixSuite.MidSceneVillainSummary,
+          },
+          {
+            type: ScribeAnswer.Type.Subject,
+            subject: fixSuite.KillerSubjectId,
+            label: fixSuite.KillerAliasSentinel,
+            kind: ScribeCategory.SubjectKinds.Character,
+          },
+          {
+            type: ScribeAnswer.Type.Alias,
+            subject: syncedFaye.subjectId,
+            name: fixSuite.KillerAliasOpName,
+            other: fixSuite.KillerSubjectId,
+            cite: pairCutaway.assistantTurn.id,
+          },
+          {
+            type: ScribeAnswer.Type.Subject,
+            subject: fixSuite.ShadowSubjectId,
+            label: fixSuite.ShadowAliasSentinel,
+            kind: ScribeCategory.SubjectKinds.Character,
+          },
+          {
+            type: ScribeAnswer.Type.Fact,
+            fact: fixSuite.HiddenAkaFactId,
+            subject: syncedFaye.subjectId,
+            category: ScribeLogCore.Settings.AkaCategory,
+            target: null,
+            targetText: null,
+            other: fixSuite.ShadowSubjectId,
+            text: fixSuite.ShadowAliasSentinel,
+            cite: pairOne.assistantTurn.id,
+            hidden: true,
+          },
+          {
+            type: ScribeAnswer.Type.Fact,
+            fact: fixSuite.RelationFactId,
+            subject: syncedFaye.subjectId,
+            category: ScribeCategory.Settings.RelationCategory,
+            target: syncedPlayer.subjectId,
+            targetText: null,
+            text: fixSuite.RelationText,
+            cite: pairOne.assistantTurn.id,
+            hidden: false,
+          },
+        ],
+        withdrawn: false,
+      });
+      log.nextSequence += suite.One;
+      log.revision += suite.One;
+      store.saveScribeBook(created.id, {
+        bookJson: JSON.stringify(log),
+        lastTurnSeq: pairCutaway.assistantTurn.seq,
+        dirty: false,
+      });
+
+      const campaign = store.getCampaign(created.id);
+      const snapshot = StoryReminderContext.loadSnapshot({
+        store,
+        scribeService,
+        campaign,
+        quote: {
+          text: fixSuite.VillainCutawayText,
+          turnId: pairCutaway.assistantTurn.id,
+          beatId: fixSuite.StaleBeatId,
+          speakerName: fixSuite.VillainName,
+        },
+        includeSecrets: false,
+      });
+
+      assert.equal(snapshot.visibleTurnIdBySeq.has(pairCutaway.assistantTurn.seq), false);
+
+      const catalog = StoryReminderContext.buildCatalog(snapshot);
+      const evidence = StoryReminderContext.buildEvidence(snapshot, {
+        plan: {
+          glossary: [],
+          subjects: [`${suite.CharacterIdPrefix}${faye.id}`, `${suite.CharacterIdPrefix}${villain.id}`],
+          worldState: [],
+          threads: [],
+          hooks: [],
+          searchTerms: [],
+        },
+        question: faye.name,
+      });
+      const renderedLore = evidence.retrievedLoreBlocks.map((block) => block.text).join(suite.LineSeparator);
+      const combined = `${catalog}${suite.LineSeparator}${renderedLore}`;
+
+      assert.equal(combined.includes(fixSuite.VillainName), false);
+      assert.equal(combined.includes(fixSuite.CutawayPlace), false);
+      assert.equal(combined.includes(fixSuite.MidSceneVillainSummary), false);
+      assert.equal(combined.includes(fixSuite.KillerAliasSentinel), false);
+      assert.equal(combined.includes(fixSuite.KillerAliasOpName), false);
+      assert.equal(combined.includes(fixSuite.ShadowAliasSentinel), false);
+      assert.equal(combined.includes(fixSuite.MixedSceneId), false);
+
+      assert.equal(renderedLore.includes(fixSuite.ExpectedDayHeading), true);
+      assert.equal(renderedLore.includes(fixSuite.SharedScenePlace), true);
+      assert.equal(renderedLore.includes(fixSuite.ExpectedRelationSnippet), true);
+
+      const secretSnapshot = StoryReminderContext.loadSnapshot({
+        store,
+        scribeService,
+        campaign,
+        includeSecrets: true,
+      });
+      const secretCatalog = StoryReminderContext.buildCatalog(secretSnapshot);
+      assert.equal(secretCatalog.includes(fixSuite.VillainName), true);
+      assert.equal(secretCatalog.includes(fixSuite.KillerAliasSentinel), true);
+      assert.equal(secretCatalog.includes(fixSuite.ShadowAliasSentinel), true);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('surfaces departed Solo NPCs, silent witnessed Cast, homonym NPCs without leaking unwitnessed twins, whole-token snippets, strict citations, and exact Step 1 budget bounds (H3, M4, L5, L8)', async () => {
+    const suite = ReminderSuite;
+    const h3Suite = Object.freeze({
+      SoloTitle: 'Departed Solo And Snippet Campaign',
+      EnsembleTitle: 'Silent Cast And Homonym Guard Campaign',
+      SilentSlug: 'bram',
+      SilentName: 'Bram Mercer',
+      SilentEyes: 'Hazel eyes',
+      GuardName: 'Guard',
+      HarborGuardHandle: 'harbor-guard',
+      HarborGuardAppearance: 'Damp wool cloak with brass whistle.',
+      CultGuardHandle: 'cult-guard',
+      CultGuardAppearance: 'SENTINEL_CULT_GUARD_OBSIDIAN_MASK',
+      PreseededCourierNpcId: 'npc-preseeded-courier',
+      PreseededCourierHandle: 'secret-courier',
+      PreseededCourierName: 'Courier',
+      PreseededCourierAppearance: 'SENTINEL_PRESEEDED_COURIER_CLOAK',
+      StrangerName: 'Stranger',
+      StrangerWalkOnLine: 'Stranger asks for directions to the pier.',
+      CultStrangerNpcId: 'npc-cult-stranger',
+      CultStrangerHandle: 'cult-stranger',
+      CultStrangerAppearance: 'SENTINEL_CULT_STRANGER_DAGGER',
+      StrangerSubjectId: 'S-stranger',
+      StrangerFactId: 'F-stranger-seen',
+      StrangerFactText: 'Asked for directions near the pier.',
+      KeepGuardUpLine: 'Keep your guard up along the north wall.',
+      CourierQuestionLine: 'Did a courier pass by the harbor gate?',
+      WitnessedTurnText: 'Guard checks the lantern pass while Bram watches quietly.',
+      CutawayGuardText: 'Guard kneels before the obsidian idol.',
+      DepartedSoloText: 'The merchant Dorn hands over the stamped ledger before leaving town.',
+      LongAdornedPrefix: 'The hall was richly adorned with silver tapestries. ',
+      LongFillerSentence: 'Rain pattered steadily across the slate courtyard roofs all evening. ',
+      LongFillerCount: 38,
+      LongDornTail: 'Near the back wall, Dorn hid the *iron* altar beside the world\u2019s ribs.',
+      NeedleDorn: 'Dorn',
+      NeedleIronAltar: 'iron altar',
+      ExpectedDornMatch: 'Dorn hid the *iron* altar',
+      CitationSample: 'See I#2, R#4, RF#2, P#2, T#1, H#1, word#2, ##2, real #2 and (#4).',
+      TurnIdTwo: 'turn-id-2',
+      TurnIdFour: 'turn-id-4',
+      SeqTwo: 2,
+      SeqFour: 4,
+      CharsPerTokenFour: 4,
+      SceneOne: 1,
+      SceneTwo: 2,
+      SoloDornNpcId: 'npc-solo-dorn-departed',
+      HarborGuardNpcId: 'npc-harbor-guard',
+      CultGuardNpcId: 'npc-cult-guard',
+      CampaignOpenTag: '<campaign>',
+      CampaignCloseTag: '</campaign>',
+      QuestionOpenTag: '<question>',
+      QuestionCloseTag: '</question>',
+      TitlePrefix: 'Title: ',
+      PremisePrefix: 'Premise: ',
+      SectionSeparator: '\n\n',
+    });
+
+    const visibleMap = new Map([
+      [h3Suite.SeqTwo, h3Suite.TurnIdTwo],
+      [h3Suite.SeqFour, h3Suite.TurnIdFour],
+    ]);
+    assert.deepEqual(
+      StoryReminderService.extractCitations(h3Suite.CitationSample, visibleMap),
+      [
+        { seq: h3Suite.SeqTwo, turnId: h3Suite.TurnIdTwo },
+        { seq: h3Suite.SeqFour, turnId: h3Suite.TurnIdFour },
+      ],
+    );
+
+    const soloStore = new SqliteStore(suite.MemoryDb);
+    try {
+      soloStore.updateSettings({ models: { muse: suite.MuseModel } });
+      const soloCampaign = soloStore.createCampaign({
+        title: h3Suite.SoloTitle,
+        campaignType: CampaignType.Solo,
+        premise: suite.PublicPremise,
+      });
+      const soloScene = createSceneState(suite.LocationHarbor, h3Suite.SceneOne, []);
+      const longBody = `${h3Suite.LongAdornedPrefix}${h3Suite.LongFillerSentence.repeat(h3Suite.LongFillerCount)}${h3Suite.LongDornTail}`;
+      soloStore.commitTurnPair({
+        campaignId: soloCampaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: h3Suite.DepartedSoloText, sceneNumber: h3Suite.SceneOne, witnessIds: [] },
+        userBeat: { speakerType: SpeakerType.Player, characterId: null, speakerName: suite.PlayerName, text: h3Suite.DepartedSoloText },
+        assistantTurn: { mode: TurnMode.Normal, rawText: longBody, sceneNumber: h3Suite.SceneOne, witnessIds: [] },
+        assistantBeats: [{ speakerType: SpeakerType.Narrator, characterId: null, speakerName: SpeakerType.label(SpeakerType.Narrator), text: longBody }],
+        nextSceneState: soloScene,
+        nextEncounterNpcs: [
+          {
+            id: h3Suite.SoloDornNpcId,
+            handle: suite.DornNpcHandle,
+            name: suite.DornNpcName,
+            species: suite.EmptyText,
+            gender: suite.EmptyText,
+            age: suite.EmptyText,
+            appearance: suite.DornNpcAppearance,
+            role: suite.DornNpcRole,
+            demeanor: suite.EmptyText,
+            status: suite.EmptyText,
+            manner: suite.EmptyText,
+            wants: suite.NpcWantsSentinel,
+            limit: suite.NpcLimitSentinel,
+            knowledgeDomains: [],
+            presence: EncounterNpcPresence.Departed,
+            introducedScene: h3Suite.SceneOne,
+            introducedTurnSeq: suite.One,
+            leftTurnSeq: suite.Two,
+            mergedIntoCharacterId: null,
+            createdAt: suite.MigratedTimestamp,
+            updatedAt: suite.MigratedTimestamp,
+          },
+        ],
+      });
+
+      const soloScribe = new ScribeService({ store: soloStore });
+      const soloSnapshot = StoryReminderContext.loadSnapshot({
+        store: soloStore,
+        scribeService: soloScribe,
+        campaign: soloStore.getCampaign(soloCampaign.id),
+        includeSecrets: false,
+      });
+      const soloCatalog = StoryReminderContext.buildCatalog(soloSnapshot);
+      assert.equal(soloCatalog.includes(`${suite.NpcIdPrefix}${suite.DornNpcHandle}`), true);
+
+      const dornEvidence = StoryReminderContext.buildEvidence(soloSnapshot, {
+        plan: {
+          glossary: [],
+          subjects: [`${suite.NpcIdPrefix}${suite.DornNpcHandle}`],
+          worldState: [],
+          threads: [],
+          hooks: [],
+          searchTerms: [h3Suite.NeedleDorn],
+        },
+        question: h3Suite.NeedleDorn,
+      });
+      assert.equal(dornEvidence.matchedTurnEntries.length, suite.Two);
+      assert.equal(dornEvidence.matchedTurnEntries[suite.One].text.includes(h3Suite.ExpectedDornMatch), true);
+
+      const phraseEvidence = StoryReminderContext.buildEvidence(soloSnapshot, {
+        plan: {
+          glossary: [],
+          subjects: [],
+          worldState: [],
+          threads: [],
+          hooks: [],
+          searchTerms: [h3Suite.NeedleIronAltar],
+        },
+        question: h3Suite.NeedleIronAltar,
+      });
+      assert.equal(phraseEvidence.matchedTurnEntries.length, suite.One);
+      assert.equal(phraseEvidence.matchedTurnEntries[suite.Zero].text.includes(h3Suite.ExpectedDornMatch), true);
+
+      const systemTokens = Math.ceil(StoryReminderService.PlanPrompt.length / h3Suite.CharsPerTokenFour);
+      const campaignSection = [
+        h3Suite.CampaignOpenTag,
+        `${h3Suite.TitlePrefix}${h3Suite.SoloTitle}`,
+        `${h3Suite.PremisePrefix}${suite.PublicPremise}`,
+        h3Suite.CampaignCloseTag,
+      ].join(suite.LineSeparator);
+      const questionSection = [
+        h3Suite.QuestionOpenTag,
+        suite.BroadQuestion,
+        h3Suite.QuestionCloseTag,
+      ].join(suite.LineSeparator);
+      const mandatoryWithoutCatalog = `${campaignSection}${h3Suite.SectionSeparator}${questionSection}`;
+      const exactWithoutCatalogTokens =
+        systemTokens + Math.ceil(mandatoryWithoutCatalog.length / h3Suite.CharsPerTokenFour);
+      const boundaryContextLength = exactWithoutCatalogTokens + StoryReminderService.Settings.PlanMaxTokensCap;
+      const boundaryClient = createReminderFakeClient([suite.ValidEmptyPlanXml], { store: soloStore });
+      const boundaryService = new StoryReminderService({
+        store: soloStore,
+        client: boundaryClient.client,
+        scribeService: soloScribe,
+        modelCatalog: {
+          /**
+           * @returns {number}
+           */
+          contextLength: () => boundaryContextLength,
+        },
+      });
+      await assert.rejects(
+        () => boundaryService.ask({ campaignId: soloCampaign.id, question: suite.BroadQuestion }),
+        (error) => {
+          assert.equal(error instanceof RangeError, true);
+          assert.equal(suite.MuseWordPattern.test(error.message), false);
+          return true;
+        },
+      );
+      assert.equal(boundaryClient.calls.length, suite.Zero);
+    } finally {
+      soloStore.close();
+    }
+
+    const ensembleStore = new SqliteStore(suite.MemoryDb);
+    try {
+      const ensembleCampaign = ensembleStore.createCampaign({
+        title: h3Suite.EnsembleTitle,
+        campaignType: CampaignType.Ensemble,
+        premise: suite.PublicPremise,
+      });
+      const player = ensembleStore.createCharacter(ensembleCampaign.id, {
+        slug: suite.PlayerSlug,
+        name: suite.PlayerName,
+        isPlayer: true,
+      });
+      const silentCast = ensembleStore.createCharacter(ensembleCampaign.id, {
+        slug: h3Suite.SilentSlug,
+        name: h3Suite.SilentName,
+        tier: CharacterTier.Main,
+        card: { eyes: h3Suite.SilentEyes },
+      });
+      const sceneOne = createSceneState(suite.LocationHarbor, h3Suite.SceneOne, [player.id]);
+      const sceneTwo = createSceneState(suite.LocationCrypt, h3Suite.SceneTwo, []);
+      ensembleStore.updateCampaign(ensembleCampaign.id, { playerCharacterId: player.id, sceneState: sceneOne });
+
+      ensembleStore.commitTurnPair({
+        campaignId: ensembleCampaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: suite.WitnessedPlayerReply, sceneNumber: h3Suite.SceneOne, witnessIds: [player.id, silentCast.id] },
+        userBeat: { speakerType: SpeakerType.Player, characterId: player.id, speakerName: player.name, text: suite.WitnessedPlayerReply, witnessIds: [player.id, silentCast.id] },
+        assistantTurn: { mode: TurnMode.Normal, rawText: h3Suite.WitnessedTurnText, sceneNumber: h3Suite.SceneOne, witnessIds: [player.id, silentCast.id] },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: null,
+            speakerName: h3Suite.GuardName,
+            text: h3Suite.WitnessedTurnText,
+            witnessIds: [player.id, silentCast.id],
+          },
+          {
+            speakerType: SpeakerType.Character,
+            characterId: null,
+            speakerName: h3Suite.StrangerName,
+            text: h3Suite.StrangerWalkOnLine,
+            witnessIds: [player.id, silentCast.id],
+          },
+        ],
+        nextSceneState: sceneOne,
+        nextEncounterNpcs: [
+          {
+            id: h3Suite.HarborGuardNpcId,
+            handle: h3Suite.HarborGuardHandle,
+            name: h3Suite.GuardName,
+            species: suite.EmptyText,
+            gender: suite.EmptyText,
+            age: suite.EmptyText,
+            appearance: h3Suite.HarborGuardAppearance,
+            role: suite.DornNpcRole,
+            demeanor: suite.EmptyText,
+            status: suite.EmptyText,
+            manner: suite.EmptyText,
+            wants: suite.EmptyText,
+            limit: suite.EmptyText,
+            knowledgeDomains: [],
+            presence: EncounterNpcPresence.Departed,
+            introducedScene: h3Suite.SceneOne,
+            introducedTurnSeq: suite.One,
+            leftTurnSeq: suite.Two,
+            mergedIntoCharacterId: null,
+            createdAt: suite.MigratedTimestamp,
+            updatedAt: suite.MigratedTimestamp,
+          },
+          {
+            id: h3Suite.PreseededCourierNpcId,
+            handle: h3Suite.PreseededCourierHandle,
+            name: h3Suite.PreseededCourierName,
+            species: suite.EmptyText,
+            gender: suite.EmptyText,
+            age: suite.EmptyText,
+            appearance: h3Suite.PreseededCourierAppearance,
+            role: suite.DornNpcRole,
+            demeanor: suite.EmptyText,
+            status: suite.EmptyText,
+            manner: suite.EmptyText,
+            wants: suite.EmptyText,
+            limit: suite.EmptyText,
+            knowledgeDomains: [],
+            presence: EncounterNpcPresence.Departed,
+            introducedScene: h3Suite.SceneOne,
+            introducedTurnSeq: suite.Zero,
+            leftTurnSeq: null,
+            mergedIntoCharacterId: null,
+            createdAt: suite.MigratedTimestamp,
+            updatedAt: suite.MigratedTimestamp,
+          },
+        ],
+      });
+
+      const ensemblePairOne = ensembleStore.listTranscriptTurns(ensembleCampaign.id)[suite.One];
+      const ensembleLog = ScribeLogCore.create();
+      ensembleLog.entries.push({
+        sequence: ensembleLog.nextSequence,
+        kind: ScribeLogCore.Kind.Update,
+        origin: ScribeLogCore.Origin.Story,
+        messageIds: [ensemblePairOne.id],
+        operations: [
+          {
+            type: ScribeAnswer.Type.Subject,
+            subject: h3Suite.StrangerSubjectId,
+            label: h3Suite.StrangerName,
+            kind: ScribeCategory.SubjectKinds.Character,
+          },
+          {
+            type: ScribeAnswer.Type.Fact,
+            fact: h3Suite.StrangerFactId,
+            subject: h3Suite.StrangerSubjectId,
+            category: ScribeCategory.Names.Appearance,
+            target: null,
+            targetText: null,
+            text: h3Suite.StrangerFactText,
+            cite: ensemblePairOne.id,
+            hidden: false,
+          },
+        ],
+        withdrawn: false,
+      });
+      ensembleLog.nextSequence += suite.One;
+      ensembleLog.revision += suite.One;
+      ensembleStore.saveScribeBook(ensembleCampaign.id, {
+        bookJson: JSON.stringify(ensembleLog),
+        lastTurnSeq: ensemblePairOne.seq,
+        dirty: false,
+      });
+
+      ensembleStore.commitTurnPair({
+        campaignId: ensembleCampaign.id,
+        userTurn: { mode: TurnMode.Narrator, rawText: suite.CutawayBeatSentinel, sceneNumber: h3Suite.SceneTwo, witnessIds: [] },
+        userBeat: { speakerType: SpeakerType.Narrator, characterId: null, speakerName: SpeakerType.label(SpeakerType.Narrator), text: suite.CutawayBeatSentinel, witnessIds: [] },
+        assistantTurn: { mode: TurnMode.Normal, rawText: h3Suite.CutawayGuardText, sceneNumber: h3Suite.SceneTwo, witnessIds: [] },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: null,
+            speakerName: h3Suite.GuardName,
+            text: h3Suite.CutawayGuardText,
+            witnessIds: [],
+          },
+        ],
+        nextSceneState: sceneTwo,
+        nextEncounterNpcs: [
+          ...ensembleStore.listAllEncounterNpcs(ensembleCampaign.id),
+          {
+            id: h3Suite.CultGuardNpcId,
+            handle: h3Suite.CultGuardHandle,
+            name: h3Suite.GuardName,
+            species: suite.EmptyText,
+            gender: suite.EmptyText,
+            age: suite.EmptyText,
+            appearance: h3Suite.CultGuardAppearance,
+            role: suite.DornNpcRole,
+            demeanor: suite.EmptyText,
+            status: suite.EmptyText,
+            manner: suite.EmptyText,
+            wants: suite.EmptyText,
+            limit: suite.EmptyText,
+            knowledgeDomains: [],
+            presence: EncounterNpcPresence.Departed,
+            introducedScene: h3Suite.SceneTwo,
+            introducedTurnSeq: suite.Four,
+            leftTurnSeq: null,
+            mergedIntoCharacterId: null,
+            createdAt: suite.MigratedTimestamp,
+            updatedAt: suite.MigratedTimestamp,
+          },
+          {
+            id: h3Suite.CultStrangerNpcId,
+            handle: h3Suite.CultStrangerHandle,
+            name: h3Suite.StrangerName,
+            species: suite.EmptyText,
+            gender: suite.EmptyText,
+            age: suite.EmptyText,
+            appearance: h3Suite.CultStrangerAppearance,
+            role: suite.DornNpcRole,
+            demeanor: suite.EmptyText,
+            status: suite.EmptyText,
+            manner: suite.EmptyText,
+            wants: suite.EmptyText,
+            limit: suite.EmptyText,
+            knowledgeDomains: [],
+            presence: EncounterNpcPresence.Departed,
+            introducedScene: h3Suite.SceneTwo,
+            introducedTurnSeq: suite.Four,
+            leftTurnSeq: suite.Four,
+            mergedIntoCharacterId: null,
+            createdAt: suite.MigratedTimestamp,
+            updatedAt: suite.MigratedTimestamp,
+          },
+        ],
+      });
+
+      ensembleStore.commitTurnPair({
+        campaignId: ensembleCampaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: h3Suite.KeepGuardUpLine, sceneNumber: h3Suite.SceneOne, witnessIds: [player.id] },
+        userBeat: { speakerType: SpeakerType.Player, characterId: player.id, speakerName: player.name, text: h3Suite.KeepGuardUpLine, witnessIds: [player.id] },
+        assistantTurn: { mode: TurnMode.Normal, rawText: h3Suite.CourierQuestionLine, sceneNumber: h3Suite.SceneOne, witnessIds: [player.id] },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: SpeakerType.label(SpeakerType.Narrator),
+            text: h3Suite.CourierQuestionLine,
+            witnessIds: [player.id],
+          },
+        ],
+        nextSceneState: sceneOne,
+      });
+
+      const ensembleScribe = new ScribeService({ store: ensembleStore });
+      const ensembleSnapshot = StoryReminderContext.loadSnapshot({
+        store: ensembleStore,
+        scribeService: ensembleScribe,
+        campaign: ensembleStore.getCampaign(ensembleCampaign.id),
+        includeSecrets: false,
+      });
+      const ensembleCatalog = StoryReminderContext.buildCatalog(ensembleSnapshot);
+      const ensembleEvidence = StoryReminderContext.buildEvidence(ensembleSnapshot, {
+        plan: {
+          glossary: [],
+          subjects: [
+            `${suite.CharacterIdPrefix}${silentCast.id}`,
+            `${suite.NpcIdPrefix}${h3Suite.HarborGuardHandle}`,
+            `${suite.NpcIdPrefix}${h3Suite.CultGuardHandle}`,
+            `${suite.NpcIdPrefix}${h3Suite.PreseededCourierHandle}`,
+            `${suite.NpcIdPrefix}${h3Suite.CultStrangerHandle}`,
+          ],
+          worldState: [],
+          threads: [],
+          hooks: [],
+          searchTerms: [],
+        },
+        question: h3Suite.GuardName,
+      });
+      const ensembleLore = ensembleEvidence.retrievedLoreBlocks.map((block) => block.text).join(suite.LineSeparator);
+
+      assert.equal(ensembleCatalog.includes(`${suite.CharacterIdPrefix}${silentCast.id}`), true);
+      assert.equal(ensembleLore.includes(h3Suite.SilentEyes), true);
+      assert.equal(ensembleCatalog.includes(`${suite.NpcIdPrefix}${h3Suite.HarborGuardHandle}`), true);
+      assert.equal(ensembleLore.includes(h3Suite.HarborGuardAppearance), true);
+      assert.equal(ensembleCatalog.includes(h3Suite.CultGuardHandle), false);
+      assert.equal(ensembleLore.includes(h3Suite.CultGuardAppearance), false);
+      assert.equal(ensembleCatalog.includes(h3Suite.PreseededCourierHandle), false);
+      assert.equal(ensembleLore.includes(h3Suite.PreseededCourierAppearance), false);
+      assert.equal(ensembleCatalog.includes(h3Suite.CultStrangerHandle), false);
+      assert.equal(ensembleLore.includes(h3Suite.CultStrangerAppearance), false);
+    } finally {
+      ensembleStore.close();
     }
   });
 });

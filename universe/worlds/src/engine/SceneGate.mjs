@@ -80,6 +80,7 @@ export class SceneGate {
       Fact: 'fact',
       Busy: 'busy',
       Setting: 'setting',
+      Place: 'place',
     }),
     RejectionReason: Object.freeze({
       PlayerHeaderBinding: 'player_header_binding',
@@ -92,9 +93,23 @@ export class SceneGate {
       FactUpdateBlocked: 'fact_update_blocked',
       FactDropBlocked: 'fact_drop_blocked',
       EnvironmentChangeBlocked: 'environment_change_blocked',
+      InvalidPlaceType: 'invalid_place_type',
     }),
+    AllowedOptionKeys: Object.freeze([
+      'preState',
+      'effectivePreState',
+      'playerText',
+      'mode',
+      'playerHeader',
+      'headerSceneChanged',
+      'encounterArrived',
+      'autoAdvanceClock',
+      'plan',
+      'inFlashback',
+    ]),
     Errors: Object.freeze({
       OptionsType: 'SceneGate options must be a plain object.',
+      UnknownOptionKeyPrefix: 'Unknown SceneGate option: ',
       PreStateType: 'preState must be an object.',
       EffectivePreStateType: 'effectivePreState must be an object.',
       PlanType: 'plan must be an object.',
@@ -219,8 +234,8 @@ export class SceneGate {
   }
 
   /**
-   * @param {{preState: object, effectivePreState: object, playerText: string, mode: string, playerHeader: object | null, headerSceneChanged: boolean, encounterArrived: boolean, autoAdvanceClock: boolean, plan: object, inFlashback?: boolean}} [options]
-   * @returns {Readonly<{nextClock: Readonly<{day: number, timeOfDay: string, slotMinutes: number}>, clockMoved: boolean, clockLine: string, nextDayOfWeek: string | null, nextLocation: string, sceneChanged: boolean, nextFacts: ReadonlyArray<Readonly<{key: string, text: string}>>, factPassedGate: boolean, nextBusyLevel: string | null, nextSetting: string | null, rejectedChanges: ReadonlyArray<Readonly<{kind: string, reason: string}>>}>}
+   * @param {{preState: object, effectivePreState: object, playerText: string, mode: string, playerHeader?: object | null, headerSceneChanged: boolean, encounterArrived: boolean, autoAdvanceClock: boolean, plan: object, inFlashback?: boolean}} [options]
+   * @returns {Readonly<{nextClock: Readonly<{day: number, timeOfDay: string, slotMinutes: number}>, clockMoved: boolean, clockLine: string, nextDayOfWeek: string | null, nextLocation: string, sceneChanged: boolean, nextFacts: ReadonlyArray<Readonly<{key: string, text: string}>>, factPassedGate: boolean, nextBusyLevel: string | null, nextSetting: string | null, nextPlaceType: string | null, rejectedChanges: ReadonlyArray<Readonly<{kind: string, reason: string}>>}>}
    * @throws {TypeError | RangeError}
    */
   static evaluate(options = {}) {
@@ -232,6 +247,11 @@ export class SceneGate {
       (Object.getPrototypeOf(options) !== Object.prototype && Object.getPrototypeOf(options) !== null)
     ) {
       throw new TypeError(settings.Errors.OptionsType);
+    }
+    for (const optionKey of Reflect.ownKeys(options)) {
+      if (typeof optionKey !== settings.StringType || !settings.AllowedOptionKeys.includes(optionKey)) {
+        throw new TypeError(`${settings.Errors.UnknownOptionKeyPrefix}${String(optionKey)}`);
+      }
     }
 
     const {
@@ -574,6 +594,39 @@ export class SceneGate {
       rejectedChanges,
     });
 
+    const placeChangeAllowed = effectiveSceneChanged || locationChanged;
+    const basePlaceType = placeChangeAllowed ? null : (effectivePreState.placeType ?? null);
+    let nextPlaceType;
+    if (plan.placeTypeInvalid === true) {
+      rejectedChanges.push(
+        Object.freeze({
+          kind: settings.RejectionKind.Place,
+          reason: settings.RejectionReason.InvalidPlaceType,
+        }),
+      );
+      nextPlaceType = basePlaceType;
+    } else if (plan.placeTypeExplicitNone === true) {
+      if (placeChangeAllowed || basePlaceType === null) {
+        nextPlaceType = null;
+      } else {
+        rejectedChanges.push(
+          Object.freeze({
+            kind: settings.RejectionKind.Place,
+            reason: settings.RejectionReason.EnvironmentChangeBlocked,
+          }),
+        );
+        nextPlaceType = basePlaceType;
+      }
+    } else {
+      nextPlaceType = SceneGate.#gateEnvironmentField({
+        reportedValue: plan.placeType,
+        baseValue: basePlaceType,
+        environmentChangeAllowed: placeChangeAllowed,
+        rejectionKind: settings.RejectionKind.Place,
+        rejectedChanges,
+      });
+    }
+
     return Object.freeze({
       nextClock,
       clockMoved,
@@ -585,6 +638,7 @@ export class SceneGate {
       factPassedGate,
       nextBusyLevel,
       nextSetting,
+      nextPlaceType,
       rejectedChanges: Object.freeze(rejectedChanges),
     });
   }

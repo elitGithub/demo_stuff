@@ -9,6 +9,7 @@ import { ContentGuidance } from '../src/engine/ContentGuidance.mjs';
 import { Director } from '../src/engine/Director.mjs';
 import { Narrator } from '../src/engine/Narrator.mjs';
 import { SceneGate } from '../src/engine/SceneGate.mjs';
+import { StreetLifeDealer } from '../src/engine/StreetLifeDealer.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { AbortError } from '../src/store/AbortError.mjs';
 import { ReplyLogAction } from '../src/openrouter/ReplyLogAction.mjs';
@@ -16,6 +17,7 @@ import { ScribeService } from '../src/scribe/ScribeService.mjs';
 import { EncounterConfig } from '../src/store/EncounterConfig.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { BusyLevel } from '../src/store/enums/BusyLevel.mjs';
+import { AmbienceCadence } from '../src/store/enums/AmbienceCadence.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { RefusalPolicy } from '../src/store/enums/RefusalPolicy.mjs';
@@ -1858,6 +1860,90 @@ describe('RP #28 player-stated non-observation & epistemic boundary rules', () =
           }
         }
       }
+    } finally {
+      world.store.close();
+    }
+  });
+});
+
+describe('Player scene header clears placeType and ambience deck', () => {
+  it('clears placeType, dealtStreetLife, ambienceDeck, and lastTurnAmbience when a player scene header changes location', async () => {
+    const headerSuite = Object.freeze({
+      PlaceTavern: 'Tavern / Inn',
+      PlaceRoad: 'Road',
+      TavernLines: Object.freeze([
+        'Tankards thump onto scarred oak tables.',
+        'A kettle simmers over the hearth.',
+        'Boots stomp mud off by the front door.',
+      ]),
+      RoadLines: Object.freeze([
+        'Crows lift from a wayside hedge.',
+        'A merchant wagon groans through ruts.',
+        'Wind bends the tall grass beside the milestone.',
+      ]),
+      HeaderMoveText: '*[Day 1, Night, Dark Alley]*\nI step out into the rain.',
+      NarratorReplyAlley: 'Rain sheets across the cobbles.',
+      PlaceTypeHeader: 'Place type: Tavern / Inn',
+      DirectorAlleyXml: [
+        `<scene changed="yes">${Fixture.LocationDarkAlley} | day 1 | Night | public</scene>`,
+        `<duration>${TurnDuration.Short}</duration>`,
+        `<busy>${BusyLevel.Sparse}</busy>`,
+        `<setting>${SceneSetting.Outdoors}</setting>`,
+        '<place>none</place>',
+        '<situation>Rain hammers the dark alley outside.</situation>',
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+        `<narrator size="${TurnSize.Scene}">Rain sheets across the cobbles as the alley opens ahead.</narrator>`,
+        `<style>${SceneStyle.None}</style>`,
+      ].join(Fixture.LineSeparator),
+      Zero: 0,
+      One: 1,
+      Two: 2,
+    });
+    const world = createTavernNightWorld({ campaignType: CampaignType.Solo });
+    try {
+      world.store.updateCampaign(world.campaign.id, {
+        ambienceCadence: AmbienceCadence.Steady,
+        streetLifePools: [
+          { label: headerSuite.PlaceTavern, setting: SceneSetting.Indoors, lines: headerSuite.TavernLines },
+          { label: headerSuite.PlaceRoad, setting: SceneSetting.Outdoors, lines: headerSuite.RoadLines },
+        ],
+        sceneState: {
+          ...world.campaign.sceneState,
+          busyLevel: BusyLevel.Sparse,
+          setting: SceneSetting.Indoors,
+          placeType: headerSuite.PlaceTavern,
+          dealtStreetLife: [headerSuite.TavernLines[headerSuite.Zero]],
+          ambienceDeck: [headerSuite.TavernLines[headerSuite.One], headerSuite.TavernLines[headerSuite.Two]],
+          lastTurnAmbience: [headerSuite.TavernLines[headerSuite.Zero]],
+        },
+      });
+      const { client, calls } = createScriptedClient([
+        { text: headerSuite.DirectorAlleyXml },
+        { text: headerSuite.NarratorReplyAlley },
+      ]);
+      const engine = new TurnEngine({
+        store: world.store,
+        client,
+        scribeService: new ScribeService({ store: world.store }),
+        modelCatalog: { contextLength: () => Fixture.ContextLength },
+      });
+
+      const result = await engine.runTurn({
+        campaignId: world.campaign.id,
+        text: headerSuite.HeaderMoveText,
+      });
+
+      const directorUserPrompt = calls[headerSuite.Zero].payload.messages[headerSuite.One].content;
+      assert.equal(directorUserPrompt.includes(headerSuite.PlaceTypeHeader), false);
+      assert.equal(directorUserPrompt.includes(headerSuite.TavernLines[headerSuite.One]), false);
+      assert.equal(result.sceneState.location, Fixture.LocationDarkAlley);
+      assert.equal(result.sceneState.placeType, null);
+      assert.deepEqual(result.sceneState.dealtStreetLife, []);
+      assert.deepEqual(result.sceneState.ambienceDeck, []);
+      assert.deepEqual(result.sceneState.lastTurnAmbience, []);
+      assert.equal(result.plan.ambienceGuard, StreetLifeDealer.GuardReason.NoPool);
     } finally {
       world.store.close();
     }

@@ -18,6 +18,7 @@ import { ProseGuidance } from '../src/engine/ProseGuidance.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { RuleLines } from '../src/engine/RuleLines.mjs';
 import { SpeakerLabel } from '../src/engine/SpeakerLabel.mjs';
+import { StreetLifeDealer } from '../src/engine/StreetLifeDealer.mjs';
 import { TagBlock } from '../src/engine/TagBlock.mjs';
 import { TagReader } from '../src/engine/TagReader.mjs';
 import { ToneBlock } from '../src/engine/ToneBlock.mjs';
@@ -30,6 +31,8 @@ import { ReplyLogAction } from '../src/openrouter/ReplyLogAction.mjs';
 import { ScribeService } from '../src/scribe/ScribeService.mjs';
 import { EncounterConfig } from '../src/store/EncounterConfig.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
+import { AmbienceCadence } from '../src/store/enums/AmbienceCadence.mjs';
+import { BusyLevel } from '../src/store/enums/BusyLevel.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { ContentCeiling } from '../src/store/enums/ContentCeiling.mjs';
 import { DirectorInitiative } from '../src/store/enums/DirectorInitiative.mjs';
@@ -40,6 +43,7 @@ import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
 import { RefusalPolicy } from '../src/store/enums/RefusalPolicy.mjs';
 import { ReplyLength } from '../src/store/enums/ReplyLength.mjs';
 import { RuleStage } from '../src/store/enums/RuleStage.mjs';
+import { SceneSetting } from '../src/store/enums/SceneSetting.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
@@ -7490,6 +7494,577 @@ describe('Solo Director initiative tiers and dialogue go-signal transition', () 
       assert.equal(result.sceneState.day, suite.DayTwo);
     } finally {
       store.close();
+    }
+  });
+});
+
+describe('Solo ambience pools, multi-turn deck rotation, and ExplicitOpen (Everyday Ecstasy office fixture)', () => {
+  const ecstasySuite = Object.freeze({
+    CampaignTitle: 'Everyday Ecstasy',
+    Premise: 'An open-plan tech tower where casual intimacy flows through glass-walled offices.',
+    PlayerSlug: 'frost',
+    PlayerName: 'Frost',
+    LocationLobby: 'Softward Inc., Ground Lobby',
+    LocationOffice: 'Softward Inc., Frost\'s office',
+    LocationAnnex: 'Softward Inc., North Annex',
+    DayOne: 1,
+    SceneOne: 1,
+    TimeMorning: 'Morning',
+    PlaceOffice: 'Office',
+    PlaceGlassOffice: 'Glass Office',
+    PlaceSuburb: 'Suburb',
+    PhantomOfficePlaceHeader: 'Place type: Office',
+    GlassOfficeLines: Object.freeze([
+      'Sun reflects off floor-to-ceiling partitions.',
+      'Badges tap against glass turnstiles.',
+      'Mugs clink along the espresso bar.',
+      'Chairs glide across polished concrete.',
+      'Quiet laughter carries from a side alcove.',
+      'Printers hum softly near the stairwell.',
+    ]),
+    OfficeLines: Object.freeze([
+      'Two analysts lean together beside the glass partition.',
+      'An espresso machine hisses near the open break counter.',
+      'Rolling chairs shift behind frosted conference doors.',
+      'A pair of coworkers slip into an unlocked side room.',
+      'Soft laughter drifts past the frosted reception glass.',
+      'A copier hums steadily down the glass hallway.',
+      'Someone adjusts a collar while stepping out of the stairwell.',
+      'Elevator doors chime along the executive corridor.',
+      'A courier leaves sealed folders on the front desk.',
+    ]),
+    SuburbLines: Object.freeze([
+      'Sprinklers tick across a wide lawn.',
+      'A delivery van idles at the curb.',
+      'A jogger passes with earbuds in.',
+    ]),
+    PlayerOpenOfficeText: 'I step into my glass office and look out across the floor.',
+    PlayerStayTurnText: 'I lean against the desk and watch the corridor.',
+    PlayerEmptyCue: 'Everyone clears the floor for the fire drill; the glass office stands completely empty.',
+    PlayerSparseReturnCue: 'Staff trickle back onto the floor outside my office.',
+    SituationOffice: 'Glass walls overlook the active open-plan office floor.',
+    NarratorDirectiveOffice: 'Wren leans into Frost beside the desk while the floor moves outside.',
+    NarratorProseOffice: 'Wren smiles and closes the gap beside the desk as the floor hums beyond the glass.',
+    PlaceTagMarker: '<place>{',
+    PlaceOpenTag: '<place>',
+    PlaceCloseTag: '</place>',
+    EmptyPlaceTag: '<place></place>',
+    FactStaffReturnTag: '<fact key="staff">Staff trickle back onto the floor outside the office.</fact>',
+    RandomValues: Object.freeze([0.13, 0.71, 0.29, 0.87, 0.43, 0.61, 0.19, 0.53, 0.37]),
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    Four: 4,
+    Five: 5,
+    Six: 6,
+    Seven: 7,
+  });
+
+  /**
+   * @param {ReadonlyArray<number>} sequence
+   * @returns {() => number}
+   */
+  const createCyclicRandom = (sequence) => {
+    let cursor = ecstasySuite.Zero;
+    return () => {
+      const value = sequence[cursor % sequence.length];
+      cursor += ecstasySuite.One;
+      return value;
+    };
+  };
+
+  /**
+   * @param {{ambienceCadence?: string, contentCeiling?: string, location?: string, busyLevel?: string | null, setting?: string | null}} [options]
+   * @returns {{store: SqliteStore, campaign: object}}
+   * @throws {Error}
+   */
+  const createEcstasyOfficeWorld = (options = {}) => {
+    const {
+      ambienceCadence = AmbienceCadence.Steady,
+      contentCeiling = ContentCeiling.ExplicitOpen,
+      location = ecstasySuite.LocationLobby,
+      busyLevel = BusyLevel.Sparse,
+      setting = SceneSetting.Indoors,
+    } = options;
+    const store = createSoloStore();
+    const campaign = store.createCampaign({
+      title: ecstasySuite.CampaignTitle,
+      premise: ecstasySuite.Premise,
+      campaignType: CampaignType.Solo,
+      contentCeiling,
+      ambienceCadence,
+      streetLifePools: [
+        { label: ecstasySuite.PlaceOffice, setting: SceneSetting.Indoors, lines: ecstasySuite.OfficeLines },
+        { label: ecstasySuite.PlaceSuburb, setting: SceneSetting.Outdoors, lines: ecstasySuite.SuburbLines },
+      ],
+      encounterPublicOdds: ecstasySuite.Zero,
+      encounterPrivateOdds: ecstasySuite.Zero,
+      timeRollOdds: ecstasySuite.Zero,
+    });
+    const player = store.createCharacter(campaign.id, {
+      slug: ecstasySuite.PlayerSlug,
+      name: ecstasySuite.PlayerName,
+      isPlayer: true,
+    });
+    const updated = store.updateCampaign(campaign.id, {
+      playerCharacterId: player.id,
+      sceneState: {
+        ...campaign.sceneState,
+        sceneNumber: ecstasySuite.SceneOne,
+        day: ecstasySuite.DayOne,
+        timeLabel: ecstasySuite.TimeMorning,
+        location,
+        sceneType: SceneType.Private,
+        busyLevel,
+        setting,
+        presentIds: [player.id],
+      },
+    });
+    return { store, campaign: updated };
+  };
+
+  /**
+   * @param {{sceneChanged: boolean, location?: string, busy?: string, setting?: string, placeTag?: string, extraTags?: ReadonlyArray<string>, style?: string, size?: string}} options
+   * @returns {string}
+   */
+  const buildEcstasyDirectorXml = ({
+    sceneChanged,
+    location = ecstasySuite.LocationOffice,
+    busy = BusyLevel.Sparse,
+    setting = SceneSetting.Indoors,
+    placeTag = Fixture.EmptyText,
+    extraTags = [],
+    style = SceneStyle.Explicit,
+    size = TurnSize.Beat,
+  }) => {
+    return [
+      `<scene changed="${sceneChanged ? Fixture.SceneChangedYes : Fixture.SceneChangedNo}">${location} | day 1 | ${ecstasySuite.TimeMorning} | ${SceneType.Private}</scene>`,
+      `<duration>${TurnDuration.Short}</duration>`,
+      `<busy>${busy}</busy>`,
+      `<setting>${setting}</setting>`,
+      ...(placeTag.length > ecstasySuite.Zero ? [placeTag] : []),
+      ...extraTags,
+      `<situation>${ecstasySuite.SituationOffice}</situation>`,
+      Fixture.InputPlayerTag,
+      Fixture.EncounterNoTag,
+      `<pacing>${Director.Settings.Pacing.NarratorOnly}</pacing>`,
+      `<narrator size="${size}">${ecstasySuite.NarratorDirectiveOffice}</narrator>`,
+      `<style>${style}</style>`,
+    ].join(Fixture.LineSeparator);
+  };
+
+  it('deals 5 opening strokes on scene open, rotates 2 unseen strokes across reshuffle with zero consecutive repeats, preserves ExplicitOpen, and restores exact deck on deleteLastTurnPair', async () => {
+    const { store, campaign } = createEcstasyOfficeWorld();
+    try {
+      const { client, calls } = createScriptedOpenRouterClient([
+        { text: buildEcstasyDirectorXml({ sceneChanged: true, placeTag: `<place>${ecstasySuite.PlaceOffice}</place>`, size: TurnSize.Scene }) },
+        buildNarrationStream(ecstasySuite.NarratorProseOffice),
+        { text: buildEcstasyDirectorXml({ sceneChanged: false }) },
+        buildNarrationStream(ecstasySuite.NarratorProseOffice),
+        { text: buildEcstasyDirectorXml({ sceneChanged: false }) },
+        buildNarrationStream(ecstasySuite.NarratorProseOffice),
+        { text: buildEcstasyDirectorXml({ sceneChanged: false, placeTag: ecstasySuite.EmptyPlaceTag }) },
+        buildNarrationStream(ecstasySuite.NarratorProseOffice),
+        { text: buildEcstasyDirectorXml({ sceneChanged: false }) },
+        buildNarrationStream(ecstasySuite.NarratorProseOffice),
+        { text: buildEcstasyDirectorXml({ sceneChanged: false }) },
+        buildNarrationStream(ecstasySuite.NarratorProseOffice),
+      ], store);
+      const { throwingScribe, throwingPedant } = createForbiddenSoloServices();
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        random: createCyclicRandom(ecstasySuite.RandomValues),
+        modelCatalog: createCatalogStub(),
+      });
+
+      const turnOne = await engine.runTurn({
+        campaignId: campaign.id,
+        text: ecstasySuite.PlayerOpenOfficeText,
+      });
+      assert.equal(turnOne.sceneState.placeType, ecstasySuite.PlaceOffice);
+      assert.equal(turnOne.sceneState.style, SceneStyle.Explicit);
+      assert.equal(turnOne.plan.ambienceGuard, StreetLifeDealer.GuardReason.Ok);
+      assert.equal(turnOne.plan.dealtStreetLife.length, ecstasySuite.Five);
+      assert.equal(turnOne.sceneState.ambienceDeck.length, ecstasySuite.Four);
+      assert.deepEqual(turnOne.sceneState.lastTurnAmbience, turnOne.plan.dealtStreetLife);
+
+      const turnOneDirectorSystem = calls[ecstasySuite.Zero].payload.messages[ecstasySuite.Zero].content;
+      assert.equal(
+        turnOneDirectorSystem.includes(ContentGuidance.Settings.DirectorCeilingRules[ContentCeiling.ExplicitOpen]),
+        true,
+      );
+      const turnOneNarratorSystem = calls[ecstasySuite.One].payload.messages[ecstasySuite.Zero].content;
+      assert.equal(
+        turnOneNarratorSystem.includes(ContentGuidance.Settings.ProseCeilingRules[ContentCeiling.ExplicitOpen]),
+        true,
+      );
+      const turnOneNarratorUser = NarratorMessageShape.finalUserContent(calls[ecstasySuite.One].payload.messages);
+      assert.equal(turnOneNarratorUser.includes(TurnEngine.Settings.OpeningAmbienceHeading), true);
+      for (const stroke of turnOne.plan.dealtStreetLife) {
+        assert.equal(turnOneNarratorUser.includes(stroke), true);
+      }
+
+      let previousStrokes = turnOne.plan.dealtStreetLife;
+      let turnFourState = null;
+      let turnFiveResult = null;
+      for (let turnOffset = ecstasySuite.Zero; turnOffset < ecstasySuite.Four; turnOffset += ecstasySuite.One) {
+        const directorCallIndex = ecstasySuite.Two + turnOffset * ecstasySuite.Two;
+        const narratorCallIndex = directorCallIndex + ecstasySuite.One;
+        const nextTurn = await engine.runTurn({
+          campaignId: campaign.id,
+          text: ecstasySuite.PlayerStayTurnText,
+        });
+        assert.equal(nextTurn.sceneState.placeType, ecstasySuite.PlaceOffice);
+        assert.equal(nextTurn.plan.ambienceGuard, StreetLifeDealer.GuardReason.Ok);
+        assert.deepEqual(nextTurn.plan.dealtStreetLife, []);
+        assert.equal(nextTurn.plan.turnAmbience.length, ecstasySuite.Two);
+        const previousSet = new Set(previousStrokes);
+        for (const dealtStroke of nextTurn.plan.turnAmbience) {
+          assert.equal(previousSet.has(dealtStroke), false);
+        }
+
+        const directorUser = calls[directorCallIndex].payload.messages[ecstasySuite.One].content;
+        assert.equal(directorUser.includes(Director.Settings.AmbienceHeaderSteadySolo), true);
+        for (const dealtStroke of nextTurn.plan.turnAmbience) {
+          assert.equal(directorUser.includes(dealtStroke), true);
+        }
+        const narratorUser = NarratorMessageShape.finalUserContent(calls[narratorCallIndex].payload.messages);
+        assert.equal(narratorUser.includes(TurnEngine.Settings.OpeningAmbienceHeading), false);
+
+        previousStrokes = nextTurn.plan.turnAmbience;
+        if (turnOffset === ecstasySuite.Two) {
+          turnFourState = nextTurn.sceneState;
+        }
+        if (turnOffset === ecstasySuite.Three) {
+          turnFiveResult = nextTurn;
+        }
+      }
+
+      store.deleteLastTurnPair(campaign.id);
+      const restoredCampaign = store.getCampaign(campaign.id);
+      assert.deepEqual(restoredCampaign.sceneState.ambienceDeck, turnFourState.ambienceDeck);
+      assert.deepEqual(restoredCampaign.sceneState.lastTurnAmbience, turnFourState.lastTurnAmbience);
+
+      const replayedTurnFive = await engine.runTurn({
+        campaignId: campaign.id,
+        text: ecstasySuite.PlayerStayTurnText,
+      });
+      assert.equal(replayedTurnFive.plan.turnAmbience.length, ecstasySuite.Two);
+      const turnFourSet = new Set(turnFourState.lastTurnAmbience);
+      for (const stroke of replayedTurnFive.plan.turnAmbience) {
+        assert.equal(turnFourSet.has(stroke), false);
+      }
+      assert.equal(turnFiveResult.plan.turnAmbience.length, ecstasySuite.Two);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('clears nextPlaceType on SettingMismatch so Turn 2 self-corrects, preserves deck on Empty and resumes on Sparse, and omits <place> when Off', async () => {
+    const mismatchWorld = createEcstasyOfficeWorld();
+    try {
+      const { client } = createScriptedOpenRouterClient([
+        { text: buildEcstasyDirectorXml({ sceneChanged: true, placeTag: `<place>${ecstasySuite.PlaceSuburb}</place>`, size: TurnSize.Scene }) },
+        buildNarrationStream(ecstasySuite.NarratorProseOffice),
+        { text: buildEcstasyDirectorXml({ sceneChanged: false, placeTag: `<place>${ecstasySuite.PlaceOffice}</place>` }) },
+        buildNarrationStream(ecstasySuite.NarratorProseOffice),
+      ], mismatchWorld.store);
+      const { throwingScribe, throwingPedant } = createForbiddenSoloServices();
+      const engine = new TurnEngine({
+        store: mismatchWorld.store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        random: createCyclicRandom(ecstasySuite.RandomValues),
+        modelCatalog: createCatalogStub(),
+      });
+
+      const mismatched = await engine.runTurn({
+        campaignId: mismatchWorld.campaign.id,
+        text: ecstasySuite.PlayerOpenOfficeText,
+      });
+      assert.equal(mismatched.plan.ambienceGuard, StreetLifeDealer.GuardReason.SettingMismatch);
+      assert.equal(mismatched.sceneState.placeType, null);
+      assert.deepEqual(mismatched.sceneState.dealtStreetLife, []);
+      assert.deepEqual(mismatched.sceneState.ambienceDeck, []);
+
+      const selfCorrected = await engine.runTurn({
+        campaignId: mismatchWorld.campaign.id,
+        text: ecstasySuite.PlayerStayTurnText,
+      });
+      assert.equal(selfCorrected.plan.ambienceGuard, StreetLifeDealer.GuardReason.Ok);
+      assert.equal(selfCorrected.sceneState.placeType, ecstasySuite.PlaceOffice);
+      assert.equal(selfCorrected.plan.dealtStreetLife.length, ecstasySuite.Five);
+      assert.equal(selfCorrected.plan.gateRejections.length, ecstasySuite.Zero);
+    } finally {
+      mismatchWorld.store.close();
+    }
+
+    const emptyWorld = createEcstasyOfficeWorld({
+      location: ecstasySuite.LocationOffice,
+      busyLevel: BusyLevel.Sparse,
+      setting: SceneSetting.Indoors,
+    });
+    try {
+      const preservedDeck = [
+        ecstasySuite.OfficeLines[ecstasySuite.Five],
+        ecstasySuite.OfficeLines[ecstasySuite.Six],
+        ecstasySuite.OfficeLines[ecstasySuite.Seven],
+      ];
+      const preservedLastTurn = [ecstasySuite.OfficeLines[ecstasySuite.Zero]];
+      emptyWorld.store.updateCampaign(emptyWorld.campaign.id, {
+        sceneState: {
+          ...emptyWorld.campaign.sceneState,
+          busyLevel: BusyLevel.Empty,
+          placeType: ecstasySuite.PlaceOffice,
+          ambienceDeck: preservedDeck,
+          lastTurnAmbience: preservedLastTurn,
+        },
+      });
+      const { client } = createScriptedOpenRouterClient([
+        { text: buildEcstasyDirectorXml({ sceneChanged: false, busy: BusyLevel.Empty }) },
+        buildNarrationStream(ecstasySuite.NarratorProseOffice),
+        { text: buildEcstasyDirectorXml({ sceneChanged: false, busy: BusyLevel.Sparse }) },
+        buildNarrationStream(ecstasySuite.NarratorProseOffice),
+      ], emptyWorld.store);
+      const { throwingScribe, throwingPedant } = createForbiddenSoloServices();
+      const engine = new TurnEngine({
+        store: emptyWorld.store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        random: createCyclicRandom(ecstasySuite.RandomValues),
+        modelCatalog: createCatalogStub(),
+      });
+
+      const emptyTurn = await engine.runTurn({
+        campaignId: emptyWorld.campaign.id,
+        text: ecstasySuite.PlayerEmptyCue,
+      });
+      assert.equal(emptyTurn.plan.ambienceGuard, StreetLifeDealer.GuardReason.EmptyScene);
+      assert.equal(emptyTurn.sceneState.placeType, ecstasySuite.PlaceOffice);
+      assert.deepEqual(emptyTurn.plan.dealtStreetLife, []);
+      assert.deepEqual(emptyTurn.plan.turnAmbience, []);
+      assert.deepEqual(emptyTurn.sceneState.ambienceDeck, preservedDeck);
+      assert.deepEqual(emptyTurn.sceneState.lastTurnAmbience, preservedLastTurn);
+
+      emptyWorld.store.updateCampaign(emptyWorld.campaign.id, {
+        sceneState: {
+          ...emptyTurn.sceneState,
+          busyLevel: BusyLevel.Sparse,
+        },
+      });
+      const resumedTurn = await engine.runTurn({
+        campaignId: emptyWorld.campaign.id,
+        text: ecstasySuite.PlayerSparseReturnCue,
+      });
+      assert.equal(resumedTurn.plan.ambienceGuard, StreetLifeDealer.GuardReason.Ok);
+      assert.deepEqual(resumedTurn.plan.turnAmbience, [
+        ecstasySuite.OfficeLines[ecstasySuite.Five],
+        ecstasySuite.OfficeLines[ecstasySuite.Six],
+      ]);
+      assert.deepEqual(resumedTurn.sceneState.ambienceDeck, [ecstasySuite.OfficeLines[ecstasySuite.Seven]]);
+    } finally {
+      emptyWorld.store.close();
+    }
+
+    const offWorld = createEcstasyOfficeWorld({ ambienceCadence: AmbienceCadence.Off });
+    try {
+      const { client, calls } = createScriptedOpenRouterClient([
+        { text: buildEcstasyDirectorXml({ sceneChanged: true, placeTag: `<place>${ecstasySuite.PlaceOffice}</place>`, size: TurnSize.Scene }) },
+        buildNarrationStream(ecstasySuite.NarratorProseOffice),
+      ], offWorld.store);
+      const { throwingScribe, throwingPedant } = createForbiddenSoloServices();
+      const engine = new TurnEngine({
+        store: offWorld.store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        modelCatalog: createCatalogStub(),
+      });
+
+      const offTurn = await engine.runTurn({
+        campaignId: offWorld.campaign.id,
+        text: ecstasySuite.PlayerOpenOfficeText,
+      });
+      const directorSystem = calls[ecstasySuite.Zero].payload.messages[ecstasySuite.Zero].content;
+      assert.equal(directorSystem.includes(ecstasySuite.PlaceTagMarker), false);
+      assert.equal(offTurn.plan.ambienceGuard, StreetLifeDealer.GuardReason.Disabled);
+      assert.equal(offTurn.sceneState.placeType, null);
+      assert.deepEqual(offTurn.plan.dealtStreetLife, []);
+    } finally {
+      offWorld.store.close();
+    }
+  });
+
+  it('clears stale preState placeType after pool rename+rollback and post-SettingMismatch regenerate, and clears SettingMismatch even when indoor room is Empty', async () => {
+    const renameWorld = createEcstasyOfficeWorld();
+    try {
+      const officePlaceTag = `${ecstasySuite.PlaceOpenTag}${ecstasySuite.PlaceOffice}${ecstasySuite.PlaceCloseTag}`;
+      const glassOfficePlaceTag = `${ecstasySuite.PlaceOpenTag}${ecstasySuite.PlaceGlassOffice}${ecstasySuite.PlaceCloseTag}`;
+      const suburbPlaceTag = `${ecstasySuite.PlaceOpenTag}${ecstasySuite.PlaceSuburb}${ecstasySuite.PlaceCloseTag}`;
+      const { client, calls } = createScriptedOpenRouterClient([
+        { text: buildEcstasyDirectorXml({ sceneChanged: true, placeTag: officePlaceTag, size: TurnSize.Scene }) },
+        buildNarrationStream(ecstasySuite.NarratorProseOffice),
+        { text: buildEcstasyDirectorXml({ sceneChanged: false }) },
+        buildNarrationStream(ecstasySuite.NarratorProseOffice),
+        { text: buildEcstasyDirectorXml({ sceneChanged: false, placeTag: glassOfficePlaceTag }) },
+        buildNarrationStream(ecstasySuite.NarratorProseOffice),
+      ], renameWorld.store);
+      const { throwingScribe, throwingPedant } = createForbiddenSoloServices();
+      const engine = new TurnEngine({
+        store: renameWorld.store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        random: createCyclicRandom(ecstasySuite.RandomValues),
+        modelCatalog: createCatalogStub(),
+      });
+
+      await engine.runTurn({
+        campaignId: renameWorld.campaign.id,
+        text: ecstasySuite.PlayerOpenOfficeText,
+      });
+      await engine.runTurn({
+        campaignId: renameWorld.campaign.id,
+        text: ecstasySuite.PlayerStayTurnText,
+      });
+
+      renameWorld.store.updateCampaign(renameWorld.campaign.id, {
+        streetLifePools: [
+          {
+            label: ecstasySuite.PlaceGlassOffice,
+            setting: SceneSetting.Indoors,
+            lines: ecstasySuite.GlassOfficeLines,
+          },
+          {
+            label: ecstasySuite.PlaceSuburb,
+            setting: SceneSetting.Outdoors,
+            lines: ecstasySuite.SuburbLines,
+          },
+        ],
+      });
+      renameWorld.store.deleteLastTurnPair(renameWorld.campaign.id);
+
+      const replayedTurnTwo = await engine.runTurn({
+        campaignId: renameWorld.campaign.id,
+        text: ecstasySuite.PlayerStayTurnText,
+      });
+      const replayDirectorUser = calls[ecstasySuite.Four].payload.messages[ecstasySuite.One].content;
+      assert.equal(replayDirectorUser.includes(ecstasySuite.PhantomOfficePlaceHeader), false);
+      assert.equal(replayedTurnTwo.plan.gateRejections.length, ecstasySuite.Zero);
+      assert.equal(replayedTurnTwo.sceneState.placeType, ecstasySuite.PlaceGlassOffice);
+      assert.equal(replayedTurnTwo.plan.ambienceGuard, StreetLifeDealer.GuardReason.Ok);
+      assert.equal(replayedTurnTwo.plan.dealtStreetLife.length, ecstasySuite.Five);
+
+      const postMismatchRegenWorld = createEcstasyOfficeWorld();
+      try {
+        const regenBatch = createScriptedOpenRouterClient([
+          { text: buildEcstasyDirectorXml({ sceneChanged: true, placeTag: officePlaceTag, size: TurnSize.Scene }) },
+          buildNarrationStream(ecstasySuite.NarratorProseOffice),
+          { text: buildEcstasyDirectorXml({ sceneChanged: true, location: ecstasySuite.LocationAnnex, placeTag: suburbPlaceTag, size: TurnSize.Scene }) },
+          buildNarrationStream(ecstasySuite.NarratorProseOffice),
+          { text: buildEcstasyDirectorXml({ sceneChanged: false, location: ecstasySuite.LocationOffice, placeTag: glassOfficePlaceTag }) },
+          buildNarrationStream(ecstasySuite.NarratorProseOffice),
+        ], postMismatchRegenWorld.store);
+        const regenEngine = new TurnEngine({
+          store: postMismatchRegenWorld.store,
+          client: regenBatch.client,
+          scribeService: throwingScribe,
+          pedantService: throwingPedant,
+          random: createCyclicRandom(ecstasySuite.RandomValues),
+          modelCatalog: createCatalogStub(),
+        });
+
+        await regenEngine.runTurn({
+          campaignId: postMismatchRegenWorld.campaign.id,
+          text: ecstasySuite.PlayerOpenOfficeText,
+        });
+        const mismatchTurn = await regenEngine.runTurn({
+          campaignId: postMismatchRegenWorld.campaign.id,
+          text: ecstasySuite.PlayerOpenOfficeText,
+        });
+        assert.equal(mismatchTurn.plan.ambienceGuard, StreetLifeDealer.GuardReason.SettingMismatch);
+        assert.equal(mismatchTurn.sceneState.placeType, null);
+
+        postMismatchRegenWorld.store.updateCampaign(postMismatchRegenWorld.campaign.id, {
+          streetLifePools: [
+            {
+              label: ecstasySuite.PlaceGlassOffice,
+              setting: SceneSetting.Indoors,
+              lines: ecstasySuite.GlassOfficeLines,
+            },
+          ],
+        });
+        const regenResult = await regenEngine.regenerateLastTurn({
+          campaignId: postMismatchRegenWorld.campaign.id,
+        });
+        const regenDirectorUser = regenBatch.calls[ecstasySuite.Four].payload.messages[ecstasySuite.One].content;
+        assert.equal(regenDirectorUser.includes(ecstasySuite.PhantomOfficePlaceHeader), false);
+        assert.equal(regenResult.plan.gateRejections.length, ecstasySuite.Zero);
+        assert.equal(regenResult.sceneState.placeType, ecstasySuite.PlaceGlassOffice);
+        assert.equal(regenResult.plan.ambienceGuard, StreetLifeDealer.GuardReason.Ok);
+      } finally {
+        postMismatchRegenWorld.store.close();
+      }
+
+      const emptyMismatchWorld = createEcstasyOfficeWorld();
+      try {
+        const emptyBatch = createScriptedOpenRouterClient([
+          {
+            text: buildEcstasyDirectorXml({
+              sceneChanged: true,
+              busy: BusyLevel.Empty,
+              setting: SceneSetting.Indoors,
+              placeTag: suburbPlaceTag,
+              size: TurnSize.Scene,
+            }),
+          },
+          buildNarrationStream(ecstasySuite.NarratorProseOffice),
+          {
+            text: buildEcstasyDirectorXml({
+              sceneChanged: false,
+              busy: BusyLevel.Sparse,
+              setting: SceneSetting.Indoors,
+              placeTag: officePlaceTag,
+              extraTags: [ecstasySuite.FactStaffReturnTag],
+            }),
+          },
+          buildNarrationStream(ecstasySuite.NarratorProseOffice),
+        ], emptyMismatchWorld.store);
+        const emptyEngine = new TurnEngine({
+          store: emptyMismatchWorld.store,
+          client: emptyBatch.client,
+          scribeService: throwingScribe,
+          pedantService: throwingPedant,
+          random: createCyclicRandom(ecstasySuite.RandomValues),
+          modelCatalog: createCatalogStub(),
+        });
+
+        const emptyMismatched = await emptyEngine.runTurn({
+          campaignId: emptyMismatchWorld.campaign.id,
+          text: ecstasySuite.PlayerEmptyCue,
+        });
+        assert.equal(emptyMismatched.plan.ambienceGuard, StreetLifeDealer.GuardReason.SettingMismatch);
+        assert.equal(emptyMismatched.sceneState.placeType, null);
+
+        const recovered = await emptyEngine.runTurn({
+          campaignId: emptyMismatchWorld.campaign.id,
+          text: ecstasySuite.PlayerSparseReturnCue,
+        });
+        assert.equal(recovered.plan.gateRejections.length, ecstasySuite.Zero);
+        assert.equal(recovered.sceneState.placeType, ecstasySuite.PlaceOffice);
+        assert.equal(recovered.plan.ambienceGuard, StreetLifeDealer.GuardReason.Ok);
+        assert.equal(recovered.plan.dealtStreetLife.length, ecstasySuite.Five);
+      } finally {
+        emptyMismatchWorld.store.close();
+      }
+    } finally {
+      renameWorld.store.close();
     }
   });
 });

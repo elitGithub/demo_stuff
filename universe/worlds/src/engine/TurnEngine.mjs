@@ -20,6 +20,8 @@ import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { ConflictError } from '../store/ConflictError.mjs';
 import { PlainObjectCheck } from '../store/PlainObjectCheck.mjs';
+import { WorldDefaults } from '../store/WorldDefaults.mjs';
+import { AmbienceCadence } from '../store/enums/AmbienceCadence.mjs';
 import { BusyLevel } from '../store/enums/BusyLevel.mjs';
 import { CharacterTier } from '../store/enums/CharacterTier.mjs';
 import { ContentCeiling } from '../store/enums/ContentCeiling.mjs';
@@ -63,6 +65,7 @@ import { SceneRoster } from './SceneRoster.mjs';
 import { SceneWants } from './SceneWants.mjs';
 import { SpeakerLabel } from './SpeakerLabel.mjs';
 import { StorySlice } from './StorySlice.mjs';
+import { StreetLifeDealer } from './StreetLifeDealer.mjs';
 import { WitnessFilter } from './WitnessFilter.mjs';
 import { WorldStateSlice } from './WorldStateSlice.mjs';
 
@@ -174,6 +177,9 @@ export class TurnEngine {
     TimeLabelField: 'timeLabel',
     DayOfWeekField: 'dayOfWeek',
     LocationField: 'location',
+    SettingField: 'setting',
+    EmptyAmbienceStrokes: Object.freeze([]),
+    OpeningAmbienceHeading: 'Ambient background details for this place (weave naturally where they fit; do not list them all mechanically):',
     OperatorEditableSceneFields: Object.freeze([
       'day',
       'timeLabel',
@@ -338,6 +344,7 @@ export class TurnEngine {
   #inFlight = new Set();
   #bookkeepingJobs = new Map();
   #bookkeepingStatus = new Map();
+  #worldDefaults = new WorldDefaults();
 
   /**
    * @param {{store: object, client: object, scribeService: object, pedantService?: object | null, bookPassService?: object | null, worldStateExtractorService?: object | null, brainRoundService?: object | null, random?: () => number, modelCatalog: {contextLength: (modelId: string) => number | null}, replyLog?: {appendTurn: (record: object) => void} | null, serverLog?: {info: (scope: string, fields?: Record<string, unknown>) => void, warn: (scope: string, fields?: Record<string, unknown>) => void, error: (scope: string, fields?: Record<string, unknown>) => void} | null}} [options]
@@ -737,6 +744,7 @@ export class TurnEngine {
         let clockFieldEdited = false;
         let dayOfWeekEdited = false;
         let locationEdited = false;
+        let settingEdited = false;
         for (const fieldName of engineSettings.OperatorEditableSceneFields) {
           const currentValue = currentState[fieldName];
           const afterValue = afterState[fieldName];
@@ -767,11 +775,21 @@ export class TurnEngine {
               dayOfWeekEdited = true;
             } else if (fieldName === engineSettings.LocationField) {
               locationEdited = true;
+            } else if (fieldName === engineSettings.SettingField) {
+              settingEdited = true;
             }
           }
         }
         if (clockFieldEdited) {
           clonedPreState.slotMinutes = engineSettings.Zero;
+        }
+        const placeTypeCleared =
+          (currentState.placeType ?? null) === null && (afterState.placeType ?? null) !== null;
+        if (locationEdited || settingEdited || placeTypeCleared) {
+          clonedPreState.placeType = null;
+          clonedPreState.dealtStreetLife = engineSettings.EmptyAmbienceStrokes;
+          clonedPreState.ambienceDeck = engineSettings.EmptyAmbienceStrokes;
+          clonedPreState.lastTurnAmbience = engineSettings.EmptyAmbienceStrokes;
         }
         if (clockFieldEdited || dayOfWeekEdited || locationEdited) {
           inspectorEditedFields = Object.freeze({
@@ -780,7 +798,22 @@ export class TurnEngine {
             location: locationEdited,
           });
         }
-        effectiveUserPreState = Object.freeze(clonedPreState);
+        const regenCadence = AmbienceCadence.isValid(snapshot.campaign.ambienceCadence)
+          ? snapshot.campaign.ambienceCadence
+          : AmbienceCadence.Default;
+        const regenPools = Array.isArray(snapshot.campaign.streetLifePools)
+          ? snapshot.campaign.streetLifePools
+          : engineSettings.EmptyAmbienceStrokes;
+        const regenInFlashback =
+          clonedPreState.flashback !== null && clonedPreState.flashback !== undefined;
+        effectiveUserPreState = Object.freeze(
+          TurnEngine.#clearStalePreStateAmbience(
+            clonedPreState,
+            regenPools,
+            regenCadence,
+            regenInFlashback,
+          ),
+        );
       }
 
       const profile = CampaignTypeProfile.for(snapshot.campaign.campaignType);
@@ -1096,7 +1129,7 @@ export class TurnEngine {
           ? directorPlan.situation
           : engineSettings.EmptyText;
       let effectiveStyle = SceneStyle.AllValues.includes(nextState.style) ? nextState.style : SceneStyle.None;
-      if (contentCeiling !== ContentCeiling.Explicit && effectiveStyle === SceneStyle.Explicit) {
+      if (!ContentCeiling.allowsExplicit(contentCeiling) && effectiveStyle === SceneStyle.Explicit) {
         effectiveStyle = SceneStyle.Emotional;
       }
 
@@ -1139,6 +1172,12 @@ export class TurnEngine {
         action: ReplyLogAction.RegenerateBeat,
         campaignTitle: campaign.title ?? null,
       });
+      const storedOpeningAmbience = Array.isArray(directorPlan?.dealtStreetLife)
+        ? directorPlan.dealtStreetLife
+        : engineSettings.EmptyAmbienceStrokes;
+      const storedTurnAmbience = Array.isArray(directorPlan?.turnAmbience)
+        ? directorPlan.turnAmbience
+        : engineSettings.EmptyAmbienceStrokes;
       const loggedScene = {
         number: nextState.sceneNumber,
         changed: sceneChanged,
@@ -1147,6 +1186,11 @@ export class TurnEngine {
         day: nextState.day,
         timeLabel: nextState.timeLabel,
         style: nextState.style,
+        placeType: nextState.placeType ?? directorPlan?.placeType ?? null,
+        ambienceGuard: directorPlan?.ambienceGuard ?? null,
+        dealtStreetLife: storedOpeningAmbience.length > engineSettings.Zero
+          ? storedOpeningAmbience
+          : storedTurnAmbience,
       };
       const loggedDirector = directorPlan === null
         ? null
@@ -1388,6 +1432,7 @@ export class TurnEngine {
             nextEncounterNpcs,
             nextState,
             normalizedOocNudge,
+            openingAmbienceStrokes: storedOpeningAmbience,
           });
           const playerVoiceText = this.#buildPlayerVoiceText(
             playerChar,
@@ -3737,7 +3782,46 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{narratorSize?: string, sceneChanged: boolean, profile: Readonly<{usesSoloEncounterSlots: boolean, usesEncounterNpcs: boolean}>, mode: string, narratorDirective: string, arrivingNonPlayerSet: ReadonlySet<string>, nonArchivedById: ReadonlyMap<string, object>, encounterAccepted: boolean, encounterBrief: string, arrivedEncounterNpcs: ReadonlyArray<object>, remoteConnectedEncounterNpcs: ReadonlyArray<object>, leftEncounterNpcs: ReadonlyArray<object>, walkOnDirections: ReadonlyArray<{name: string, handle: string, beatGoal: string}>, nextEncounterNpcs: ReadonlyArray<object>, nextState: object, normalizedOocNudge: string | null}} options
+   * @param {object} state
+   * @param {ReadonlyArray<{label: string, setting: string, lines: ReadonlyArray<string>}>} streetLifePools
+   * @param {string} ambienceCadence
+   * @param {boolean} inFlashback
+   * @returns {object}
+   * @throws {TypeError}
+   */
+  static #clearStalePreStateAmbience(state, streetLifePools, ambienceCadence, inFlashback) {
+    const engineSettings = TurnEngine.Settings;
+    if (
+      typeof state.placeType !== engineSettings.StringType ||
+      state.placeType.trim().length === engineSettings.Zero
+    ) {
+      return state;
+    }
+    const matchedPool = StreetLifeDealer.matchPool(streetLifePools, state.placeType);
+    const settingConflicts =
+      matchedPool !== null &&
+      state.setting !== null &&
+      state.setting !== undefined &&
+      matchedPool.setting !== state.setting;
+    if (
+      inFlashback ||
+      ambienceCadence === AmbienceCadence.Off ||
+      matchedPool === null ||
+      settingConflicts
+    ) {
+      return Object.freeze({
+        ...state,
+        placeType: null,
+        dealtStreetLife: engineSettings.EmptyAmbienceStrokes,
+        ambienceDeck: engineSettings.EmptyAmbienceStrokes,
+        lastTurnAmbience: engineSettings.EmptyAmbienceStrokes,
+      });
+    }
+    return state;
+  }
+
+  /**
+   * @param {{narratorSize?: string, sceneChanged: boolean, profile: Readonly<{usesSoloEncounterSlots: boolean, usesEncounterNpcs: boolean}>, mode: string, narratorDirective: string, arrivingNonPlayerSet: ReadonlySet<string>, nonArchivedById: ReadonlyMap<string, object>, encounterAccepted: boolean, encounterBrief: string, arrivedEncounterNpcs: ReadonlyArray<object>, remoteConnectedEncounterNpcs: ReadonlyArray<object>, leftEncounterNpcs: ReadonlyArray<object>, walkOnDirections: ReadonlyArray<{name: string, handle: string, beatGoal: string}>, nextEncounterNpcs: ReadonlyArray<object>, nextState: object, normalizedOocNudge: string | null, openingAmbienceStrokes?: ReadonlyArray<string>}} options
    * @returns {Readonly<{direction: string, size: string, named: boolean}>}
    * @throws {TypeError}
    */
@@ -3758,6 +3842,7 @@ export class TurnEngine {
     nextEncounterNpcs,
     nextState,
     normalizedOocNudge,
+    openingAmbienceStrokes = TurnEngine.Settings.EmptyAmbienceStrokes,
   }) {
     const engineSettings = TurnEngine.Settings;
     const hasWalkOnDirections = walkOnDirections.length > engineSettings.Zero;
@@ -3840,6 +3925,14 @@ export class TurnEngine {
         (nextState.sceneType === SceneType.Private || nextState.busyLevel === BusyLevel.Empty)
       ) {
         directionParts.push(engineSettings.EnsembleQuietRoomNote);
+      }
+    }
+    if (Array.isArray(openingAmbienceStrokes) && openingAmbienceStrokes.length > engineSettings.Zero) {
+      const ambienceLines = openingAmbienceStrokes
+        .filter((stroke) => typeof stroke === engineSettings.StringType && stroke.trim().length > engineSettings.Zero)
+        .map((stroke) => `${engineSettings.WalkOnBeatBulletPrefix}${stroke.trim()}`);
+      if (ambienceLines.length > engineSettings.Zero) {
+        directionParts.push([engineSettings.OpeningAmbienceHeading, ...ambienceLines].join(engineSettings.LineSeparator));
       }
     }
     if (normalizedOocNudge !== null) {
@@ -5801,6 +5894,16 @@ export class TurnEngine {
           : effectivePreState.location,
         busyLevel: headerLocationChanged ? null : (effectivePreState.busyLevel ?? null),
         setting: headerLocationChanged ? null : (effectivePreState.setting ?? null),
+        placeType: headerLocationChanged ? null : (effectivePreState.placeType ?? null),
+        dealtStreetLife: headerLocationChanged
+          ? engineSettings.EmptyAmbienceStrokes
+          : (effectivePreState.dealtStreetLife ?? engineSettings.EmptyAmbienceStrokes),
+        ambienceDeck: headerLocationChanged
+          ? engineSettings.EmptyAmbienceStrokes
+          : (effectivePreState.ambienceDeck ?? engineSettings.EmptyAmbienceStrokes),
+        lastTurnAmbience: headerLocationChanged
+          ? engineSettings.EmptyAmbienceStrokes
+          : (effectivePreState.lastTurnAmbience ?? engineSettings.EmptyAmbienceStrokes),
         facts: headerLocationChanged ? Object.freeze([]) : (effectivePreState.facts ?? Object.freeze([])),
         activeWalkOns: Object.freeze([]),
       });
@@ -5982,6 +6085,46 @@ export class TurnEngine {
           includeIds: true,
           includeHiddenTag: true,
         }).relationsLines.join(engineSettings.LineSeparator);
+    const ambienceCadence = AmbienceCadence.isValid(campaign.ambienceCadence)
+      ? campaign.ambienceCadence
+      : AmbienceCadence.Default;
+    const streetLifePools = Array.isArray(campaign.streetLifePools)
+      ? campaign.streetLifePools
+      : engineSettings.EmptyAmbienceStrokes;
+    effectivePreState = TurnEngine.#clearStalePreStateAmbience(
+      effectivePreState,
+      streetLifePools,
+      ambienceCadence,
+      inFlashback,
+    );
+    let turnDeal = null;
+    let turnAmbienceStrokes = engineSettings.EmptyAmbienceStrokes;
+    if (
+      !inFlashback &&
+      ambienceCadence !== AmbienceCadence.Off &&
+      typeof effectivePreState.placeType === engineSettings.StringType &&
+      effectivePreState.placeType.trim().length > engineSettings.Zero &&
+      streetLifePools.length > engineSettings.Zero
+    ) {
+      const prePlacePool = StreetLifeDealer.matchPool(streetLifePools, effectivePreState.placeType);
+      turnDeal = StreetLifeDealer.dealTurn({
+        pool: prePlacePool,
+        setting: effectivePreState.setting ?? null,
+        busyLevel: effectivePreState.busyLevel ?? null,
+        remainingDeck: Array.isArray(effectivePreState.ambienceDeck)
+          ? effectivePreState.ambienceDeck
+          : engineSettings.EmptyAmbienceStrokes,
+        lastTurnStrokes: Array.isArray(effectivePreState.lastTurnAmbience)
+          ? effectivePreState.lastTurnAmbience
+          : engineSettings.EmptyAmbienceStrokes,
+        count: this.#worldDefaults.turnDealCount,
+        random: this.#random,
+      });
+      if (turnDeal.guardReason === StreetLifeDealer.GuardReason.Ok) {
+        turnAmbienceStrokes = turnDeal.dealt;
+      }
+    }
+
     const baseDirectorOptions = {
       campaign,
       characters: allCharacters,
@@ -6009,6 +6152,9 @@ export class TurnEngine {
       priorSituation,
       flashbackFrame: directorFlashbackFrame,
       nextUniqueSceneNumber,
+      streetLifePools,
+      ambienceCadence,
+      turnAmbienceStrokes,
       model: directorModel,
       client: this.#client,
       temperature: settings.sampling.director.temperature,
@@ -6235,6 +6381,9 @@ export class TurnEngine {
           ...plan,
           sceneChanged: false,
           location: effectivePreState.location,
+          placeType: effectivePreState.placeType ?? null,
+          placeTypeExplicitNone: false,
+          placeTypeInvalid: false,
         },
         inFlashback,
       });
@@ -6242,6 +6391,8 @@ export class TurnEngine {
         ...clampedGate,
         sceneChanged: false,
         nextLocation: effectivePreState.location,
+        nextSetting: effectivePreState.setting ?? null,
+        nextBusyLevel: effectivePreState.busyLevel ?? null,
       });
     }
     const effectiveSceneType = clampPairedRelocation
@@ -6303,6 +6454,93 @@ export class TurnEngine {
         characterId: merge.characterId,
       }),
     })));
+    const locationChanged =
+      gateResult.nextLocation.trim().toLowerCase() !== preState.location.trim().toLowerCase();
+    const prePlaceType = effectivePreState.placeType ?? null;
+    let nextPlaceType = null;
+    let openingDealt = engineSettings.EmptyAmbienceStrokes;
+    let effectiveTurnAmbience = engineSettings.EmptyAmbienceStrokes;
+    let nextDeck = engineSettings.EmptyAmbienceStrokes;
+    let nextLastTurn = engineSettings.EmptyAmbienceStrokes;
+    let ambienceGuard = StreetLifeDealer.GuardReason.NoPool;
+
+    if (inFlashback) {
+      ambienceGuard = StreetLifeDealer.GuardReason.Flashback;
+    } else if (ambienceCadence === AmbienceCadence.Off) {
+      ambienceGuard = StreetLifeDealer.GuardReason.Disabled;
+    } else if (gateResult.nextPlaceType === null) {
+      ambienceGuard = StreetLifeDealer.GuardReason.NoPool;
+    } else if (
+      gateResult.sceneChanged ||
+      locationChanged ||
+      prePlaceType === null ||
+      gateResult.nextPlaceType !== prePlaceType
+    ) {
+      const openingPool = StreetLifeDealer.matchPool(streetLifePools, gateResult.nextPlaceType);
+      const openingDeal = StreetLifeDealer.dealOpening({
+        pool: openingPool,
+        setting: gateResult.nextSetting ?? null,
+        busyLevel: gateResult.nextBusyLevel ?? null,
+        count: this.#worldDefaults.openingDealCount,
+        random: this.#random,
+      });
+      ambienceGuard = openingDeal.guardReason;
+      if (
+        openingDeal.guardReason === StreetLifeDealer.GuardReason.SettingMismatch ||
+        openingDeal.guardReason === StreetLifeDealer.GuardReason.NoPool
+      ) {
+        nextPlaceType = null;
+      } else {
+        nextPlaceType = gateResult.nextPlaceType;
+        openingDealt = openingDeal.dealt;
+        nextDeck = openingDeal.remainingDeck;
+        nextLastTurn = openingDeal.dealt;
+      }
+    } else {
+      const activePool = StreetLifeDealer.matchPool(streetLifePools, gateResult.nextPlaceType);
+      const postGuard = StreetLifeDealer.evaluateGuard({
+        pool: activePool,
+        setting: gateResult.nextSetting ?? null,
+        busyLevel: gateResult.nextBusyLevel ?? null,
+      });
+      if (
+        postGuard === StreetLifeDealer.GuardReason.Ok &&
+        turnDeal !== null &&
+        turnDeal.guardReason === StreetLifeDealer.GuardReason.Ok
+      ) {
+        nextPlaceType = gateResult.nextPlaceType;
+        effectiveTurnAmbience = turnDeal.dealt;
+        nextDeck = turnDeal.remainingDeck;
+        nextLastTurn = turnDeal.dealt;
+        ambienceGuard = StreetLifeDealer.GuardReason.Ok;
+      } else if (
+        postGuard === StreetLifeDealer.GuardReason.SettingMismatch ||
+        postGuard === StreetLifeDealer.GuardReason.NoPool
+      ) {
+        nextPlaceType = null;
+        ambienceGuard = postGuard;
+      } else {
+        nextPlaceType = gateResult.nextPlaceType;
+        nextDeck = Array.isArray(effectivePreState.ambienceDeck)
+          ? effectivePreState.ambienceDeck
+          : engineSettings.EmptyAmbienceStrokes;
+        nextLastTurn = Array.isArray(effectivePreState.lastTurnAmbience)
+          ? effectivePreState.lastTurnAmbience
+          : engineSettings.EmptyAmbienceStrokes;
+        ambienceGuard = postGuard !== StreetLifeDealer.GuardReason.Ok
+          ? postGuard
+          : (turnDeal !== null ? turnDeal.guardReason : StreetLifeDealer.GuardReason.NoPool);
+      }
+    }
+
+    const nextDealtStreetLife = openingDealt.length > engineSettings.Zero
+      ? openingDealt
+      : (
+          gateResult.sceneChanged || locationChanged || nextPlaceType === null
+            ? engineSettings.EmptyAmbienceStrokes
+            : (effectivePreState.dealtStreetLife ?? engineSettings.EmptyAmbienceStrokes)
+        );
+
     const gatedPlanPayload = {
       ...plan,
       sceneChanged: gateResult.sceneChanged,
@@ -6319,13 +6557,17 @@ export class TurnEngine {
       writtenCastIds: finalRosterResult.writtenCastIds,
       mergedWalkOns,
       gateRejections: allRejectedChanges,
+      placeType: nextPlaceType,
+      dealtStreetLife: openingDealt,
+      turnAmbience: effectiveTurnAmbience,
+      ambienceGuard,
       ...(isStandaloneContinue ? { continueScene: true, includePlayer: effectiveIncludePlayer } : {}),
     };
     const gatedPlan = Object.freeze(gatedPlanPayload);
 
     let carriedPin = gateResult.sceneChanged ? null : (preState.pinnedStyle ?? null);
     let effectiveStyle = carriedPin !== null ? carriedPin : plan.style;
-    if (contentCeiling !== ContentCeiling.Explicit && effectiveStyle === SceneStyle.Explicit) {
+    if (!ContentCeiling.allowsExplicit(contentCeiling) && effectiveStyle === SceneStyle.Explicit) {
       effectiveStyle = SceneStyle.Emotional;
       carriedPin = null;
     }
@@ -6344,6 +6586,10 @@ export class TurnEngine {
       offscreenNotes: finalNextOffscreenNotes,
       busyLevel: gateResult.nextBusyLevel,
       setting: gateResult.nextSetting,
+      placeType: nextPlaceType,
+      dealtStreetLife: nextDealtStreetLife,
+      ambienceDeck: nextDeck,
+      lastTurnAmbience: nextLastTurn,
       facts: gateResult.nextFacts,
       style: effectiveStyle,
       pinnedStyle: carriedPin,
@@ -6359,6 +6605,11 @@ export class TurnEngine {
       day: nextState.day,
       timeLabel: nextState.timeLabel,
       style: nextState.style,
+      placeType: nextState.placeType,
+      ambienceGuard,
+      dealtStreetLife: openingDealt.length > engineSettings.Zero
+        ? openingDealt
+        : effectiveTurnAmbience,
     };
     loggedDirector = {
       missed: plan.directorMissed,
@@ -6556,6 +6807,7 @@ export class TurnEngine {
         nextEncounterNpcs,
         nextState,
         normalizedOocNudge,
+        openingAmbienceStrokes: openingDealt,
       });
       const userTurnText = inSceneUserTurnLines.join(engineSettings.LineSeparator);
       const playerVoiceText = this.#buildPlayerVoiceText(

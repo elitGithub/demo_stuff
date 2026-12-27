@@ -5,6 +5,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { BrainRoundService } from '../src/brain/BrainRoundService.mjs';
 import { CharacterBrain } from '../src/engine/CharacterBrain.mjs';
+import { StreetLifeDealer } from '../src/engine/StreetLifeDealer.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { CampaignGeneratorService } from '../src/generator/CampaignGeneratorService.mjs';
 import { ZetaPlotStructurer } from '../src/import/ZetaPlotStructurer.mjs';
@@ -574,6 +575,9 @@ describe('TurnEngine reply log correlation & summary records', () => {
       day: Suite.DayOne,
       timeLabel: Suite.TimeLabel,
       style: SceneStyle.Tension,
+      placeType: null,
+      ambienceGuard: StreetLifeDealer.GuardReason.NoPool,
+      dealtStreetLife: Suite.EmptyArray,
     });
     assert.deepEqual(playTurnRecord.director, {
       missed: false,

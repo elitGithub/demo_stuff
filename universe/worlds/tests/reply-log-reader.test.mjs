@@ -1309,4 +1309,46 @@ describe('ReplyLogReader', () => {
     assert.ok(withThinkingOutput.includes(ReplyLogReader.Settings.ThinkingLabel));
     assert.ok(withThinkingOutput.includes(READER_SUITE.ExpectedSailResearchTokensSuffix));
   });
+
+  it('appends place=<placeType> to scene summaries only when placeType is a non-empty string', (testContext) => {
+    const placeSuite = Object.freeze({
+      PlaceTypeOffice: 'Office',
+      ExpectedPlaceFragment: ' | place=Office',
+      UnexpectedPlacePrefix: ' | place=',
+      RunIdTwo: 'run-place-null',
+      TurnSeqFifteen: 15,
+    });
+    const logDir = createTempDir(testContext);
+    writeJsonlFile(path.join(logDir, READER_SUITE.CampaignAlphaFile), [
+      buildTurnRecord({
+        scene: {
+          ...buildTurnRecord().scene,
+          placeType: placeSuite.PlaceTypeOffice,
+        },
+      }),
+      buildTurnRecord({
+        runId: placeSuite.RunIdTwo,
+        turnSeq: placeSuite.TurnSeqFifteen,
+        scene: {
+          ...buildTurnRecord().scene,
+          placeType: null,
+        },
+      }),
+    ]);
+
+    const reader = new ReplyLogReader({ logDir });
+    const timeline = reader.queryCampaign(READER_SUITE.CampaignAlphaId);
+    const plainLines = ReplyLogReader.formatTimeline(timeline).split(READER_SUITE.Newline);
+    const officeHeader = plainLines.find((line) => line.includes(placeSuite.ExpectedPlaceFragment));
+    assert.ok(officeHeader !== undefined);
+
+    const turnFifteenHeader = plainLines.find(
+      (line) => line.includes(`${ReplyLogReader.Settings.TurnHeaderPrefix}${placeSuite.TurnSeqFifteen}`),
+    );
+    assert.ok(turnFifteenHeader !== undefined);
+    assert.equal(turnFifteenHeader.includes(placeSuite.UnexpectedPlacePrefix), false);
+
+    const markdownOutput = ReplyLogReader.formatTimeline(timeline, { markdown: true });
+    assert.equal(markdownOutput.includes(placeSuite.ExpectedPlaceFragment), true);
+  });
 });

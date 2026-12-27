@@ -3,7 +3,7 @@
 Date: 2026-12-26
 Design spec: `docs/superpowers/specs/2026-12-26-story-reminder-assistant-design.md` (Draft 2, Approved 2026-12-26)
 Scope: `universe/worlds`
-Status: Approved (2026-12-27); Task 1 Fix Round 1 In Progress (approved by operator; fixing 3H/1M/5L + code-law hits); Tasks 2–3 Pending
+Status: Approved (2026-12-27); Task 1 Done (`fc08a3f` + Fix Rounds 1–2 ready); Task 2 In Progress; Task 3 Pending
 
 ---
 

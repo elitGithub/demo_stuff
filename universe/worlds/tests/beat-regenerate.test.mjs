@@ -5,6 +5,7 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { CampaignLines } from '../src/engine/CampaignLines.mjs';
 import { CharacterBrain } from '../src/engine/CharacterBrain.mjs';
+import { StreetLifeDealer } from '../src/engine/StreetLifeDealer.mjs';
 import { ToneBlock } from '../src/engine/ToneBlock.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { DegenerateOutputError } from '../src/openrouter/DegenerateOutputError.mjs';
@@ -1828,6 +1829,204 @@ describe('TurnEngine.regenerateBeat', () => {
       } finally {
         store.close();
       }
+    }
+  });
+
+  it('preserves opening dealtStreetLife on opening-turn Narrator regenerate, omits it on Turn 2 regenerate, and handles null directorPlan safely', async () => {
+    const ambienceRegenSuite = Object.freeze({
+      TempDirPrefix: 'worlds-beat-regen-ambience-',
+      PlaceOffice: 'Office',
+      OpeningStrokeOne: 'Keyboards clack across the open-plan floor.',
+      OpeningStrokeTwo: 'An espresso machine hisses by the break counter.',
+      TurnTwoStroke: 'Elevator doors chime down the hall.',
+      NarratorRewrittenText: 'Soft humming rises from the glass corridor.',
+      UserPromptTurnTwo: 'I check the clipboard again.',
+      NullPlanNarratorText: 'Rain streaks the outer glass.',
+    });
+
+    const openingFixture = createEnsembleStoreFixture();
+    const openingLogDir = fs.mkdtempSync(path.join(os.tmpdir(), ambienceRegenSuite.TempDirPrefix));
+    tempDirs.push(openingLogDir);
+    try {
+      const { store, campaign, player, taryn } = openingFixture;
+      const openingScene = {
+        ...campaign.sceneState,
+        presentIds: [player.id, taryn.id],
+        placeType: ambienceRegenSuite.PlaceOffice,
+        dealtStreetLife: [ambienceRegenSuite.OpeningStrokeOne, ambienceRegenSuite.OpeningStrokeTwo],
+        ambienceDeck: [ambienceRegenSuite.TurnTwoStroke],
+        lastTurnAmbience: [ambienceRegenSuite.OpeningStrokeOne, ambienceRegenSuite.OpeningStrokeTwo],
+      };
+      const openingCommit = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: SUITE.UserTurnOneText,
+          sceneNumber: SUITE.One,
+          witnessIds: [player.id, taryn.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: player.id,
+          speakerName: player.name,
+          text: SUITE.UserTurnOneText,
+          witnessIds: [player.id, taryn.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: SUITE.NarratorTextOne,
+          sceneNumber: SUITE.One,
+          witnessIds: [player.id, taryn.id],
+          directorPlan: {
+            sceneChanged: true,
+            narratorDirective: SUITE.NarratorTextOne,
+            narratorSize: TurnSize.Scene,
+            situation: SUITE.Premise,
+            placeType: ambienceRegenSuite.PlaceOffice,
+            dealtStreetLife: [ambienceRegenSuite.OpeningStrokeOne, ambienceRegenSuite.OpeningStrokeTwo],
+            turnAmbience: [],
+            ambienceGuard: StreetLifeDealer.GuardReason.Ok,
+            responders: [],
+          },
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: SpeakerType.label(SpeakerType.Narrator),
+            text: SUITE.NarratorTextOne,
+            witnessIds: [player.id, taryn.id],
+          },
+        ],
+        nextSceneState: openingScene,
+        sceneStateBefore: campaign.sceneState,
+      });
+
+      const openingPrompts = [];
+      const openingClient = createMindReplyClient(ambienceRegenSuite.NarratorRewrittenText, openingPrompts);
+      const openingCatalog = createFakeModelCatalog().catalog;
+      const openingReplyLog = new ReplyLog({ logDir: openingLogDir });
+      const openingEngine = new TurnEngine({
+        store,
+        client: openingClient,
+        scribeService: new ScribeService({ store, client: openingClient, modelCatalog: openingCatalog }),
+        modelCatalog: openingCatalog,
+        replyLog: openingReplyLog,
+      });
+
+      await openingEngine.regenerateBeat({
+        campaignId: campaign.id,
+        beatId: openingCommit.assistantTurn.beats[SUITE.Zero].id,
+      });
+
+      assert.equal(openingPrompts.length, SUITE.One);
+      assert.equal(openingPrompts[SUITE.Zero].includes(TurnEngine.Settings.OpeningAmbienceHeading), true);
+      assert.equal(openingPrompts[SUITE.Zero].includes(ambienceRegenSuite.OpeningStrokeOne), true);
+      assert.equal(openingPrompts[SUITE.Zero].includes(ambienceRegenSuite.OpeningStrokeTwo), true);
+
+      const turnTwoCommit = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: ambienceRegenSuite.UserPromptTurnTwo,
+          sceneNumber: SUITE.One,
+          witnessIds: [player.id, taryn.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: player.id,
+          speakerName: player.name,
+          text: ambienceRegenSuite.UserPromptTurnTwo,
+          witnessIds: [player.id, taryn.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: SUITE.NarratorTextOne,
+          sceneNumber: SUITE.One,
+          witnessIds: [player.id, taryn.id],
+          directorPlan: {
+            sceneChanged: false,
+            narratorDirective: SUITE.NarratorTextOne,
+            narratorSize: TurnSize.Beat,
+            situation: SUITE.Premise,
+            placeType: ambienceRegenSuite.PlaceOffice,
+            dealtStreetLife: [],
+            turnAmbience: [ambienceRegenSuite.TurnTwoStroke],
+            ambienceGuard: StreetLifeDealer.GuardReason.Ok,
+            responders: [],
+          },
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: SpeakerType.label(SpeakerType.Narrator),
+            text: SUITE.NarratorTextOne,
+            witnessIds: [player.id, taryn.id],
+          },
+        ],
+        nextSceneState: openingScene,
+        sceneStateBefore: openingScene,
+      });
+
+      const turnTwoPrompts = [];
+      const turnTwoClient = createMindReplyClient(ambienceRegenSuite.NarratorRewrittenText, turnTwoPrompts);
+      const turnTwoEngine = buildScribedEngine(store, turnTwoClient);
+      await turnTwoEngine.regenerateBeat({
+        campaignId: campaign.id,
+        beatId: turnTwoCommit.assistantTurn.beats[SUITE.Zero].id,
+      });
+
+      assert.equal(turnTwoPrompts.length, SUITE.One);
+      assert.equal(turnTwoPrompts[SUITE.Zero].includes(TurnEngine.Settings.OpeningAmbienceHeading), false);
+      assert.equal(turnTwoPrompts[SUITE.Zero].includes(ambienceRegenSuite.OpeningStrokeOne), false);
+
+      const nullPlanCommit = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: ambienceRegenSuite.UserPromptTurnTwo,
+          sceneNumber: SUITE.One,
+          witnessIds: [player.id, taryn.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: player.id,
+          speakerName: player.name,
+          text: ambienceRegenSuite.UserPromptTurnTwo,
+          witnessIds: [player.id, taryn.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: SUITE.NarratorTextOne,
+          sceneNumber: SUITE.One,
+          witnessIds: [player.id, taryn.id],
+          directorPlan: null,
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: SpeakerType.label(SpeakerType.Narrator),
+            text: SUITE.NarratorTextOne,
+            witnessIds: [player.id, taryn.id],
+          },
+        ],
+        nextSceneState: openingScene,
+        sceneStateBefore: openingScene,
+      });
+
+      const nullPlanPrompts = [];
+      const nullPlanClient = createMindReplyClient(ambienceRegenSuite.NullPlanNarratorText, nullPlanPrompts);
+      const nullPlanEngine = buildScribedEngine(store, nullPlanClient);
+      const nullPlanOutcome = await nullPlanEngine.regenerateBeat({
+        campaignId: campaign.id,
+        beatId: nullPlanCommit.assistantTurn.beats[SUITE.Zero].id,
+      });
+      assert.equal(nullPlanOutcome.assistantTurn.beats[SUITE.Zero].text, ambienceRegenSuite.NullPlanNarratorText);
+      assert.equal(nullPlanPrompts[SUITE.Zero].includes(TurnEngine.Settings.OpeningAmbienceHeading), false);
+    } finally {
+      openingFixture.store.close();
     }
   });
 });

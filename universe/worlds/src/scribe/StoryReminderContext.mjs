@@ -31,7 +31,6 @@ export class StoryReminderContext {
     Zero: 0,
     One: 1,
     Two: 2,
-    Three: 3,
     ContextRadius: 2,
     CharacterPageSize: 50,
     MaxCatalogSummaryLength: 100,
@@ -47,9 +46,7 @@ export class StoryReminderContext {
     EmptyText: '',
     Space: ' ',
     LineSeparator: '\n',
-    SectionSeparator: '\n\n',
     CommaSpace: ', ',
-    Colon: ':',
     ColonSpace: ': ',
     PipeSeparator: ' | ',
     BulletPrefix: '- ',
@@ -138,7 +135,8 @@ export class StoryReminderContext {
       EndedReasonPrefix: ' — ended: ',
       ClosedHowPrefix: ' — resolved: ',
       ConsequencePrefix: ' | Consequence: ',
-      ScenePrefix: 'Scene ',
+      DayPrefix: 'Day ',
+      SceneWithPrefix: ' (with ',
       NightPrefix: 'Night: ',
       NpcRole: 'role',
       NpcSpecies: 'species',
@@ -309,6 +307,12 @@ export class StoryReminderContext {
      */
     get WhitespacePattern() {
       return /\s+/g;
+    },
+    /**
+     * @returns {RegExp}
+     */
+    get WordTokenPattern() {
+      return /[\p{L}\p{N}]+/gu;
     },
   });
 
@@ -652,9 +656,11 @@ export class StoryReminderContext {
     }
 
     let scribeState = null;
+    let scribeLog = null;
     if (isEnsemble) {
       const loaded = scribeService.loadState(campaign.id);
       scribeState = loaded.state;
+      scribeLog = loaded.log ?? null;
     }
 
     const survivingSubjects = scribeState !== null && Array.isArray(scribeState.subjects)
@@ -751,6 +757,7 @@ export class StoryReminderContext {
 
     const visibilityFlags = { includeSecrets, isEnsemble, playerCharacter };
     const visibleTurnIdBySeq = new Map();
+    const baseWitnessedSeqs = new Set();
     for (const turn of allTranscriptTurns) {
       let turnVisible;
       if (includeSecrets) {
@@ -762,10 +769,8 @@ export class StoryReminderContext {
       }
       if (turnVisible) {
         visibleTurnIdBySeq.set(turn.seq, turn.id);
+        baseWitnessedSeqs.add(turn.seq);
       }
-    }
-    if (contextWindow !== null && contextWindow.targetTurn !== null) {
-      visibleTurnIdBySeq.set(contextWindow.targetTurn.seq, contextWindow.targetTurn.id);
     }
 
     const localContextLinesList = [];
@@ -781,6 +786,9 @@ export class StoryReminderContext {
         });
         if (lines.length === settings.Zero) {
           continue;
+        }
+        if (isTarget) {
+          visibleTurnIdBySeq.set(windowTurn.seq, windowTurn.id);
         }
         const flashbackPrefix = typeof windowTurn.flashbackId === types.String && windowTurn.flashbackId.length > settings.Zero
           ? settings.Labels.FlashbackPrefix
@@ -866,13 +874,55 @@ export class StoryReminderContext {
     if (scribeState !== null) {
       const factsById = new Map(scribeState.facts.map((fact) => [fact.id, fact]));
 
-      const mergedLabelsBySurvivor = new Map();
+      const hiddenMergedSubjectIds = new Set();
+      if (!includeSecrets && scribeLog !== null && Array.isArray(scribeLog.entries)) {
+        for (const logEntry of scribeLog.entries) {
+          if (logEntry === null || typeof logEntry !== types.Object || logEntry.withdrawn === true || !Array.isArray(logEntry.operations)) {
+            continue;
+          }
+          for (const operation of logEntry.operations) {
+            if (operation === null || typeof operation !== types.Object || typeof operation.other !== types.String) {
+              continue;
+            }
+            if (operation.type === ScribeAnswer.Type.Alias) {
+              const mergeVisible = StoryReminderContext.#isPositionVisible(
+                operation.cite,
+                operation.position,
+                positionContext,
+              );
+              if (!mergeVisible) {
+                hiddenMergedSubjectIds.add(operation.other);
+              }
+            } else if (operation.type === ScribeAnswer.Type.Fact && typeof operation.fact === types.String) {
+              const mergeFact = factsById.get(operation.fact);
+              if (mergeFact === undefined || !ScribeKnowledge.knows(scribeState, playerSubjectId, mergeFact)) {
+                hiddenMergedSubjectIds.add(operation.other);
+              }
+            }
+          }
+        }
+      }
+
+      const mergedSubjectsBySurvivor = new Map();
       for (const subject of scribeState.subjects) {
         if (subject.mergedInto !== null && typeof subject.label === types.String && subject.label.length > settings.Zero) {
           const survivorId = ScribeKnowledge.survivor(scribeState, subject.mergedInto);
-          const bucket = mergedLabelsBySurvivor.get(survivorId) ?? [];
+          if (!includeSecrets && hiddenMergedSubjectIds.has(subject.id)) {
+            const hiddenSet = invisibleAliasNamesBySubjectId.get(survivorId) ?? new Set();
+            for (const rawHiddenName of [subject.label, subject.name]) {
+              if (typeof rawHiddenName === types.String) {
+                const normHidden = ScribeText.normaliseName(rawHiddenName);
+                if (normHidden.length > settings.Zero) {
+                  hiddenSet.add(normHidden);
+                }
+              }
+            }
+            invisibleAliasNamesBySubjectId.set(survivorId, hiddenSet);
+            continue;
+          }
+          const bucket = mergedSubjectsBySurvivor.get(survivorId) ?? [];
           bucket.push(subject.label);
-          mergedLabelsBySurvivor.set(survivorId, bucket);
+          mergedSubjectsBySurvivor.set(survivorId, bucket);
         }
       }
 
@@ -1033,22 +1083,7 @@ export class StoryReminderContext {
         const aliases = [];
         const visibleAkaNorms = new Set();
         const invisibleAkaNorms = new Set();
-        const nonFactAliasNorms = new Set();
-
-        for (const rawName of [
-          ...(mergedLabelsBySurvivor.get(subject.id) ?? []),
-          ...(visibleStateAliasesBySurvivor.get(subject.id) ?? []),
-        ]) {
-          const trimmed = rawName.trim();
-          const norm = ScribeText.normaliseName(trimmed);
-          if (norm.length > settings.Zero) {
-            nonFactAliasNorms.add(norm);
-          }
-          if (trimmed.length > settings.Zero && !canonicalNorms.has(norm) && !seenAliases.has(norm)) {
-            seenAliases.add(norm);
-            aliases.push(trimmed);
-          }
-        }
+        const visibleStateAliasNorms = new Set();
 
         for (const akaFact of akaFactsBySurvivor.get(subject.id) ?? []) {
           const visible = includeSecrets || ScribeKnowledge.knows(scribeState, playerSubjectId, akaFact);
@@ -1070,7 +1105,36 @@ export class StoryReminderContext {
           }
         }
 
+        for (const rawName of visibleStateAliasesBySurvivor.get(subject.id) ?? []) {
+          const trimmed = rawName.trim();
+          const norm = ScribeText.normaliseName(trimmed);
+          if (norm.length > settings.Zero) {
+            visibleStateAliasNorms.add(norm);
+          }
+          if (trimmed.length > settings.Zero && !canonicalNorms.has(norm) && !seenAliases.has(norm)) {
+            seenAliases.add(norm);
+            aliases.push(trimmed);
+          }
+        }
+
         const hiddenAliasNorms = invisibleAliasNamesBySubjectId.get(subject.id);
+        for (const rawName of mergedSubjectsBySurvivor.get(subject.id) ?? []) {
+          const trimmed = rawName.trim();
+          const norm = ScribeText.normaliseName(trimmed);
+          if (!includeSecrets) {
+            const isHidden =
+              invisibleAkaNorms.has(norm) ||
+              (hiddenAliasNorms !== undefined && hiddenAliasNorms.has(norm));
+            if (isHidden && !visibleAkaNorms.has(norm) && !visibleStateAliasNorms.has(norm)) {
+              continue;
+            }
+          }
+          if (trimmed.length > settings.Zero && !canonicalNorms.has(norm) && !seenAliases.has(norm)) {
+            seenAliases.add(norm);
+            aliases.push(trimmed);
+          }
+        }
+
         if (Array.isArray(subject.aka)) {
           for (const rawAka of subject.aka) {
             if (typeof rawAka !== types.String || rawAka.trim().length === settings.Zero) {
@@ -1083,7 +1147,7 @@ export class StoryReminderContext {
               if (
                 (invisibleAkaNorms.has(norm) || hiddenByAlias) &&
                 !visibleAkaNorms.has(norm) &&
-                !nonFactAliasNorms.has(norm) &&
+                !visibleStateAliasNorms.has(norm) &&
                 !canonicalNorms.has(norm)
               ) {
                 continue;
@@ -1099,25 +1163,91 @@ export class StoryReminderContext {
       }
 
       for (const scene of scribeState.scenes ?? []) {
-        const sceneVisible =
-          includeSecrets ||
-          ScribeKnowledge.open(scene) ||
-          (
-            playerSubjectId !== null &&
-            Array.isArray(scene.present) &&
-            scene.present.some((entry) => ScribeKnowledge.survivor(scribeState, entry.subject) === playerSubjectId)
-          );
-        if (!sceneVisible) {
-          continue;
-        }
-        visibleScenes.push(scene);
-        if (Array.isArray(scene.present)) {
-          for (const entry of scene.present) {
+        const scenePresent = Array.isArray(scene.present) ? scene.present : [];
+        if (includeSecrets) {
+          visibleScenes.push(Object.freeze({ scene, sanitizedSummary: null }));
+          for (const entry of scenePresent) {
             if (typeof entry.subject === types.String && entry.subject.length > settings.Zero) {
               introducedSubjectIds.add(ScribeKnowledge.survivor(scribeState, entry.subject));
             }
           }
+          continue;
         }
+        if (playerCharacter === null) {
+          if (!ScribeKnowledge.open(scene)) {
+            continue;
+          }
+          visibleScenes.push(Object.freeze({ scene, sanitizedSummary: null }));
+          for (const entry of scenePresent) {
+            if (typeof entry.subject === types.String && entry.subject.length > settings.Zero) {
+              introducedSubjectIds.add(ScribeKnowledge.survivor(scribeState, entry.subject));
+            }
+          }
+          continue;
+        }
+
+        const playerSpans = [];
+        if (playerSubjectId !== null) {
+          for (const entry of scenePresent) {
+            if (
+              typeof entry.subject === types.String &&
+              ScribeKnowledge.survivor(scribeState, entry.subject) === playerSubjectId
+            ) {
+              playerSpans.push({
+                from: Number.isInteger(entry.from) ? entry.from : scene.firstPosition,
+                until: Number.isInteger(entry.until) ? entry.until : scene.lastPosition,
+              });
+            }
+          }
+        }
+        const witnessedSeqsInScene = [];
+        for (const witnessedSeq of baseWitnessedSeqs) {
+          if (witnessedSeq >= scene.firstPosition && witnessedSeq <= scene.lastPosition) {
+            witnessedSeqsInScene.push(witnessedSeq);
+          }
+        }
+        if (playerSpans.length === settings.Zero && witnessedSeqsInScene.length === settings.Zero) {
+          continue;
+        }
+
+        const overlappingSubjectIds = [];
+        const seenOverlapping = new Set();
+        let hasExcludedPresent = false;
+        for (const entry of scenePresent) {
+          if (typeof entry.subject !== types.String || entry.subject.length === settings.Zero) {
+            continue;
+          }
+          const survivorId = ScribeKnowledge.survivor(scribeState, entry.subject);
+          const entryFrom = Number.isInteger(entry.from) ? entry.from : scene.firstPosition;
+          const entryUntil = Number.isInteger(entry.until) ? entry.until : scene.lastPosition;
+          const overlapsSpan = playerSpans.some((span) => entryFrom <= span.until && entryUntil >= span.from);
+          const overlapsWitnessedTurn = witnessedSeqsInScene.some((seq) => seq >= entryFrom && seq <= entryUntil);
+          if (overlapsSpan || overlapsWitnessedTurn) {
+            introducedSubjectIds.add(survivorId);
+            if (!seenOverlapping.has(survivorId)) {
+              seenOverlapping.add(survivorId);
+              overlappingSubjectIds.push(survivorId);
+            }
+          } else {
+            hasExcludedPresent = true;
+          }
+        }
+
+        let sanitizedSummary = null;
+        if (hasExcludedPresent) {
+          const cleanPlace = StoryReminderContext.#cleanText(scene.place);
+          const coPresentLabels = overlappingSubjectIds
+            .map((subjectId) => survivingSubjectById.get(subjectId)?.label ?? settings.EmptyText)
+            .filter((label) => label.length > settings.Zero);
+          if (cleanPlace.length > settings.Zero && coPresentLabels.length > settings.Zero) {
+            sanitizedSummary = `${cleanPlace}${settings.Labels.SceneWithPrefix}${coPresentLabels.join(settings.CommaSpace)}${settings.CloseParen}`;
+          } else if (cleanPlace.length > settings.Zero) {
+            sanitizedSummary = cleanPlace;
+          } else {
+            sanitizedSummary = coPresentLabels.join(settings.CommaSpace);
+          }
+        }
+        visibleScenes.push(Object.freeze({ scene, sanitizedSummary }));
       }
 
       for (const night of scribeState.nights ?? []) {
@@ -1339,14 +1469,41 @@ export class StoryReminderContext {
       }
     }
     const npcsByNormName = new Map();
+    /**
+     * @param {string} rawKey
+     * @param {object} npc
+     * @returns {void}
+     */
+    const registerNpcName = (rawKey, npc) => {
+      const normalized = ScribeText.normaliseName(rawKey);
+      if (normalized.length === settings.Zero) {
+        return;
+      }
+      const bucket = npcsByNormName.get(normalized) ?? [];
+      if (!bucket.includes(npc)) {
+        bucket.push(npc);
+        npcsByNormName.set(normalized, bucket);
+      }
+    };
     for (const npc of nonMergedNpcs) {
       if (typeof npc.name === types.String && npc.name.trim().length > settings.Zero) {
-        npcsByNormName.set(ScribeText.normaliseName(npc.name), npc.handle);
+        registerNpcName(npc.name, npc);
       }
       if (typeof npc.handle === types.String && npc.handle.trim().length > settings.Zero) {
-        npcsByNormName.set(ScribeText.normaliseName(npc.handle), npc.handle);
+        registerNpcName(npc.handle, npc);
       }
     }
+
+    /**
+     * @param {object} npc
+     * @param {number} turnSeq
+     * @returns {boolean}
+     */
+    const npcCoversSeq = (npc, turnSeq) => {
+      const minSeq = Number.isInteger(npc.introducedTurnSeq) ? npc.introducedTurnSeq : settings.Zero;
+      const maxSeq = Number.isInteger(npc.leftTurnSeq) ? npc.leftTurnSeq : Number.POSITIVE_INFINITY;
+      return turnSeq >= minSeq && turnSeq <= maxSeq;
+    };
 
     for (const turn of allTranscriptTurns) {
       if (!Array.isArray(turn.beats)) {
@@ -1366,6 +1523,13 @@ export class StoryReminderContext {
         if (!normallyVisible && !exemptVisible) {
           continue;
         }
+        if (normallyVisible && Array.isArray(beat.witnessIds)) {
+          for (const witnessId of beat.witnessIds) {
+            if (typeof witnessId === types.String && witnessId.length > settings.Zero) {
+              introducedCharacterIds.add(witnessId);
+            }
+          }
+        }
         if (typeof beat.characterId === types.String && beat.characterId.length > settings.Zero) {
           introducedCharacterIds.add(beat.characterId);
           if (beat.speakerType !== SpeakerType.Narrator) {
@@ -1381,11 +1545,41 @@ export class StoryReminderContext {
               spokenCharacterIds.add(matchedCharId);
             }
           }
-          const matchedNpcHandle = npcsByNormName.get(normSpeaker);
-          if (matchedNpcHandle !== undefined) {
-            introducedNpcHandles.add(matchedNpcHandle);
+          const npcCandidates = npcsByNormName.get(normSpeaker) ?? [];
+          const eligibleCandidates = npcCandidates.filter((candidate) => {
+            if (Number.isInteger(candidate.introducedTurnSeq) && candidate.introducedTurnSeq > turn.seq) {
+              return false;
+            }
+            if (
+              !includeSecrets &&
+              isEnsemble &&
+              playerCharacter !== null &&
+              Number.isInteger(candidate.introducedTurnSeq) &&
+              candidate.introducedTurnSeq > settings.Zero
+            ) {
+              return baseWitnessedSeqs.has(candidate.introducedTurnSeq) || (exemptVisible && npcCoversSeq(candidate, turn.seq));
+            }
+            return true;
+          });
+          const rangeMatches = eligibleCandidates.filter((candidate) => npcCoversSeq(candidate, turn.seq));
+          if (rangeMatches.length > settings.Zero) {
+            for (const matchedNpc of rangeMatches) {
+              introducedNpcHandles.add(matchedNpc.handle);
+            }
+          } else if (eligibleCandidates.length === settings.One) {
+            introducedNpcHandles.add(eligibleCandidates[settings.Zero].handle);
           }
         }
+      }
+    }
+
+    for (const npc of nonMergedNpcs) {
+      if (
+        Number.isInteger(npc.introducedTurnSeq) &&
+        npc.introducedTurnSeq > settings.Zero &&
+        baseWitnessedSeqs.has(npc.introducedTurnSeq)
+      ) {
+        introducedNpcHandles.add(npc.handle);
       }
     }
 
@@ -1457,9 +1651,25 @@ export class StoryReminderContext {
         if (typeof rawName !== types.String) {
           continue;
         }
-        const matchedNpcHandle = npcsByNormName.get(ScribeText.normaliseName(rawName));
-        if (matchedNpcHandle !== undefined) {
-          introducedNpcHandles.add(matchedNpcHandle);
+        const npcCandidates = npcsByNormName.get(ScribeText.normaliseName(rawName)) ?? [];
+        const eligibleCandidates = npcCandidates.filter(
+          (candidate) =>
+            !isEnsemble ||
+            includeSecrets ||
+            playerCharacter === null ||
+            !Number.isInteger(candidate.introducedTurnSeq) ||
+            candidate.introducedTurnSeq === settings.Zero ||
+            baseWitnessedSeqs.has(candidate.introducedTurnSeq),
+        );
+        if (eligibleCandidates.length === settings.One) {
+          introducedNpcHandles.add(eligibleCandidates[settings.Zero].handle);
+        } else if (eligibleCandidates.length > settings.One) {
+          for (const candidate of eligibleCandidates) {
+            const overlapsWitnessed = [...baseWitnessedSeqs].some((seq) => npcCoversSeq(candidate, seq));
+            if (overlapsWitnessed) {
+              introducedNpcHandles.add(candidate.handle);
+            }
+          }
         }
       }
     }
@@ -1541,7 +1751,7 @@ export class StoryReminderContext {
       }
       const record = Object.freeze({
         subject,
-        visibleAliases: visibleAliasesBySubjectId.get(subject.id) ?? Object.freeze([]),
+        visibleAliases: visibleAliasesBySubjectId.get(subject.id),
         visibleFacts: Object.freeze(subjectFacts),
         isLinkedToCast,
       });
@@ -2343,6 +2553,33 @@ export class StoryReminderContext {
     if (pickedSubjectIds.size > settings.Zero) {
       const activeSubjectLines = [];
       const historicalSubjectLines = [];
+      /**
+       * @param {object} fact
+       * @returns {string}
+       */
+      const formatFactCategoryLabel = (fact) => {
+        if (fact.category !== ScribeCategory.Settings.RelationCategory) {
+          return fact.category;
+        }
+        let targetLabel = settings.EmptyText;
+        if (typeof fact.target === types.String && fact.target.length > settings.Zero) {
+          const targetSurvivorId = snapshot.scribeState !== null
+            ? ScribeKnowledge.survivor(snapshot.scribeState, fact.target)
+            : fact.target;
+          const visibleTarget = snapshot.subjectsById.get(targetSurvivorId);
+          if (visibleTarget !== undefined) {
+            targetLabel = visibleTarget.subject.label;
+          } else {
+            const stateTarget = snapshot.scribeState?.subjects?.find((candidate) => candidate.id === targetSurvivorId);
+            targetLabel = typeof stateTarget?.label === types.String ? stateTarget.label : targetSurvivorId;
+          }
+        } else {
+          targetLabel = StoryReminderContext.#cleanText(fact.targetText);
+        }
+        return targetLabel.length > settings.Zero
+          ? `${fact.category}${settings.RelationArrow}${targetLabel}`
+          : fact.category;
+      };
       for (const subjectId of pickedSubjectIds) {
         const subjectRecord = snapshot.subjectsById.get(subjectId);
         if (subjectRecord === undefined) {
@@ -2367,7 +2604,7 @@ export class StoryReminderContext {
             const hiddenSuffix = factWrap.isHiddenTag ? labels.HiddenTag : settings.EmptyText;
             const unverifiedSuffix = factWrap.isUnverifiedTag ? labels.UnverifiedTag : settings.EmptyText;
             activeSubjectLines.push(
-              `${settings.ChildBulletPrefix}${fact.category}${settings.ColonSpace}${display}${citeTag}${hiddenSuffix}${unverifiedSuffix}`,
+              `${settings.ChildBulletPrefix}${formatFactCategoryLabel(fact)}${settings.ColonSpace}${display}${citeTag}${hiddenSuffix}${unverifiedSuffix}`,
             );
           }
         }
@@ -2382,7 +2619,7 @@ export class StoryReminderContext {
                 : settings.EmptyText;
             const hiddenSuffix = factWrap.isHiddenTag ? labels.HiddenTag : settings.EmptyText;
             historicalSubjectLines.push(
-              `${settings.ChildBulletPrefix}${fact.category}${settings.ColonSpace}${display}${settings.Space}${settings.OpenBracket}${factWrap.effectiveStatus}${settings.CloseBracket}${reasonSuffix}${hiddenSuffix}`,
+              `${settings.ChildBulletPrefix}${formatFactCategoryLabel(fact)}${settings.ColonSpace}${display}${settings.Space}${settings.OpenBracket}${factWrap.effectiveStatus}${settings.CloseBracket}${reasonSuffix}${hiddenSuffix}`,
             );
           }
         }
@@ -2568,13 +2805,20 @@ export class StoryReminderContext {
 
     if (snapshot.scenes.length > settings.Zero || snapshot.nights.length > settings.Zero) {
       const timelineLines = [];
-      for (const scene of snapshot.scenes) {
-        const summary = StoryReminderContext.#cleanText(scene.summary);
+      for (const sceneRecord of snapshot.scenes) {
+        const scene = sceneRecord.scene;
+        const summary = sceneRecord.sanitizedSummary !== null
+          ? sceneRecord.sanitizedSummary
+          : StoryReminderContext.#cleanText(scene.summary);
         if (summary.length === settings.Zero) {
           continue;
         }
+        const turnsLabel = `${labels.TurnsRangePrefix}${scene.firstPosition}${labels.TurnsRangeDash}${scene.lastPosition}`;
+        const sceneHeading = Number.isInteger(scene.day)
+          ? `${labels.DayPrefix}${scene.day}${settings.OpenParen}${turnsLabel}${settings.CloseParen}`
+          : turnsLabel;
         timelineLines.push(
-          `${settings.BulletPrefix}${labels.ScenePrefix}${scene.id ?? settings.EmptyText}${settings.ColonSpace}${summary}`,
+          `${settings.BulletPrefix}${sceneHeading}${settings.ColonSpace}${summary}`,
         );
       }
       for (const night of snapshot.nights) {
@@ -2628,7 +2872,7 @@ export class StoryReminderContext {
       const weight = tokens.length > settings.One
         ? settings.ScorePhrase
         : (isPrimary ? settings.ScoreSearchTerm : settings.ScoreFallbackToken);
-      searchNeedles.push(Object.freeze({ tokens, weight, raw: rawPhrase.trim().toLowerCase() }));
+      searchNeedles.push(Object.freeze({ tokens, weight }));
     };
 
     for (const term of planSearchTerms) {
@@ -2689,14 +2933,14 @@ export class StoryReminderContext {
         const fullBody = lines.join(settings.LineSeparator);
         const turnTokens = GlossaryMatcher.tokenize(fullBody);
         let score = settings.Zero;
-        let bestNeedleRaw = settings.EmptyText;
+        let bestNeedleTokens = null;
         let bestNeedleWeight = settings.Zero;
         for (const needle of searchNeedles) {
           if (GlossaryMatcher.containsTokenPhrase(turnTokens, needle.tokens)) {
             score += needle.weight;
             if (needle.weight > bestNeedleWeight) {
               bestNeedleWeight = needle.weight;
-              bestNeedleRaw = needle.raw;
+              bestNeedleTokens = needle.tokens;
             }
           }
         }
@@ -2705,11 +2949,30 @@ export class StoryReminderContext {
         }
         let bodySnippet = fullBody;
         if (fullBody.length > settings.MaxTurnSnippetLength) {
-          const lowerBody = fullBody.toLowerCase();
-          const hitIndex = bestNeedleRaw.length > settings.Zero
-            ? lowerBody.indexOf(bestNeedleRaw)
-            : settings.Zero;
-          const anchor = hitIndex >= settings.Zero ? hitIndex : settings.Zero;
+          let anchor = settings.Zero;
+          if (bestNeedleTokens !== null && bestNeedleTokens.length > settings.Zero) {
+            const bodyTokenSpans = [];
+            for (const match of fullBody.matchAll(settings.WordTokenPattern)) {
+              bodyTokenSpans.push({
+                token: match[settings.Zero].toLowerCase(),
+                start: match.index,
+              });
+            }
+            const maxSpanStart = bodyTokenSpans.length - bestNeedleTokens.length;
+            for (let spanIndex = settings.Zero; spanIndex <= maxSpanStart; spanIndex += settings.One) {
+              let phraseMatched = true;
+              for (let offset = settings.Zero; offset < bestNeedleTokens.length; offset += settings.One) {
+                if (bodyTokenSpans[spanIndex + offset].token !== bestNeedleTokens[offset]) {
+                  phraseMatched = false;
+                  break;
+                }
+              }
+              if (phraseMatched) {
+                anchor = bodyTokenSpans[spanIndex].start;
+                break;
+              }
+            }
+          }
           let start = Math.max(settings.Zero, anchor - settings.SnippetHalfWindow);
           let end = Math.min(fullBody.length, start + settings.MaxTurnSnippetLength);
           if (end - start < settings.MaxTurnSnippetLength && start > settings.Zero) {

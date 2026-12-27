@@ -82,6 +82,7 @@ export class ReplyLogReader {
     MaxTokensPrefix: 'max=',
     SceneChangedMarker: ' (changed)',
     SceneStylePrefix: 'style=',
+    ScenePlacePrefix: 'place=',
     SceneDayPrefix: 'Day ',
     SceneWordPrefix: 'Scene ',
     OpenParen: '(',
@@ -717,10 +718,14 @@ export class ReplyLogReader {
           sceneSummary = settings.SceneUnavailableLabel;
         } else {
           const changedSuffix = turn.scene.changed === true ? settings.SceneChangedMarker : settings.EmptyString;
+          const placeSuffix =
+            typeof turn.scene.placeType === settings.TypeNames.String && turn.scene.placeType.length > settings.Zero
+              ? `${settings.PipeSeparator}${settings.ScenePlacePrefix}${turn.scene.placeType}`
+              : settings.EmptyString;
           sceneSummary = `${settings.SceneWordPrefix}${turn.scene.number ?? settings.UnknownSeqLabel}${changedSuffix}${settings.ColonSpace}`
             + `${turn.scene.type ?? settings.Dash}${settings.PipeSeparator}${turn.scene.location ?? settings.Dash}${settings.PipeSeparator}`
             + `${settings.SceneDayPrefix}${turn.scene.day ?? settings.UnknownSeqLabel} ${settings.OpenParen}${turn.scene.timeLabel ?? settings.Dash}${settings.CloseParen}${settings.PipeSeparator}`
-            + `${settings.SceneStylePrefix}${turn.scene.style ?? settings.Dash}`;
+            + `${settings.SceneStylePrefix}${turn.scene.style ?? settings.Dash}${placeSuffix}`;
         }
 
         if (markdown) {

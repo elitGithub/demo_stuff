@@ -30,7 +30,6 @@ export class StoryReminderService {
     MaxHookPicks: 8,
     MaxSearchTerms: 8,
     EmptyText: '',
-    Space: ' ',
     LineSeparator: '\n',
     SectionSeparator: '\n\n',
     ColonSpace: ': ',
@@ -93,7 +92,6 @@ export class StoryReminderService {
       Ask: 'StoryReminderService.ask',
       Input: 'StoryReminderService.assertRemindInput',
       Quote: 'quote',
-      Exchange: 'exchanges entry',
     }),
     Types: Object.freeze({
       String: 'string',
@@ -136,7 +134,7 @@ export class StoryReminderService {
      * @returns {RegExp}
      */
     get CitationPattern() {
-      return /#(\d+)\b/g;
+      return /(?<![\p{L}\p{N}_#])#(\d+)\b/gu;
     },
   });
 
@@ -153,7 +151,7 @@ export class StoryReminderService {
     '<hooks></hooks>',
     '<search_terms></search_terms>',
     ...ContentGuidance.logicLines(),
-  ]).join('\n');
+  ]).join(StoryReminderService.Settings.LineSeparator);
 
   static AnswerSpoilerFreePrompt = Object.freeze([
     'You are a sharp, direct in-campaign glossary and story reminder assistant.',
@@ -165,7 +163,7 @@ export class StoryReminderService {
     'Output strictly one XML block with no text outside it:',
     '<answer>Your grounded explanation</answer>',
     ...ContentGuidance.logicLines(),
-  ]).join('\n');
+  ]).join(StoryReminderService.Settings.LineSeparator);
 
   static AnswerSecretsPrompt = Object.freeze([
     'You are a sharp, direct in-campaign glossary and story reminder assistant with full storyteller canon access.',
@@ -177,7 +175,7 @@ export class StoryReminderService {
     'Output strictly one XML block with no text outside it:',
     '<answer>Your grounded explanation</answer>',
     ...ContentGuidance.logicLines(),
-  ]).join('\n');
+  ]).join(StoryReminderService.Settings.LineSeparator);
 
   #store;
   #client;
@@ -372,7 +370,7 @@ export class StoryReminderService {
     const readList = (tagName, maxItems) => {
       const result = [];
       const seenLower = new Set();
-      for (const tag of extracted.get(tagName) ?? []) {
+      for (const tag of extracted.get(tagName)) {
         for (const rawPart of tag.body.split(settings.ItemSplitPattern)) {
           if (result.length >= maxItems) {
             break;
@@ -668,14 +666,25 @@ export class StoryReminderService {
     );
     const questionBlock = [TagBlock.wrap(settings.Tag.Question, [effectiveQuestion])];
 
-    const mandatoryStepOneSections = [
+    const emptyCatalogBlock = TagBlock.wrap(
+      StoryReminderContext.Settings.CatalogTag,
+      [StoryReminderContext.Settings.CatalogNone],
+    );
+    const mandatoryStepOneWithoutCatalog = [
       ...campaignBlock,
       ...quoteBlock,
       ...localContextBlock,
       ...priorQaBlock,
       ...questionBlock,
-    ];
-    const mandatoryStepOneText = mandatoryStepOneSections.join(settings.SectionSeparator);
+    ].join(settings.SectionSeparator);
+    const mandatoryStepOneWithEmptyCatalog = [
+      ...campaignBlock,
+      ...quoteBlock,
+      ...localContextBlock,
+      ...priorQaBlock,
+      emptyCatalogBlock,
+      ...questionBlock,
+    ].join(settings.SectionSeparator);
 
     const planExecution = await this.#resolveExecutionConfig(campaignId, settings.PlanMaxTokensCap);
     const planRouted = await this.#completeWithRefusalRouting({
@@ -685,10 +694,10 @@ export class StoryReminderService {
       basePrompt: StoryReminderService.PlanPrompt,
       buildAttemptPrompt: ({ budget, systemPrompt, model }) => {
         const systemTokens = budget.estimate(systemPrompt);
-        if (!budget.fits(systemTokens, mandatoryStepOneText)) {
+        if (!budget.fits(systemTokens, mandatoryStepOneWithEmptyCatalog)) {
           throw new RangeError(`${messages.BudgetExceededPrefix}${model}${settings.Period}`);
         }
-        const fixedTokens = systemTokens + budget.estimate(`${mandatoryStepOneText}${settings.SectionSeparator}`);
+        const fixedTokens = systemTokens + budget.estimate(`${mandatoryStepOneWithoutCatalog}${settings.SectionSeparator}`);
         const catalogBlock = StoryReminderContext.buildCatalog(snapshot, { budget, fixedTokens });
         return [
           ...campaignBlock,

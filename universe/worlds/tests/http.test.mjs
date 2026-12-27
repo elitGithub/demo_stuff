@@ -21899,3 +21899,727 @@ describe('Director initiative HTTP routes (POST, wizard, PATCH)', () => {
     }
   });
 });
+
+const STORY_REMINDER_HTTP_SUITE = Object.freeze({
+  SuiteTitle: 'Story Reminder HTTP route (/muse/remind) and WorldsApi.museRemind',
+  ApiKey: 'sk-test-story-reminder-http',
+  LiveModel: 'openrouter/reminder-live',
+  DeadMuseModel: 'openrouter/reminder-dead-muse',
+  FakeProviderName: 'reminder-provider',
+  LoopbackHost: '127.0.0.1',
+  HttpPrefix: 'http://',
+  Colon: ':',
+  PortZero: 0,
+  CsrfStub: 'reminder-http-csrf-token',
+  OriginHeader: 'origin',
+  CsrfHeader: 'x-worlds-csrf',
+  ContentTypeHeader: 'content-type',
+  JsonMime: 'application/json',
+  MethodGet: 'GET',
+  MethodPost: 'POST',
+  CampaignsPrefix: '/api/campaigns/',
+  CampaignsPath: '/api/campaigns',
+  RemindSuffix: '/muse/remind',
+  DiscussSuffix: '/muse/discuss',
+  TurnsSuffix: '/turns',
+  FlashbackStartSuffix: '/flashback/start',
+  MissingCampaignId: 'missing-reminder-campaign-id',
+  StubCampaignId: 'stub-reminder-campaign-id',
+  StatusOk: 200,
+  StatusBadRequest: 400,
+  StatusNotFound: 404,
+  StatusMethodNotAllowed: 405,
+  StatusConflict: 409,
+  StatusTooManyRequests: 429,
+  StatusServiceUnavailable: 503,
+  One: 1,
+  Two: 2,
+  RateLimitApiMax: 50,
+  RateLimitLlmMax: 1,
+  EnsembleTitle: 'Harbor Fog Chronicles',
+  SoloTitle: 'Solo Lantern Ledger',
+  Premise: 'A sealed ledger vanishes from the harbor customs house.',
+  SecretPremise: 'Captain Vane forged the customs seal himself.',
+  PlayerSlug: 'mira',
+  PlayerName: 'Mira',
+  NpcSlug: 'kestrel',
+  NpcName: 'Kestrel',
+  GlossaryTerm: 'Ash Lantern',
+  GlossaryDefinition: 'A brass harbor lamp that burns cold blue near salt wards.',
+  GlossarySecretNotes: 'Hidden inside its base is Captain Vane\'s duplicate customs stamp.',
+  TurnRawText: 'Mira holds up the Ash Lantern beside the dock pilings.',
+  TurnBeatText: 'The Ash Lantern flares cold blue beside the dock pilings.',
+  SoloTurnText: 'Mira checks the Ash Lantern near the customs archway.',
+  FlashbackEra: 'Three winters ago',
+  FlashbackLocation: 'Customs Cellar',
+  FlashbackQuoteText: 'Kestrel hides the brass stamp beneath the cellar floorboards.',
+  QuestionWhatIsLantern: 'What is the Ash Lantern?',
+  QuestionWhoHidStamp: 'What is happening in this flashback?',
+  DiscussQuestion: 'What should happen next?',
+  PlanReply: '<glossary></glossary>\n<subjects></subjects>\n<world_state></world_state>\n<threads></threads>\n<hooks></hooks>\n<search_terms>Ash Lantern</search_terms>',
+  AnswerSpoilerFree: '<answer>The Ash Lantern is a brass harbor lamp that burns cold blue near salt wards, seen in #2.</answer>',
+  ExpectedSpoilerFreeText: 'The Ash Lantern is a brass harbor lamp that burns cold blue near salt wards, seen in #2.',
+  AnswerWithSecrets: '<answer>Hidden inside the Ash Lantern base is Captain Vane\'s duplicate customs stamp, tied to #2.</answer>',
+  ExpectedSecretsText: 'Hidden inside the Ash Lantern base is Captain Vane\'s duplicate customs stamp, tied to #2.',
+  AnswerFlashback: '<answer>Kestrel is concealing a brass stamp in the cellar.</answer>',
+  ExpectedFlashbackText: 'Kestrel is concealing a brass stamp in the cellar.',
+  AnswerSolo: '<answer>The Ash Lantern was inspected near the customs archway in #2.</answer>',
+  ExpectedSoloText: 'The Ash Lantern was inspected near the customs archway in #2.',
+  DirectorContinueReply: [
+    '<duration>short</duration>',
+    '<busy>sparse</busy>',
+    '<setting>outdoors</setting>',
+    '<situation>Fog drifts over the dock.</situation>',
+    '<input>player</input>',
+    '<encounter accepted="no"></encounter>',
+    '<pacing>narrator_only</pacing>',
+    '<narrator>Describe the fog over the dock.</narrator>',
+    '<style>none</style>',
+  ].join('\n'),
+  NarratorContinueLine: 'Salt mist rolls past the customs archway as the tide turns.',
+  BadServiceString: 'not-a-service',
+  InvalidBoolString: 'true',
+  InvalidExchangesString: 'nope',
+  UnknownKeyName: 'unexpected',
+  UnknownSymbolDescription: 'reminder-unknown-symbol',
+  EmptyText: '   ',
+  NonPlainOptionValue: 'not-an-object',
+  QuoteTurnSeqKey: 'turnSeq',
+  QuoteTurnSeqValue: 1,
+  UnavailableErrorMessage: 'Story reminder service is not available.',
+  BadServiceErrorPattern: /storyReminderService/,
+});
+
+describe(STORY_REMINDER_HTTP_SUITE.SuiteTitle, () => {
+  it('rejects invalid storyReminderService in Router constructor and returns 503 when omitted', async () => {
+    const suite = STORY_REMINDER_HTTP_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const fakeCatalog = createFakeModelCatalog({ modelIds: [suite.LiveModel] });
+    /**
+     * @param {unknown} storyReminderService
+     * @returns {object}
+     * @throws {TypeError | RangeError}
+     */
+    const buildRouter = (storyReminderService) => new Router({
+      config: env.config,
+      store: {
+        /**
+         * @param {string} targetId
+         * @returns {object | null}
+         */
+        getCampaign(targetId) {
+          return targetId === suite.StubCampaignId
+            ? { id: suite.StubCampaignId, campaignType: CampaignType.Ensemble }
+            : null;
+        },
+      },
+      scribeService: {},
+      pedantService: {},
+      museService: {},
+      storyReminderService,
+      brainRoundService: {
+        /**
+         * @returns {void}
+         */
+        plan() {},
+        /**
+         * @returns {void}
+         */
+        run() {},
+        /**
+         * @returns {void}
+         */
+        status() {},
+      },
+      turnEngine: {
+        /**
+         * @returns {boolean}
+         */
+        isInFlight() {
+          return false;
+        },
+      },
+      publicDir: env.publicDir,
+      csrfToken: suite.CsrfStub,
+      port: suite.PortZero,
+      modelCatalog: fakeCatalog.catalog,
+      modelAvailability: {
+        /**
+         * @returns {void}
+         */
+        checkSlotChanges() {},
+        /**
+         * @returns {void}
+         */
+        checkOverrideChange() {},
+        /**
+         * @returns {null}
+         */
+        blockingMessage() {
+          return null;
+        },
+      },
+    });
+
+    let server = null;
+    try {
+      assert.throws(() => buildRouter(suite.BadServiceString), {
+        name: TypeError.name,
+        message: suite.BadServiceErrorPattern,
+      });
+      assert.throws(() => buildRouter([]), {
+        name: TypeError.name,
+        message: suite.BadServiceErrorPattern,
+      });
+      assert.throws(() => buildRouter({}), {
+        name: TypeError.name,
+        message: suite.BadServiceErrorPattern,
+      });
+
+      const router = buildRouter(null);
+      server = http.createServer((request, response) => {
+        void router.handle(request, response);
+      });
+      await new Promise((resolve) => {
+        server.listen(suite.PortZero, suite.LoopbackHost, resolve);
+      });
+      const boundPort = server.address().port;
+      router.setPort(boundPort);
+      const originUrl = `${suite.HttpPrefix}${suite.LoopbackHost}${suite.Colon}${boundPort}`;
+      const response = await fetch(`${originUrl}${suite.CampaignsPrefix}${suite.StubCampaignId}${suite.RemindSuffix}`, {
+        method: suite.MethodPost,
+        headers: {
+          [suite.OriginHeader]: originUrl,
+          [suite.CsrfHeader]: suite.CsrfStub,
+          [suite.ContentTypeHeader]: suite.JsonMime,
+        },
+        body: JSON.stringify({ question: suite.QuestionWhatIsLantern }),
+      });
+      assert.equal(response.status, suite.StatusServiceUnavailable);
+      const payload = await response.json();
+      assert.equal(payload.error, suite.UnavailableErrorMessage);
+    } finally {
+      if (server !== null) {
+        await new Promise((resolve) => server.close(resolve));
+      }
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('validates method/body/campaign, enforces dead-muse 409 without blocking turns, allows NPC-only flashbacks, serves Ensemble & Solo 200, and wires WorldsApi.museRemind', async () => {
+    const suite = STORY_REMINDER_HTTP_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    let store = null;
+    let server = null;
+    try {
+      store = new SqliteStore(env.config.dbPath);
+      const catalogRecord = createFakeModelCatalog({
+        modelIds: [suite.LiveModel, suite.DeadMuseModel],
+        configuredIds: [suite.LiveModel, suite.DeadMuseModel],
+        /**
+         * @param {string} modelId
+         * @returns {Response}
+         */
+        answerProvider: (modelId) => {
+          const endpoints = modelId === suite.LiveModel ? [{ name: suite.FakeProviderName }] : [];
+          return new Response(JSON.stringify({ data: { endpoints } }), {
+            status: suite.StatusOk,
+            headers: { [suite.ContentTypeHeader]: suite.JsonMime },
+          });
+        },
+      });
+      await catalogRecord.catalog.listModels();
+
+      const { client } = createScriptedOpenRouterClient([
+        { text: suite.PlanReply },
+        { text: suite.AnswerSpoilerFree },
+        { text: suite.PlanReply },
+        { text: suite.AnswerWithSecrets },
+        { text: suite.PlanReply },
+        { text: suite.AnswerSolo },
+        { text: suite.PlanReply },
+        { text: suite.AnswerFlashback },
+        { text: suite.DirectorContinueReply },
+        { type: STREAM_HANDLER_TYPE, text: suite.NarratorContinueLine },
+      ], { store, apiKeyProvider: () => suite.ApiKey });
+
+      server = await WorldsServer.create({
+        config: env.config,
+        store,
+        client,
+        publicDir: env.publicDir,
+        modelCatalog: catalogRecord.catalog,
+      });
+      const started = await server.start();
+      const headers = {
+        [suite.OriginHeader]: started.url,
+        [suite.CsrfHeader]: started.csrfToken,
+        [suite.ContentTypeHeader]: suite.JsonMime,
+      };
+
+      store.updateSettings({
+        pedantEnabled: false,
+        models: {
+          director: suite.LiveModel,
+          composer: suite.LiveModel,
+          main: suite.LiveModel,
+          recurring: suite.LiveModel,
+          scribe: suite.LiveModel,
+          pedant: suite.LiveModel,
+          muse: suite.LiveModel,
+          bookPass: suite.LiveModel,
+          brainRound: suite.LiveModel,
+        },
+      });
+
+      const ensemble = store.createCampaign({
+        title: suite.EnsembleTitle,
+        campaignType: CampaignType.Ensemble,
+        premise: suite.Premise,
+        secretPremise: suite.SecretPremise,
+      });
+      const mira = store.createCharacter(ensemble.id, {
+        slug: suite.PlayerSlug,
+        name: suite.PlayerName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Slate,
+      });
+      const kestrel = store.createCharacter(ensemble.id, {
+        slug: suite.NpcSlug,
+        name: suite.NpcName,
+        isPlayer: false,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Amber,
+      });
+      store.updateCampaign(ensemble.id, { playerCharacterId: mira.id });
+      store.createGlossaryEntry(ensemble.id, {
+        term: suite.GlossaryTerm,
+        category: LoreCategory.Item,
+        definition: suite.GlossaryDefinition,
+        secretNotes: suite.GlossarySecretNotes,
+      });
+      const ensemblePair = store.commitTurnPair({
+        campaignId: ensemble.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnRawText,
+          sceneNumber: suite.One,
+          witnessIds: [mira.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: mira.id,
+          speakerName: mira.name,
+          text: suite.TurnRawText,
+          witnessIds: [mira.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.TurnBeatText,
+          sceneNumber: suite.One,
+          witnessIds: [mira.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: SpeakerType.label(SpeakerType.Narrator),
+            text: suite.TurnBeatText,
+            witnessIds: [mira.id],
+          },
+        ],
+        nextSceneState: ensemble.sceneState,
+      });
+
+      const solo = store.createCampaign({
+        title: suite.SoloTitle,
+        campaignType: CampaignType.Solo,
+        premise: suite.Premise,
+      });
+      const soloMira = store.createCharacter(solo.id, {
+        slug: suite.PlayerSlug,
+        name: suite.PlayerName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Slate,
+      });
+      store.updateCampaign(solo.id, { playerCharacterId: soloMira.id });
+      const soloPair = store.commitTurnPair({
+        campaignId: solo.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.SoloTurnText,
+          sceneNumber: suite.One,
+          witnessIds: [soloMira.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: soloMira.id,
+          speakerName: soloMira.name,
+          text: suite.SoloTurnText,
+          witnessIds: [soloMira.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.SoloTurnText,
+          sceneNumber: suite.One,
+          witnessIds: [soloMira.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: SpeakerType.label(SpeakerType.Narrator),
+            text: suite.SoloTurnText,
+            witnessIds: [soloMira.id],
+          },
+        ],
+        nextSceneState: solo.sceneState,
+      });
+
+      const ensembleRemindUrl = `${started.url}${suite.CampaignsPrefix}${ensemble.id}${suite.RemindSuffix}`;
+
+      const getRes = await fetch(ensembleRemindUrl, { method: suite.MethodGet });
+      assert.equal(getRes.status, suite.StatusMethodNotAllowed);
+
+      const missingCampaignRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${suite.MissingCampaignId}${suite.RemindSuffix}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({ question: suite.QuestionWhatIsLantern }),
+        },
+      );
+      assert.equal(missingCampaignRes.status, suite.StatusNotFound);
+
+      const unknownKeyRes = await fetch(ensembleRemindUrl, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          question: suite.QuestionWhatIsLantern,
+          [suite.UnknownKeyName]: true,
+        }),
+      });
+      assert.equal(unknownKeyRes.status, suite.StatusBadRequest);
+
+      const badQuoteKeyRes = await fetch(ensembleRemindUrl, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          quote: {
+            text: suite.TurnBeatText,
+            [suite.QuoteTurnSeqKey]: suite.QuoteTurnSeqValue,
+          },
+        }),
+      });
+      assert.equal(badQuoteKeyRes.status, suite.StatusBadRequest);
+
+      const badBoolRes = await fetch(ensembleRemindUrl, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          question: suite.QuestionWhatIsLantern,
+          includeSecrets: suite.InvalidBoolString,
+        }),
+      });
+      assert.equal(badBoolRes.status, suite.StatusBadRequest);
+
+      const badExchangesRes = await fetch(ensembleRemindUrl, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          question: suite.QuestionWhatIsLantern,
+          exchanges: suite.InvalidExchangesString,
+        }),
+      });
+      assert.equal(badExchangesRes.status, suite.StatusBadRequest);
+
+      const emptyInputRes = await fetch(ensembleRemindUrl, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          question: suite.EmptyText,
+          quote: null,
+        }),
+      });
+      assert.equal(emptyInputRes.status, suite.StatusBadRequest);
+
+      const api = new WorldsApi({
+        baseUrl: started.url,
+        csrfToken: started.csrfToken,
+        /**
+         * @param {string} targetUrl
+         * @param {RequestInit} [init]
+         * @returns {Promise<Response>}
+         */
+        fetchImpl: (targetUrl, init = {}) => fetch(targetUrl, {
+          ...init,
+          headers: {
+            ...(init.headers ?? {}),
+            [suite.OriginHeader]: started.url,
+          },
+        }),
+      });
+
+      await assert.rejects(
+        () => api.museRemind(ensemble.id, suite.NonPlainOptionValue),
+        TypeError,
+      );
+      await assert.rejects(
+        () => api.museRemind(ensemble.id, { [suite.UnknownKeyName]: true }),
+        TypeError,
+      );
+      const unknownSymbol = Symbol(suite.UnknownSymbolDescription);
+      await assert.rejects(
+        () => api.museRemind(ensemble.id, { [unknownSymbol]: true }),
+        TypeError,
+      );
+
+      const spoilerFreeResult = await api.museRemind(ensemble.id, {
+        question: suite.QuestionWhatIsLantern,
+        quote: {
+          text: suite.TurnBeatText,
+          turnId: ensemblePair.assistantTurn.id,
+          beatId: null,
+          speakerName: SpeakerType.label(SpeakerType.Narrator),
+        },
+        includeSecrets: false,
+      });
+      assert.equal(spoilerFreeResult.answer, suite.ExpectedSpoilerFreeText);
+      assert.equal(spoilerFreeResult.includedSecrets, false);
+      assert.deepEqual(spoilerFreeResult.citations, [
+        { seq: suite.Two, turnId: ensemblePair.assistantTurn.id },
+      ]);
+
+      const secretsResult = await api.museRemind(ensemble.id, {
+        question: suite.QuestionWhatIsLantern,
+        includeSecrets: true,
+        exchanges: [
+          {
+            question: suite.QuestionWhatIsLantern,
+            quoteText: suite.TurnBeatText,
+            answer: spoilerFreeResult.answer,
+            includedSecrets: false,
+          },
+        ],
+      });
+      assert.equal(secretsResult.answer, suite.ExpectedSecretsText);
+      assert.equal(secretsResult.includedSecrets, true);
+      assert.deepEqual(secretsResult.citations, [
+        { seq: suite.Two, turnId: ensemblePair.assistantTurn.id },
+      ]);
+
+      const soloResult = await api.museRemind(solo.id, {
+        question: suite.QuestionWhatIsLantern,
+      });
+      assert.equal(soloResult.answer, suite.ExpectedSoloText);
+      assert.equal(soloResult.includedSecrets, false);
+      assert.deepEqual(soloResult.citations, [
+        { seq: suite.Two, turnId: soloPair.assistantTurn.id },
+      ]);
+
+      const startFlashbackRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${ensemble.id}${suite.FlashbackStartSuffix}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({
+            mode: FlashbackMode.Private,
+            povCharacterId: kestrel.id,
+            eraLabel: suite.FlashbackEra,
+            location: suite.FlashbackLocation,
+            castIds: [kestrel.id],
+          }),
+        },
+      );
+      assert.equal(startFlashbackRes.status, suite.StatusOk);
+
+      const discussBlockedRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${ensemble.id}${suite.DiscussSuffix}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({ question: suite.DiscussQuestion }),
+        },
+      );
+      assert.equal(discussBlockedRes.status, suite.StatusConflict);
+
+      const flashbackRemindRes = await fetch(ensembleRemindUrl, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          question: suite.QuestionWhoHidStamp,
+          quote: { text: suite.FlashbackQuoteText },
+        }),
+      });
+      assert.equal(flashbackRemindRes.status, suite.StatusOk);
+      const flashbackRemindBody = await flashbackRemindRes.json();
+      assert.equal(flashbackRemindBody.answer, suite.ExpectedFlashbackText);
+      assert.equal(flashbackRemindBody.includedSecrets, false);
+
+      store.updateCampaign(ensemble.id, {
+        models: {
+          muse: suite.DeadMuseModel,
+        },
+      });
+      store.updateCampaign(solo.id, {
+        models: {
+          muse: suite.DeadMuseModel,
+        },
+      });
+      const deadMuseRemindRes = await fetch(ensembleRemindUrl, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({ question: suite.QuestionWhatIsLantern }),
+      });
+      const deadMuseBody = await deadMuseRemindRes.json();
+      assert.equal(deadMuseRemindRes.status, suite.StatusConflict, JSON.stringify(deadMuseBody));
+      assert.ok(deadMuseBody.error.includes(suite.DeadMuseModel));
+
+      const soloTurnRes = await fetch(
+        `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.TurnsSuffix}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({ continueScene: true }),
+        },
+      );
+      assert.equal(soloTurnRes.status, suite.StatusOk);
+      await soloTurnRes.text();
+    } finally {
+      if (server !== null) {
+        await server.stop();
+      }
+      if (store !== null) {
+        store.close();
+      }
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('enforces RateLimiter.Bucket.Llm on POST /muse/remind while keeping GET API routes unblocked', async () => {
+    const suite = STORY_REMINDER_HTTP_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    let store = null;
+    let server = null;
+    try {
+      store = new SqliteStore(env.config.dbPath);
+      const catalogRecord = createFakeModelCatalog({
+        modelIds: [suite.LiveModel],
+        /**
+         * @returns {Response}
+         */
+        answerProvider: () => new Response(JSON.stringify({ data: { endpoints: [{ name: suite.FakeProviderName }] } }), {
+          status: suite.StatusOk,
+          headers: { [suite.ContentTypeHeader]: suite.JsonMime },
+        }),
+      });
+      await catalogRecord.catalog.listModels();
+
+      const { client } = createScriptedOpenRouterClient([
+        { text: suite.PlanReply },
+        { text: suite.AnswerSolo },
+      ], { store, apiKeyProvider: () => suite.ApiKey });
+
+      server = await WorldsServer.create({
+        config: env.config,
+        store,
+        client,
+        publicDir: env.publicDir,
+        modelCatalog: catalogRecord.catalog,
+        rateLimiter: new RateLimiter({
+          apiLimit: suite.RateLimitApiMax,
+          llmLimit: suite.RateLimitLlmMax,
+        }),
+      });
+      const started = await server.start();
+      const headers = {
+        [suite.OriginHeader]: started.url,
+        [suite.CsrfHeader]: started.csrfToken,
+        [suite.ContentTypeHeader]: suite.JsonMime,
+      };
+
+      store.updateSettings({
+        pedantEnabled: false,
+        models: {
+          director: suite.LiveModel,
+          composer: suite.LiveModel,
+          main: suite.LiveModel,
+          recurring: suite.LiveModel,
+          scribe: suite.LiveModel,
+          pedant: suite.LiveModel,
+          muse: suite.LiveModel,
+          bookPass: suite.LiveModel,
+          brainRound: suite.LiveModel,
+        },
+      });
+
+      const solo = store.createCampaign({
+        title: suite.SoloTitle,
+        campaignType: CampaignType.Solo,
+        premise: suite.Premise,
+      });
+      store.commitTurnPair({
+        campaignId: solo.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.SoloTurnText,
+          sceneNumber: suite.One,
+          witnessIds: [],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: null,
+          speakerName: suite.PlayerName,
+          text: suite.SoloTurnText,
+          witnessIds: [],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.SoloTurnText,
+          sceneNumber: suite.One,
+          witnessIds: [],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: SpeakerType.label(SpeakerType.Narrator),
+            text: suite.SoloTurnText,
+            witnessIds: [],
+          },
+        ],
+        nextSceneState: solo.sceneState,
+      });
+
+      const remindUrl = `${started.url}${suite.CampaignsPrefix}${solo.id}${suite.RemindSuffix}`;
+      const firstRes = await fetch(remindUrl, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({ question: suite.QuestionWhatIsLantern }),
+      });
+      assert.equal(firstRes.status, suite.StatusOk);
+
+      const secondRes = await fetch(remindUrl, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({ question: suite.QuestionWhatIsLantern }),
+      });
+      assert.equal(secondRes.status, suite.StatusTooManyRequests);
+
+      const listCampaignsRes = await fetch(`${started.url}${suite.CampaignsPath}`, {
+        method: suite.MethodGet,
+      });
+      assert.equal(listCampaignsRes.status, suite.StatusOk);
+    } finally {
+      if (server !== null) {
+        await server.stop();
+      }
+      if (store !== null) {
+        store.close();
+      }
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    }
+  });
+});

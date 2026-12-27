@@ -6,6 +6,7 @@ import { AbortError } from '../store/AbortError.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { EncounterConfig } from '../store/EncounterConfig.mjs';
 import { BusyLevel } from '../store/enums/BusyLevel.mjs';
+import { AmbienceCadence } from '../store/enums/AmbienceCadence.mjs';
 import { EncounterNpcPresence } from '../store/enums/EncounterNpcPresence.mjs';
 import { RefusalPolicy } from '../store/enums/RefusalPolicy.mjs';
 import { SceneSetting } from '../store/enums/SceneSetting.mjs';
@@ -32,6 +33,7 @@ import { RequestBudget } from './RequestBudget.mjs';
 import { RuleLines } from './RuleLines.mjs';
 import { SceneRoster } from './SceneRoster.mjs';
 import { SpeakerLabel } from './SpeakerLabel.mjs';
+import { StreetLifeDealer } from './StreetLifeDealer.mjs';
 import { TagBlock } from './TagBlock.mjs';
 import { TagReader } from './TagReader.mjs';
 import { WorldStateSlice } from './WorldStateSlice.mjs';
@@ -59,6 +61,7 @@ export class Director {
     Duration: 'duration',
     Busy: 'busy',
     Setting: 'setting',
+    Place: 'place',
     Fact: 'fact',
     FactDrop: 'fact_drop',
     Relationships: 'relationships',
@@ -134,6 +137,7 @@ export class Director {
       Director.#TagNames.Duration,
       Director.#TagNames.Busy,
       Director.#TagNames.Setting,
+      Director.#TagNames.Place,
       Director.#TagNames.Fact,
       Director.#TagNames.FactDrop,
     ]),
@@ -156,6 +160,7 @@ export class Director {
       Director.#TagNames.Duration,
       Director.#TagNames.Busy,
       Director.#TagNames.Setting,
+      Director.#TagNames.Place,
       Director.#TagNames.Fact,
       Director.#TagNames.FactDrop,
     ]),
@@ -190,6 +195,21 @@ export class Director {
       '<fact key="{short-key}">{short public scene fact visible to all cast—never private thoughts, <secret_premise>, or details the player marked unnoticed by bystanders; optional carry="yes" on scene change}</fact>',
       '<fact_drop key="{short-key}"/>',
     ]),
+    SettingFormatLine: '<setting>indoors|outdoors</setting>',
+    NonePlaceValue: 'none',
+    PlaceSettingSuffixPattern: /\s*\((?:indoors|outdoors)\)\s*$/i,
+    PlaceTagPrefix: '<place>{',
+    PlaceTagPipeSeparator: ' | ',
+    PlaceTagSuffix: ' | none — OPTIONAL: set when a scene opens, moves, or has no place type yet; omit otherwise}</place>',
+    PlaceOptionOpenParen: ' (',
+    PlaceOptionCloseParen: ')',
+    PlaceTypeLabelPrefix: 'Place type: ',
+    AmbienceHeaderOccasional: 'Ambient background strokes (optional—weave one into <narrator> when a turn has room, and never repeat an earlier turn\'s background vignette verbatim):',
+    AmbienceHeaderSteadySolo: 'Ambient background strokes (steady ambience—weave one fresh stroke into your <narrator> brief on every beat or scene turn, or move an earlier background moment forward so the world stays alive; keep answer turns tight without forced ambience; never repeat a prior turn\'s background vignette verbatim):',
+    AmbienceHeaderSteadyEnsemble: 'Ambient background strokes (steady ambience—whenever <narrator> is writing a beat or scene turn, or <pacing> is narrator_only, weave one fresh stroke into <narrator> or move an earlier background moment forward so the world stays alive; never fill an otherwise empty <narrator/> solely for ambience on pure cast dialogue turns; keep answer turns tight; never repeat a prior turn\'s background vignette verbatim):',
+    StreetLifePoolsTypeError: 'streetLifePools must be an array.',
+    AmbienceCadenceTypeError: 'ambienceCadence must be a string.',
+    TurnAmbienceStrokesTypeError: 'turnAmbienceStrokes must be an array of strings.',
     NpcFormatLines: Object.freeze([
       '<npc_add handle="{slug}" name="{optional}" presence="active|remote" species="{species}" gender="{gender}" age="{age}" role="{role}" demeanor="{demeanor}" status="{status}" manner="{behavioural manner}" wants="{scene goal}" limit="{line not crossed}" knowledge="{comma-separated domains or blank}">{appearance}</npc_add>',
       '<npc_remote handle="{slug-or-handle}" role="{optional}" demeanor="{optional}" status="{optional}" manner="{optional}" wants="{optional}" limit="{optional}"/>',
@@ -390,11 +410,39 @@ export class Director {
   });
 
   /**
+   * @param {ReadonlyArray<{label: string, setting: string}>} streetLifePools
+   * @param {string} ambienceCadence
+   * @param {boolean} inFlashback
+   * @returns {ReadonlyArray<string>}
+   */
+  static #buildClockFormatLines(streetLifePools, ambienceCadence, inFlashback) {
+    const settings = Director.Settings;
+    if (
+      inFlashback ||
+      ambienceCadence === AmbienceCadence.Off ||
+      streetLifePools.length === settings.Zero
+    ) {
+      return settings.ClockFormatLines;
+    }
+    const poolOptions = streetLifePools
+      .map((pool) => `${pool.label}${settings.PlaceOptionOpenParen}${pool.setting}${settings.PlaceOptionCloseParen}`)
+      .join(settings.PlaceTagPipeSeparator);
+    const placeLine = `${settings.PlaceTagPrefix}${poolOptions}${settings.PlaceTagSuffix}`;
+    const settingIndex = settings.ClockFormatLines.indexOf(settings.SettingFormatLine);
+    return [
+      ...settings.ClockFormatLines.slice(settings.Zero, settingIndex + settings.One),
+      placeLine,
+      ...settings.ClockFormatLines.slice(settingIndex + settings.One),
+    ];
+  }
+
+  /**
    * @param {object} preState
    * @param {Record<string, unknown>} extraFields
+   * @param {{isSolo: boolean, ambienceCadence: string, turnAmbienceStrokes: ReadonlyArray<string>}} ambienceOptions
    * @returns {string}
    */
-  static #formatSceneStateSection(preState, extraFields) {
+  static #formatSceneStateSection(preState, extraFields, { isSolo, ambienceCadence, turnAmbienceStrokes }) {
     const settings = Director.Settings;
     const trimmedDayOfWeek = typeof preState.dayOfWeek === settings.StringType
       ? preState.dayOfWeek.trim()
@@ -431,6 +479,27 @@ export class Director {
         .map((fact) => `${settings.FactBulletPrefix}${fact.key.trim()}${settings.FactColonSeparator}${fact.text.trim()}`);
       if (factLines.length > settings.Zero) {
         lines.push(settings.SceneFactsHeader, ...factLines);
+      }
+    }
+    if (
+      ambienceCadence !== AmbienceCadence.Off &&
+      typeof preState.placeType === settings.StringType &&
+      preState.placeType.trim().length > settings.Zero
+    ) {
+      lines.push(`${settings.PlaceTypeLabelPrefix}${preState.placeType.trim()}`);
+    }
+    if (ambienceCadence !== AmbienceCadence.Off && turnAmbienceStrokes.length > settings.Zero) {
+      const cleanedStrokes = turnAmbienceStrokes
+        .map((stroke) => stroke.trim())
+        .filter((stroke) => stroke.length > settings.Zero);
+      if (cleanedStrokes.length > settings.Zero) {
+        const ambienceHeader = ambienceCadence === AmbienceCadence.Steady
+          ? (isSolo ? settings.AmbienceHeaderSteadySolo : settings.AmbienceHeaderSteadyEnsemble)
+          : settings.AmbienceHeaderOccasional;
+        lines.push(
+          ambienceHeader,
+          ...cleanedStrokes.map((stroke) => `${settings.FactBulletPrefix}${stroke}`),
+        );
       }
     }
     return lines.join(settings.LineSeparator);
@@ -686,7 +755,7 @@ export class Director {
   }
 
   /**
-   * @param {{campaign: object, characters: readonly object[], preState: object, recentTurns?: readonly object[], turnInput: string, addressedPlayerText?: string | null, mode: string, continueScene?: boolean, includePlayer?: boolean, playerHeader?: {rawHeader: string} | null, oocNudge?: string | null, gateCorrection?: string | null, encounterRoll: object, openThreadTitles?: readonly string[], glossaryEntries?: readonly object[], glossaryDomains?: readonly string[], campaignHooks?: readonly object[], wantLines?: readonly {slug: string, text: string}[], preferenceLines?: readonly {slug: string, text: string}[], ruleLines?: readonly string[], overruleLines?: readonly string[], relationshipsText?: string, encounterNpcs?: readonly object[], encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, nextUniqueSceneNumber?: number | null, model: string, client: object, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, refusalPolicy?: string | null, fallbackModel?: string | null, fallbackSampling?: {temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null} | null, modelCatalog?: {contextLength: (modelId: string) => number | null} | null, store?: object | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, soloHistoryMaxTurns?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null, writtenForCastIds?: ReadonlyArray<string>}} [options]
+   * @param {{campaign: object, characters: readonly object[], preState: object, recentTurns?: readonly object[], turnInput: string, addressedPlayerText?: string | null, mode: string, continueScene?: boolean, includePlayer?: boolean, playerHeader?: {rawHeader: string} | null, oocNudge?: string | null, gateCorrection?: string | null, encounterRoll: object, openThreadTitles?: readonly string[], glossaryEntries?: readonly object[], glossaryDomains?: readonly string[], campaignHooks?: readonly object[], wantLines?: readonly {slug: string, text: string}[], preferenceLines?: readonly {slug: string, text: string}[], ruleLines?: readonly string[], overruleLines?: readonly string[], relationshipsText?: string, encounterNpcs?: readonly object[], encounterConfig?: EncounterConfig | Record<string, unknown> | null, priorSituation?: string, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, nextUniqueSceneNumber?: number | null, streetLifePools?: readonly object[], ambienceCadence?: string, turnAmbienceStrokes?: readonly string[], model: string, client: object, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, refusalPolicy?: string | null, fallbackModel?: string | null, fallbackSampling?: {temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null} | null, modelCatalog?: {contextLength: (modelId: string) => number | null} | null, store?: object | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, maxResponders?: number | null, replyReserve?: number | null, soloHistoryMaxTurns?: number | null, budget?: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean} | null, writtenForCastIds?: ReadonlyArray<string>}} [options]
    * @returns {Promise<Readonly<{plan: object, nextState: object, spendIds: readonly string[]}>>}
    * @throws {Error}
    */
@@ -724,6 +793,9 @@ export class Director {
       priorSituation = settings.EmptyText,
       flashbackFrame = null,
       nextUniqueSceneNumber = null,
+      streetLifePools = [],
+      ambienceCadence = AmbienceCadence.Default,
+      turnAmbienceStrokes = [],
       model,
       client,
       temperature = null,
@@ -870,6 +942,22 @@ export class Director {
       throw new TypeError('priorSituation must be a string.');
     }
     const flashbackFrameBlock = FlashbackFrame.formatBlock(flashbackFrame);
+    const inFlashback = flashbackFrame !== null;
+    if (!Array.isArray(streetLifePools)) {
+      throw new TypeError(settings.StreetLifePoolsTypeError);
+    }
+    if (typeof ambienceCadence !== settings.StringType) {
+      throw new TypeError(settings.AmbienceCadenceTypeError);
+    }
+    AmbienceCadence.label(ambienceCadence);
+    if (!Array.isArray(turnAmbienceStrokes)) {
+      throw new TypeError(settings.TurnAmbienceStrokesTypeError);
+    }
+    for (let index = settings.Zero; index < turnAmbienceStrokes.length; index += settings.One) {
+      if (typeof turnAmbienceStrokes[index] !== settings.StringType) {
+        throw new TypeError(settings.TurnAmbienceStrokesTypeError);
+      }
+    }
     if (nextUniqueSceneNumber !== null) {
       if (typeof nextUniqueSceneNumber !== settings.NumberType) {
         throw new TypeError(settings.NextUniqueSceneTypeError);
@@ -1174,7 +1262,7 @@ export class Director {
           ...styleLines,
           '',
           'Required tagged output format:',
-          ...settings.ClockFormatLines,
+          ...Director.#buildClockFormatLines(streetLifePools, ambienceCadence, inFlashback),
           '<situation>{concise current situation; describe environment and NPCs only — never narrate or frame through the player character}</situation>',
           '<input>player|narrator</input>',
           '<encounter accepted="yes|no">{brief}</encounter>',
@@ -1214,6 +1302,7 @@ export class Director {
           Director.#formatSceneStateSection(
             preState,
             resolvedPriorSituation.length > 0 ? { situation: resolvedPriorSituation } : {},
+            { isSolo: true, ambienceCadence, turnAmbienceStrokes },
           ),
         );
         const soloAfterRoster = [
@@ -1446,7 +1535,7 @@ export class Director {
             ...styleLines,
             '',
             'Required tagged output format:',
-            ...settings.ClockFormatLines,
+            ...Director.#buildClockFormatLines(streetLifePools, ambienceCadence, inFlashback),
             '<situation>{concise current situation; describe environment and NPCs only — never narrate or frame through the player character}</situation>',
             '<input>player|narrator</input>',
             '<offscreen to="{slug}">{note}</offscreen>',
@@ -1476,9 +1565,11 @@ export class Director {
           fixedBeforeHistory.push(flashbackFrameBlock);
         }
         fixedBeforeHistory.push(
-          Director.#formatSceneStateSection(preState, {
-            offscreenNotes: preState.offscreenNotes,
-          }),
+          Director.#formatSceneStateSection(
+            preState,
+            { offscreenNotes: preState.offscreenNotes },
+            { isSolo: false, ambienceCadence, turnAmbienceStrokes },
+          ),
         );
         const ensembleAfterRoster = [
           `CAST ROSTER:\n${rosterLines.length > 0 ? rosterLines.join(settings.LineSeparator) : settings.NoneLabel}`,
@@ -1764,6 +1855,9 @@ export class Director {
     let duration = TurnDuration.Default;
     let busyLevel = null;
     let setting = null;
+    let placeType = null;
+    let placeTypeExplicitNone = false;
+    let placeTypeInvalid = false;
     const factOps = [];
     const factDrops = [];
 
@@ -1923,6 +2017,34 @@ export class Director {
         const parsedSetting = SceneSetting.fromName(settingTag.body);
         if (parsedSetting !== null) {
           setting = parsedSetting;
+        }
+      }
+
+      const [placeTag] = tagMap.get(settings.Tag.Place);
+      if (placeTag !== undefined) {
+        const rawPlaceBody = placeTag.body.trim();
+        if (rawPlaceBody.length > settings.Zero) {
+          if (rawPlaceBody.toLowerCase() === settings.NonePlaceValue) {
+            placeTypeExplicitNone = true;
+          } else {
+            const directMatch = StreetLifeDealer.matchPool(streetLifePools, rawPlaceBody);
+            if (directMatch !== null) {
+              placeType = directMatch.label;
+            } else {
+              const strippedPlaceBody = rawPlaceBody
+                .replace(settings.PlaceSettingSuffixPattern, settings.EmptyText)
+                .trim();
+              const strippedMatch =
+                strippedPlaceBody.length > settings.Zero && strippedPlaceBody !== rawPlaceBody
+                  ? StreetLifeDealer.matchPool(streetLifePools, strippedPlaceBody)
+                  : null;
+              if (strippedMatch !== null) {
+                placeType = strippedMatch.label;
+              } else {
+                placeTypeInvalid = true;
+              }
+            }
+          }
         }
       }
 
@@ -2285,7 +2407,7 @@ export class Director {
         sceneNumber,
         turnSeq,
         writtenForCastIds,
-        inFlashback: flashbackFrame !== null,
+        inFlashback,
       });
       presentIds = [...rosterResult.nextPresentIds];
       remoteIds = [...rosterResult.nextRemoteIds];
@@ -2343,6 +2465,9 @@ export class Director {
       duration,
       busyLevel,
       setting,
+      placeType,
+      placeTypeExplicitNone,
+      placeTypeInvalid,
       factOps: Object.freeze(factOps),
       factDrops: Object.freeze(factDrops),
       style,

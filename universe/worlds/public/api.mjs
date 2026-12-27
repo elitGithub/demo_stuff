@@ -145,9 +145,11 @@ export class WorldsApi {
     Zero: 0,
     FlashbackDraftKeys: Object.freeze(['flashbackDraft', 'signal']),
     MuseDiscussKeys: Object.freeze(['question', 'exchanges', 'currentDraft', 'flashbackDraft', 'signal']),
+    MuseRemindKeys: Object.freeze(['question', 'quote', 'includeSecrets', 'exchanges', 'signal']),
     PreviewTurnContext: 'previewTurn',
     MuseSuggestRepliesContext: 'museSuggestReplies',
     MuseDiscussContext: 'museDiscuss',
+    MuseRemindContext: 'museRemind',
     OptionsObjectPrefix: 'Options must be a plain object for ',
     UnknownOptionKeyPrefix: 'Unexpected option key for ',
     SymbolOptionKeyPrefix: 'Unexpected symbol option key for ',
@@ -166,6 +168,7 @@ export class WorldsApi {
     PathPrefix: '/api/campaigns/',
     RepliesPathSuffix: '/muse/replies',
     DiscussPathSuffix: '/muse/discuss',
+    RemindPathSuffix: '/muse/remind',
     EmptyQuestion: '',
   });
 
@@ -1554,6 +1557,37 @@ export class WorldsApi {
       `${WorldsApi.#Muse.PathPrefix}${encodeURIComponent(campaignId)}${WorldsApi.#Muse.DiscussPathSuffix}`,
       {
         body,
+        signal,
+      },
+    );
+  }
+
+  /**
+   * @param {string} campaignId
+   * @param {{question?: string | null, quote?: {text: string, turnId?: string | null, beatId?: string | null, speakerName?: string | null} | null, includeSecrets?: boolean, exchanges?: ReadonlyArray<{question: string, quoteText: string | null, answer: string, includedSecrets: boolean}>, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{answer: string, includedSecrets: boolean, citations: Array<{seq: number, turnId: string}>}>}
+   * @throws {TypeError | Error}
+   */
+  async museRemind(campaignId, options = {}) {
+    const cfg = WorldsApi.#OptionValidation;
+    this.#assertPlainOptions(options, cfg.MuseRemindKeys, cfg.MuseRemindContext);
+    const {
+      question = null,
+      quote = null,
+      includeSecrets = false,
+      exchanges = [],
+      signal = null,
+    } = options;
+    return await this.#requestJson(
+      WorldsApi.#Muse.MethodPost,
+      `${WorldsApi.#Muse.PathPrefix}${encodeURIComponent(campaignId)}${WorldsApi.#Muse.RemindPathSuffix}`,
+      {
+        body: {
+          question,
+          quote,
+          includeSecrets,
+          exchanges,
+        },
         signal,
       },
     );

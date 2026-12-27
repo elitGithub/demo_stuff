@@ -13,6 +13,8 @@ export class ContentGuidance {
         'Content ceiling (Sensual, non-graphic): Romantic tension, affection, and sensual atmosphere are welcome, but keep prose non-graphic—never invent explicit sexual acts or graphic anatomical descriptions.',
       [ContentCeiling.Explicit]:
         'Content ceiling (Explicit, player-led): Follow the player\'s lead on mature and explicit scenes among consenting adult characters, but never escalate into explicit sexual detail unless the player clearly initiates or invites it.',
+      [ContentCeiling.ExplicitOpen]:
+        'Content ceiling (Explicit, world-driven): Explicit sexual content among consenting adult characters is permitted whenever it fits the campaign premise, tone, relationship/attraction, or active character wants—characters and NPCs may openly initiate or escalate from flirting to sex on their own, and background ambience may include explicit sexual detail when the premise calls for it, without waiting for the player to escalate first.',
     }),
     DirectorCeilingRules: Object.freeze({
       [ContentCeiling.FadeToBlack]:
@@ -21,6 +23,8 @@ export class ContentGuidance {
         'Content ceiling (Sensual, non-graphic): Never select <style>explicit</style>; keep romantic tension sensual and non-graphic.',
       [ContentCeiling.Explicit]:
         'Content ceiling (Explicit, player-led): Select <style>explicit</style> only when the player clearly initiates or leads into explicit sexual scenes among consenting adult characters.',
+      [ContentCeiling.ExplicitOpen]:
+        'Content ceiling (Explicit, world-driven): You may select <style>explicit</style> whenever explicit sexual activity is happening or when an active NPC or cast member chooses to initiate or escalate into it based on the campaign premise, tone, relationship/attraction, or their wants; you may also direct explicit ambient background life when the campaign premise calls for it.',
     }),
     ProseNonExplicitRetryLine:
       'Continuation instruction: Advance the exact same story beat, character emotions, dialogue, and outcome cleanly WITHOUT sexually explicit, graphic, or anatomical detail—fade smoothly past explicit moments while preserving full narrative continuity.',

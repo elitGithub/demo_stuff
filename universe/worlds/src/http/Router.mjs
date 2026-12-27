@@ -14,6 +14,7 @@ import { ScribeKnowledge } from '../scribe/ScribeKnowledge.mjs';
 import { ScribeLogCore } from '../scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../scribe/ScribeReplay.mjs';
 import { ScribeText } from '../scribe/ScribeText.mjs';
+import { StoryReminderService } from '../scribe/StoryReminderService.mjs';
 import { WorldStateExtractorService } from '../scribe/WorldStateExtractorService.mjs';
 import { WorldStateMigrationService } from '../scribe/WorldStateMigrationService.mjs';
 import { AbortError } from '../store/AbortError.mjs';
@@ -543,6 +544,9 @@ export class Router {
     DiscussSegment: 'discuss',
     DiscussLabel: 'museDiscuss',
     DiscussKeys: Object.freeze(['question', 'exchanges', 'currentDraft', 'flashbackDraft']),
+    RemindSegment: 'remind',
+    RemindLabel: 'museRemind',
+    RemindKeys: Object.freeze(['question', 'quote', 'includeSecrets', 'exchanges']),
     FlashbackSuggestEventDisabled: 'Story event suggestions are disabled during a flashback.',
     FlashbackPlayerAbsentRepliesDisabled: 'The player character is not in this flashback and cannot suggest replies.',
     AvailabilityOptions: Object.freeze({
@@ -551,11 +555,14 @@ export class Router {
     }),
     MethodPost: 'POST',
     MethodNotAllowed: 'Method not allowed.',
+    BadReminderService: 'storyReminderService must be null or provide ask().',
+    ReminderUnavailable: 'Story reminder service is not available.',
     SegmentCount: 5,
     RouteIndex: 3,
     SubRouteIndex: 4,
     StatusOk: 200,
     StatusMethodNotAllowed: 405,
+    StatusServiceUnavailable: 503,
   });
   static #BookPass = Object.freeze({
     MemorySegment: 'memory',
@@ -1202,6 +1209,7 @@ export class Router {
   #scribeService;
   #pedantService;
   #museService;
+  #storyReminderService;
   #bookPassService;
   #worldStateExtractorService;
   #worldStateMigrationService;
@@ -1228,7 +1236,7 @@ export class Router {
   #deletingCampaigns = new Set();
 
   /**
-   * @param {{config: object, store: object, client?: object | null, scribeService: object, pedantService: object, museService: object, bookPassService?: object | null, worldStateExtractorService?: object | null, worldStateMigrationService?: object | null, relationshipRestructureService?: object | null, brainRoundService: object, turnEngine: object, campaignGeneratorService?: object | null, sceneImageService?: object | null, syncService?: object | null, autoSync?: object | null, publicDir: string, csrfToken: string, port: number, rateLimiter?: RateLimiter, activeControllers?: Set<AbortController>, getSyncStatus?: (() => object) | null, modelCatalog: object, modelAvailability: object, serverLog?: object | null}} [options]
+   * @param {{config: object, store: object, client?: object | null, scribeService: object, pedantService: object, museService: object, storyReminderService?: object | null, bookPassService?: object | null, worldStateExtractorService?: object | null, worldStateMigrationService?: object | null, relationshipRestructureService?: object | null, brainRoundService: object, turnEngine: object, campaignGeneratorService?: object | null, sceneImageService?: object | null, syncService?: object | null, autoSync?: object | null, publicDir: string, csrfToken: string, port: number, rateLimiter?: RateLimiter, activeControllers?: Set<AbortController>, getSyncStatus?: (() => object) | null, modelCatalog: object, modelAvailability: object, serverLog?: object | null}} [options]
    * @throws {TypeError | RangeError}
    */
   constructor(options = {}) {
@@ -1243,6 +1251,7 @@ export class Router {
       scribeService,
       pedantService,
       museService,
+      storyReminderService = null,
       bookPassService = null,
       worldStateExtractorService = null,
       worldStateMigrationService = null,
@@ -1278,6 +1287,16 @@ export class Router {
     }
     if (museService === null || typeof museService !== 'object') {
       throw new TypeError('museService must be a MuseService instance.');
+    }
+    if (
+      storyReminderService !== null &&
+      (
+        typeof storyReminderService !== Router.#Logging.TypeNames.Object ||
+        Array.isArray(storyReminderService) ||
+        typeof storyReminderService.ask !== Router.#Logging.TypeNames.Function
+      )
+    ) {
+      throw new TypeError(Router.#Muse.BadReminderService);
     }
     if (
       bookPassService !== null &&
@@ -1417,6 +1436,7 @@ export class Router {
     this.#scribeService = scribeService;
     this.#pedantService = pedantService;
     this.#museService = museService;
+    this.#storyReminderService = storyReminderService;
     this.#bookPassService = bookPassService;
     if (worldStateExtractorService !== null) {
       this.#worldStateExtractorService = worldStateExtractorService;
@@ -1699,7 +1719,8 @@ export class Router {
                 segments[Router.#Muse.RouteIndex] === Router.#Muse.Segment &&
                 (
                   segments[Router.#Muse.SubRouteIndex] === Router.#Muse.RepliesSegment ||
-                  segments[Router.#Muse.SubRouteIndex] === Router.#Muse.DiscussSegment
+                  segments[Router.#Muse.SubRouteIndex] === Router.#Muse.DiscussSegment ||
+                  segments[Router.#Muse.SubRouteIndex] === Router.#Muse.RemindSegment
                 )) ||
               (segments.length === 5 &&
                 segments[3] === Router.#Brain.Segment &&
@@ -4689,6 +4710,53 @@ export class Router {
               return await this.#museService.suggestPlayerReplies({
                 campaignId,
                 flashbackDraft,
+                signal,
+              });
+            });
+          });
+          this.#sendJson(response, Router.#Muse.StatusOk, result);
+          return;
+        }
+
+        if (
+          segments.length === Router.#Muse.SegmentCount &&
+          segments[Router.#Muse.RouteIndex] === Router.#Muse.Segment &&
+          segments[Router.#Muse.SubRouteIndex] === Router.#Muse.RemindSegment
+        ) {
+          if (method !== Router.#Muse.MethodPost) {
+            this.#sendJson(response, Router.#Muse.StatusMethodNotAllowed, { error: Router.#Muse.MethodNotAllowed });
+            return;
+          }
+          if (this.#storyReminderService === null) {
+            this.#sendJson(response, Router.#Muse.StatusServiceUnavailable, { error: Router.#Muse.ReminderUnavailable });
+            return;
+          }
+          const campaign = this.#requireCampaign(campaignId);
+          const body = await Security.readJsonBody(request, { allowEmpty: true });
+          this.#assertAllowedKeys(body, Router.#Muse.RemindKeys, Router.#Muse.RemindLabel);
+          const question = body.question === undefined ? null : body.question;
+          const quote = body.quote === undefined ? null : body.quote;
+          const includeSecrets = body.includeSecrets === undefined ? false : body.includeSecrets;
+          const exchanges = body.exchanges === undefined ? [] : body.exchanges;
+          StoryReminderService.assertRemindInput({
+            question,
+            quote,
+            includeSecrets,
+            exchanges,
+          });
+          this.#assertModelsAvailable(campaignId, Router.#Muse.AvailabilityOptions);
+
+          const result = await this.#withCampaignLock(campaignId, { exclusive: false }, async () => {
+            return await this.#runWithAbortController(request, response, async (signal) => {
+              if (campaign.campaignType !== CampaignType.Solo) {
+                await this.#awaitCampaignBookkeeping(campaignId, { signal });
+              }
+              return await this.#storyReminderService.ask({
+                campaignId,
+                question,
+                quote,
+                includeSecrets,
+                exchanges,
                 signal,
               });
             });

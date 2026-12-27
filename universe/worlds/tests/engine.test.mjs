@@ -37,6 +37,7 @@ import { SceneRoster } from '../src/engine/SceneRoster.mjs';
 import { SceneWants } from '../src/engine/SceneWants.mjs';
 import { SpeakerLabel } from '../src/engine/SpeakerLabel.mjs';
 import { StorySlice } from '../src/engine/StorySlice.mjs';
+import { StreetLifeDealer } from '../src/engine/StreetLifeDealer.mjs';
 import { TagBlock } from '../src/engine/TagBlock.mjs';
 import { TagReader } from '../src/engine/TagReader.mjs';
 import { ToneBlock } from '../src/engine/ToneBlock.mjs';
@@ -68,6 +69,7 @@ import { ConflictError } from '../src/store/ConflictError.mjs';
 import { EncounterConfig } from '../src/store/EncounterConfig.mjs';
 import { WorldStateEntityResolver } from '../src/store/WorldStateEntityResolver.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
+import { AmbienceCadence } from '../src/store/enums/AmbienceCadence.mjs';
 import { BusyLevel } from '../src/store/enums/BusyLevel.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
@@ -36080,6 +36082,524 @@ describe('DirectorInitiativeGuidance and Echoes of Eldoria momentum regression',
       assert.equal(store.getCampaign(campaign.id).directorInitiative, DirectorInitiative.WaitForPlayer);
     } finally {
       storyClockFixture.store.close();
+    }
+  });
+});
+
+describe('Ensemble ambience Steady skip-Narrator, ExplicitOpen CharacterBrain, clampPairedRelocation, regenerateLastTurn clearing, and Director <place> parsing', () => {
+  const ambienceSuite = Object.freeze({
+    MemoryDb: ':memory:',
+    DirectorModel: 'openrouter/director-ambience',
+    MainModel: 'openrouter/main-ambience',
+    ComposerModel: 'openrouter/composer-ambience',
+    CampaignTitle: 'Glass Hall',
+    Premise: 'Politicians and rivals trade charged banter in a private guild hall.',
+    FrostSlug: 'frost',
+    FrostName: 'Frost',
+    ArtemisSlug: 'artemis',
+    ArtemisName: 'Artemis',
+    LocationHall: 'Guild Hall',
+    LocationLoft: 'Upper Loft',
+    TimeMorning: 'Morning',
+    PlaceHall: 'Hall / Guild',
+    PlaceRoad: 'Road',
+    PlaceLiteralParen: 'Mall (indoors)',
+    PlaceOffice: 'Office',
+    PlaceOfficeWithHint: 'Office (indoors)',
+    PlaceUnknown: 'Spaceport',
+    HallLines: Object.freeze([
+      'Quills scratch across ledger sheets at a side table.',
+      'Clerks call out contract numbers from the board.',
+      'Wax seals crack and parchment rustles.',
+      'Petitioners murmur while waiting their turn.',
+      'Iron-shod boots echo off flagstones.',
+      'Braziers gutter in a warm draft.',
+    ]),
+    RoadLines: Object.freeze([
+      'Crows lift from a wayside hedge.',
+      'A merchant wagon groans through ruts.',
+      'Wind bends grass beside a milestone.',
+    ]),
+    PlayerDialogueInput: 'I look Artemis in the eye and ask what she really wants tonight.',
+    PlayerStayInput: 'I sit back with my pewter mug on the oak table and wait.',
+    ArtemisReply: '"Close the ledger," Artemis murmurs, stepping closer.',
+    NarratorProse: 'Torchlight flickers across the stone flagstones.',
+    InvalidCadence: 'always_on',
+    NonStringStroke: 42,
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    ZeroOdds: 0,
+    ReplyReserve: 1000,
+    LineSeparator: '\n',
+    PlaceTagPrefix: '<place>{',
+    EmptyPlaceTag: '<place></place>',
+    OfficeLines: Object.freeze([
+      'Ledgers rustle inside the counting room.',
+      'Ink bottles clink beside the brass scales.',
+      'Quiet footsteps pace outside the glass doors.',
+    ]),
+    Xml: Object.freeze({
+      SteadyDialogueReply: [
+        '<scene changed="no">Guild Hall | day 1 | Morning | private</scene>',
+        '<duration>short</duration>',
+        '<busy>sparse</busy>',
+        '<setting>indoors</setting>',
+        '<situation>Artemis holds Frost\'s gaze across the quiet table.</situation>',
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        '<pacing>focused_one</pacing>',
+        '<narrator size="beat"/>',
+        '<direction to="artemis" reacting="player" size="beat">Artemis leans in and answers Frost directly.</direction>',
+        '<style>explicit</style>',
+      ].join('\n'),
+      BadRelocationWithFactReply: [
+        '<scene changed="yes">Stone Courtyard | day 2 | Dawn | public</scene>',
+        '<duration>short</duration>',
+        '<busy>empty</busy>',
+        '<setting>outdoors</setting>',
+        '<place>Road</place>',
+        '<fact key="mug">The pewter mug sits half-empty on the oak table.</fact>',
+        '<situation>Rain sweeps the courtyard.</situation>',
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        '<pacing>focused_one</pacing>',
+        '<narrator size="scene">The courtyard opens beneath dawn clouds.</narrator>',
+        '<direction to="artemis" reacting="player" size="beat">Artemis looks around the courtyard.</direction>',
+        '<style>none</style>',
+      ].join('\n'),
+      InitialQuietHallReply: [
+        '<scene changed="no">Guild Hall | day 1 | Morning | private</scene>',
+        '<duration>short</duration>',
+        '<busy>sparse</busy>',
+        '<setting>indoors</setting>',
+        '<situation>Quiet moment in the hall.</situation>',
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        '<pacing>focused_one</pacing>',
+        '<narrator size="beat"/>',
+        '<direction to="artemis" reacting="player" size="beat">Artemis answers.</direction>',
+        '<style>none</style>',
+      ].join('\n'),
+      RegenLoftHallReply: [
+        '<scene changed="no">Upper Loft | day 1 | Morning | private</scene>',
+        '<duration>short</duration>',
+        '<busy>sparse</busy>',
+        '<setting>indoors</setting>',
+        '<place>Hall / Guild</place>',
+        '<situation>Fresh setting after manual edit.</situation>',
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        '<pacing>focused_one</pacing>',
+        '<narrator size="beat">The surroundings shift.</narrator>',
+        '<direction to="artemis" reacting="player" size="beat">Artemis answers.</direction>',
+        '<style>none</style>',
+      ].join('\n'),
+      RegenOutdoorsRoadReply: [
+        '<scene changed="no">Guild Hall | day 1 | Morning | private</scene>',
+        '<duration>short</duration>',
+        '<busy>sparse</busy>',
+        '<setting>outdoors</setting>',
+        '<place>Road</place>',
+        '<situation>Fresh setting after manual edit.</situation>',
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        '<pacing>focused_one</pacing>',
+        '<narrator size="beat">The surroundings shift.</narrator>',
+        '<direction to="artemis" reacting="player" size="beat">Artemis answers.</direction>',
+        '<style>none</style>',
+      ].join('\n'),
+      RegenIndoorsOfficeReply: [
+        '<scene changed="no">Guild Hall | day 1 | Morning | private</scene>',
+        '<duration>short</duration>',
+        '<busy>sparse</busy>',
+        '<setting>indoors</setting>',
+        '<place>Office</place>',
+        '<situation>Fresh setting after pool replacement.</situation>',
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        '<pacing>focused_one</pacing>',
+        '<narrator size="beat">The surroundings shift.</narrator>',
+        '<direction to="artemis" reacting="player" size="beat">Artemis answers.</direction>',
+        '<style>none</style>',
+      ].join('\n'),
+      PlaceParsePrefixLines: Object.freeze([
+        '<scene changed="yes">Guild Hall | day 1 | Morning | private</scene>',
+        '<duration>short</duration>',
+        '<busy>sparse</busy>',
+        '<setting>indoors</setting>',
+      ]),
+      PlaceParseSuffixLines: Object.freeze([
+        '<situation>Setting check.</situation>',
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        '<pacing>narrator_only</pacing>',
+        '<narrator size="scene">The hall opens up.</narrator>',
+        '<style>none</style>',
+      ]),
+      PlaceOpenTag: '<place>',
+      PlaceCloseTag: '</place>',
+    }),
+  });
+
+  /**
+   * @param {{contentCeiling?: string, ambienceCadence?: string, placeType?: string | null, setting?: string | null, busyLevel?: string | null}} [options]
+   * @returns {{store: SqliteStore, campaign: object, frost: object, artemis: object}}
+   * @throws {Error}
+   */
+  const createEnsembleAmbienceFixture = (options = {}) => {
+    const {
+      contentCeiling = ContentCeiling.ExplicitOpen,
+      ambienceCadence = AmbienceCadence.Steady,
+      placeType = ambienceSuite.PlaceHall,
+      setting = SceneSetting.Indoors,
+      busyLevel = BusyLevel.Sparse,
+    } = options;
+    const store = new SqliteStore(ambienceSuite.MemoryDb);
+    store.updateSettings({
+      pedantEnabled: false,
+      models: {
+        director: ambienceSuite.DirectorModel,
+        main: ambienceSuite.MainModel,
+        recurring: ambienceSuite.MainModel,
+        composer: ambienceSuite.ComposerModel,
+      },
+    });
+    const campaign = store.createCampaign({
+      title: ambienceSuite.CampaignTitle,
+      premise: ambienceSuite.Premise,
+      contentCeiling,
+      ambienceCadence,
+      streetLifePools: [
+        { label: ambienceSuite.PlaceHall, setting: SceneSetting.Indoors, lines: ambienceSuite.HallLines },
+        { label: ambienceSuite.PlaceRoad, setting: SceneSetting.Outdoors, lines: ambienceSuite.RoadLines },
+      ],
+      encounterPublicOdds: ambienceSuite.ZeroOdds,
+      encounterPrivateOdds: ambienceSuite.ZeroOdds,
+      timeRollOdds: ambienceSuite.ZeroOdds,
+      scribeInterval: ambienceSuite.Zero,
+    });
+    const frost = store.createCharacter(campaign.id, {
+      slug: ambienceSuite.FrostSlug,
+      name: ambienceSuite.FrostName,
+      isPlayer: true,
+      tier: CharacterTier.Main,
+      card: CharacterCard.empty(),
+    });
+    const artemis = store.createCharacter(campaign.id, {
+      slug: ambienceSuite.ArtemisSlug,
+      name: ambienceSuite.ArtemisName,
+      tier: CharacterTier.Main,
+      card: CharacterCard.empty(),
+    });
+    const updated = store.updateCampaign(campaign.id, {
+      playerCharacterId: frost.id,
+      sceneState: {
+        ...campaign.sceneState,
+        day: ambienceSuite.One,
+        timeLabel: ambienceSuite.TimeMorning,
+        location: ambienceSuite.LocationHall,
+        sceneType: SceneType.Private,
+        busyLevel,
+        setting,
+        placeType,
+        dealtStreetLife: placeType !== null ? [ambienceSuite.HallLines[ambienceSuite.Zero]] : [],
+        ambienceDeck: placeType !== null
+          ? [ambienceSuite.HallLines[ambienceSuite.One], ambienceSuite.HallLines[ambienceSuite.Two]]
+          : [],
+        lastTurnAmbience: placeType !== null ? [ambienceSuite.HallLines[ambienceSuite.Zero]] : [],
+        presentIds: [frost.id, artemis.id],
+      },
+    });
+    return { store, campaign: updated, frost, artemis };
+  };
+
+  it('keeps Ensemble Narrator skipped on Steady pure cast dialogue turns and delivers ExplicitOpen prose guidance unclamped to CharacterBrain', async () => {
+    const fixture = createEnsembleAmbienceFixture();
+    try {
+      const { store, campaign } = fixture;
+      const { client, calls } = createScriptedClient([
+        { text: ambienceSuite.Xml.SteadyDialogueReply },
+        buildBrainStreamEntry({ reply: ambienceSuite.ArtemisReply }),
+      ], { store });
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const result = await engine.runTurn({
+        campaignId: campaign.id,
+        text: ambienceSuite.PlayerDialogueInput,
+      });
+
+      assert.equal(calls.length, ambienceSuite.Two);
+      assert.equal(calls.filter((call) => call.payload.stage === SpendStage.Composer).length, ambienceSuite.Zero);
+
+      const directorUser = calls[ambienceSuite.Zero].payload.messages[ambienceSuite.One].content;
+      assert.equal(directorUser.includes(Director.Settings.AmbienceHeaderSteadyEnsemble), true);
+
+      const brainSystem = calls[ambienceSuite.One].payload.messages[ambienceSuite.Zero].content;
+      assert.equal(
+        brainSystem.includes(ContentGuidance.Settings.ProseCeilingRules[ContentCeiling.ExplicitOpen]),
+        true,
+      );
+      assert.equal(result.sceneState.style, SceneStyle.Explicit);
+      assert.equal(result.plan.ambienceGuard, StreetLifeDealer.GuardReason.Ok);
+      assert.deepEqual(result.plan.turnAmbience, [
+        ambienceSuite.HallLines[ambienceSuite.One],
+        ambienceSuite.HallLines[ambienceSuite.Two],
+      ]);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('overrides aborted destination <place>, <setting>, and <busy> during clampPairedRelocation even with a grounded <fact>, and clears clonedPreState.placeType in regenerateLastTurn after location, setting, or isolated pool removal edits', async () => {
+    const clampFixture = createEnsembleAmbienceFixture({ placeType: ambienceSuite.PlaceHall });
+    try {
+      const { store, campaign } = clampFixture;
+      const { client } = createScriptedClient([
+        { text: ambienceSuite.Xml.BadRelocationWithFactReply },
+        { text: ambienceSuite.Xml.BadRelocationWithFactReply },
+        buildNarratorStreamEntry(ambienceSuite.NarratorProse),
+        buildBrainStreamEntry({ reply: ambienceSuite.ArtemisReply }),
+      ], { store });
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const clamped = await engine.runTurn({
+        campaignId: campaign.id,
+        text: ambienceSuite.PlayerStayInput,
+      });
+      assert.equal(clamped.sceneState.location, ambienceSuite.LocationHall);
+      assert.equal(clamped.sceneState.setting, SceneSetting.Indoors);
+      assert.equal(clamped.sceneState.busyLevel, BusyLevel.Sparse);
+      assert.equal(clamped.sceneState.placeType, ambienceSuite.PlaceHall);
+      assert.equal(clamped.plan.ambienceGuard, StreetLifeDealer.GuardReason.Ok);
+      assert.deepEqual(clamped.plan.dealtStreetLife, []);
+      assert.deepEqual(clamped.plan.turnAmbience, [
+        ambienceSuite.HallLines[ambienceSuite.One],
+        ambienceSuite.HallLines[ambienceSuite.Two],
+      ]);
+      for (const roadStroke of ambienceSuite.RoadLines) {
+        assert.equal(clamped.sceneState.ambienceDeck.includes(roadStroke), false);
+      }
+    } finally {
+      clampFixture.store.close();
+    }
+
+    const editCases = [
+      {
+        edit: (store, campaign) => store.updateCampaign(campaign.id, {
+          sceneState: { ...campaign.sceneState, location: ambienceSuite.LocationLoft },
+        }),
+        regenXml: ambienceSuite.Xml.RegenLoftHallReply,
+        regenPlace: ambienceSuite.PlaceHall,
+      },
+      {
+        edit: (store, campaign) => store.updateCampaign(campaign.id, {
+          sceneState: { ...campaign.sceneState, setting: SceneSetting.Outdoors },
+        }),
+        regenXml: ambienceSuite.Xml.RegenOutdoorsRoadReply,
+        regenPlace: ambienceSuite.PlaceRoad,
+      },
+      {
+        edit: (store, campaign) => store.updateCampaign(campaign.id, {
+          streetLifePools: [
+            { label: ambienceSuite.PlaceOffice, setting: SceneSetting.Indoors, lines: ambienceSuite.OfficeLines },
+          ],
+        }),
+        regenXml: ambienceSuite.Xml.RegenIndoorsOfficeReply,
+        regenPlace: ambienceSuite.PlaceOffice,
+      },
+    ];
+
+    for (const editCase of editCases) {
+      const regenFixture = createEnsembleAmbienceFixture({ placeType: ambienceSuite.PlaceHall });
+      try {
+        const { store, campaign } = regenFixture;
+        const { client } = createScriptedClient([
+          { text: ambienceSuite.Xml.InitialQuietHallReply },
+          buildBrainStreamEntry({ reply: ambienceSuite.ArtemisReply }),
+          { text: editCase.regenXml },
+          buildNarratorStreamEntry(ambienceSuite.NarratorProse),
+          buildBrainStreamEntry({ reply: ambienceSuite.ArtemisReply }),
+        ], { store });
+        const engine = new TurnEngine({
+          store,
+          client,
+          scribeService: new ScribeService({ store }),
+          modelCatalog: createContextCatalog(),
+        });
+
+        await engine.runTurn({
+          campaignId: campaign.id,
+          text: ambienceSuite.PlayerDialogueInput,
+        });
+        const latestCampaign = store.getCampaign(campaign.id);
+        editCase.edit(store, latestCampaign);
+
+        const regenerated = await engine.regenerateLastTurn({ campaignId: campaign.id });
+        assert.equal(regenerated.sceneState.placeType, editCase.regenPlace);
+        assert.equal(regenerated.plan.ambienceGuard, StreetLifeDealer.GuardReason.Ok);
+        assert.equal(regenerated.plan.gateRejections.length, ambienceSuite.Zero);
+      } finally {
+        regenFixture.store.close();
+      }
+    }
+  });
+
+  it('parses raw <place> before stripping setting suffix, treats empty <place></place> as missing, splices <place> after <setting>, and validates Director ambience inputs including sparse arrays', async () => {
+    const fixture = createEnsembleAmbienceFixture({ placeType: null });
+    try {
+      const { store, campaign, frost, artemis } = fixture;
+      const pools = [
+        { label: ambienceSuite.PlaceLiteralParen, setting: SceneSetting.Indoors, lines: ambienceSuite.HallLines },
+        { label: ambienceSuite.PlaceOffice, setting: SceneSetting.Indoors, lines: ambienceSuite.HallLines },
+      ];
+      const baseEncounterRoll = {
+        triggered: false,
+        forced: false,
+        plausibilityRequired: false,
+        targetKind: null,
+        stance: null,
+      };
+      /**
+       * @param {string} placeTag
+       * @returns {string}
+       */
+      const buildReply = (placeTag) => [
+        ...ambienceSuite.Xml.PlaceParsePrefixLines,
+        placeTag,
+        ...ambienceSuite.Xml.PlaceParseSuffixLines,
+      ].join(ambienceSuite.LineSeparator);
+      /**
+       * @param {string} label
+       * @returns {string}
+       */
+      const wrapPlace = (label) => `${ambienceSuite.Xml.PlaceOpenTag}${label}${ambienceSuite.Xml.PlaceCloseTag}`;
+
+      const { client, calls } = createScriptedClient([
+        { text: buildReply(wrapPlace(ambienceSuite.PlaceLiteralParen)) },
+        { text: buildReply(wrapPlace(ambienceSuite.PlaceOfficeWithHint)) },
+        { text: buildReply(ambienceSuite.EmptyPlaceTag) },
+        { text: buildReply(wrapPlace(ambienceSuite.PlaceUnknown)) },
+      ], { store });
+
+      const literalMatch = await Director.planTurn({
+        campaign,
+        characters: [frost, artemis],
+        preState: campaign.sceneState,
+        turnInput: ambienceSuite.PlayerDialogueInput,
+        mode: TurnMode.Normal,
+        encounterRoll: baseEncounterRoll,
+        streetLifePools: pools,
+        ambienceCadence: AmbienceCadence.Occasional,
+        model: ambienceSuite.DirectorModel,
+        client,
+        replyReserve: ambienceSuite.ReplyReserve,
+      });
+      assert.equal(literalMatch.plan.placeType, ambienceSuite.PlaceLiteralParen);
+      assert.equal(literalMatch.plan.placeTypeInvalid, false);
+      assert.equal(literalMatch.plan.placeTypeExplicitNone, false);
+
+      const ensembleSystemLines = calls[ambienceSuite.Zero].payload.messages[ambienceSuite.Zero].content
+        .split(ambienceSuite.LineSeparator);
+      const settingLineIndex = ensembleSystemLines.indexOf(Director.Settings.SettingFormatLine);
+      assert.ok(settingLineIndex >= ambienceSuite.Zero);
+      assert.equal(
+        ensembleSystemLines[settingLineIndex + ambienceSuite.One].startsWith(ambienceSuite.PlaceTagPrefix),
+        true,
+      );
+
+      const strippedMatch = await Director.planTurn({
+        campaign,
+        characters: [frost, artemis],
+        preState: campaign.sceneState,
+        turnInput: ambienceSuite.PlayerDialogueInput,
+        mode: TurnMode.Normal,
+        encounterRoll: baseEncounterRoll,
+        streetLifePools: pools,
+        ambienceCadence: AmbienceCadence.Occasional,
+        model: ambienceSuite.DirectorModel,
+        client,
+        replyReserve: ambienceSuite.ReplyReserve,
+      });
+      assert.equal(strippedMatch.plan.placeType, ambienceSuite.PlaceOffice);
+      assert.equal(strippedMatch.plan.placeTypeInvalid, false);
+
+      const emptyPlace = await Director.planTurn({
+        campaign,
+        characters: [frost, artemis],
+        preState: campaign.sceneState,
+        turnInput: ambienceSuite.PlayerDialogueInput,
+        mode: TurnMode.Normal,
+        encounterRoll: baseEncounterRoll,
+        streetLifePools: pools,
+        ambienceCadence: AmbienceCadence.Occasional,
+        model: ambienceSuite.DirectorModel,
+        client,
+        replyReserve: ambienceSuite.ReplyReserve,
+      });
+      assert.equal(emptyPlace.plan.placeType, null);
+      assert.equal(emptyPlace.plan.placeTypeExplicitNone, false);
+      assert.equal(emptyPlace.plan.placeTypeInvalid, false);
+
+      const invalidPlace = await Director.planTurn({
+        campaign,
+        characters: [frost, artemis],
+        preState: campaign.sceneState,
+        turnInput: ambienceSuite.PlayerDialogueInput,
+        mode: TurnMode.Normal,
+        encounterRoll: baseEncounterRoll,
+        streetLifePools: pools,
+        ambienceCadence: AmbienceCadence.Occasional,
+        model: ambienceSuite.DirectorModel,
+        client,
+        replyReserve: ambienceSuite.ReplyReserve,
+      });
+      assert.equal(invalidPlace.plan.placeType, null);
+      assert.equal(invalidPlace.plan.placeTypeInvalid, true);
+
+      const baseDirectorInput = {
+        campaign,
+        characters: [frost, artemis],
+        preState: campaign.sceneState,
+        turnInput: ambienceSuite.PlayerDialogueInput,
+        mode: TurnMode.Normal,
+        encounterRoll: baseEncounterRoll,
+        model: ambienceSuite.DirectorModel,
+        client,
+        replyReserve: ambienceSuite.ReplyReserve,
+      };
+      await assert.rejects(
+        () => Director.planTurn({ ...baseDirectorInput, streetLifePools: ambienceSuite.PlaceOffice }),
+        TypeError,
+      );
+      await assert.rejects(
+        () => Director.planTurn({ ...baseDirectorInput, ambienceCadence: ambienceSuite.One }),
+        TypeError,
+      );
+      await assert.rejects(
+        () => Director.planTurn({ ...baseDirectorInput, ambienceCadence: ambienceSuite.InvalidCadence }),
+        RangeError,
+      );
+      await assert.rejects(
+        () => Director.planTurn({ ...baseDirectorInput, turnAmbienceStrokes: [ambienceSuite.NonStringStroke] }),
+        TypeError,
+      );
+      await assert.rejects(
+        () => Director.planTurn({ ...baseDirectorInput, turnAmbienceStrokes: new Array(ambienceSuite.Two) }),
+        TypeError,
+      );
+    } finally {
+      fixture.store.close();
     }
   });
 });

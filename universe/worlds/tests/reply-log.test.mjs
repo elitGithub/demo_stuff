@@ -951,4 +951,65 @@ describe('ReplyLogReader multimodal requestMessages formatting', () => {
     assert.deepEqual(parsedRecords[providerSuite.Zero].providerOptions, expectedOptions);
     assert.equal(parsedRecords[providerSuite.One].providerOptions, null);
   });
+
+  it('round-trips scene placeType, ambienceGuard, and dealtStreetLife on turn records', (testContext) => {
+    const ambienceSuite = Object.freeze({
+      LogDirName: 'ambience-scene-logs',
+      CampaignId: 'camp-ambience-scene',
+      CampaignTitle: 'Glass Tower',
+      RunId: 'run-ambience-1',
+      TurnSeq: 4,
+      SceneNumber: 2,
+      Day: 1,
+      SceneType: 'private',
+      Location: 'Softward Inc., Frost\'s office',
+      TimeLabel: 'Morning',
+      Style: 'explicit',
+      PlaceType: 'Office',
+      AmbienceGuard: 'ok',
+      DealtStrokes: Object.freeze([
+        'Keyboards clack beyond the glass.',
+        'An espresso machine hisses by the break counter.',
+      ]),
+      Utf8: 'utf8',
+      Newline: '\n',
+      Zero: 0,
+      One: 1,
+    });
+    const logDir = path.join(createTempDir(testContext), ambienceSuite.LogDirName);
+    const replyLog = new ReplyLog({ logDir });
+
+    replyLog.appendTurn({
+      campaignId: ambienceSuite.CampaignId,
+      campaignTitle: ambienceSuite.CampaignTitle,
+      runId: ambienceSuite.RunId,
+      turnSeq: ambienceSuite.TurnSeq,
+      action: ReplyLogAction.Play,
+      status: ReplyLogTurnStatus.Committed,
+      mode: TurnMode.Normal,
+      scene: {
+        number: ambienceSuite.SceneNumber,
+        changed: true,
+        type: ambienceSuite.SceneType,
+        location: ambienceSuite.Location,
+        day: ambienceSuite.Day,
+        timeLabel: ambienceSuite.TimeLabel,
+        style: ambienceSuite.Style,
+        placeType: ambienceSuite.PlaceType,
+        ambienceGuard: ambienceSuite.AmbienceGuard,
+        dealtStreetLife: ambienceSuite.DealtStrokes,
+      },
+    });
+
+    const logFiles = fs.readdirSync(logDir);
+    const records = fs
+      .readFileSync(path.join(logDir, logFiles[ambienceSuite.Zero]), ambienceSuite.Utf8)
+      .trim()
+      .split(ambienceSuite.Newline)
+      .map((lineText) => JSON.parse(lineText));
+    assert.equal(records.length, ambienceSuite.One);
+    assert.equal(records[ambienceSuite.Zero].scene.placeType, ambienceSuite.PlaceType);
+    assert.equal(records[ambienceSuite.Zero].scene.ambienceGuard, ambienceSuite.AmbienceGuard);
+    assert.deepEqual(records[ambienceSuite.Zero].scene.dealtStreetLife, ambienceSuite.DealtStrokes);
+  });
 });

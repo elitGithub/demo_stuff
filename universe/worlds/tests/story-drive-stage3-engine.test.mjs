@@ -1743,4 +1743,193 @@ describe('TurnEngine Stage 3 end-to-end: PlayerSceneHeader, authoritative Scene 
       soloWorld.store.close();
     }
   });
+
+  it('gates <place> strictly on scene/location change, blocks clock/arrival/fact changes, handles invalid/none, and rejects unknown/symbol SceneGate options', () => {
+    const placeSuite = Object.freeze({
+      PlaceOffice: 'Office',
+      PlaceCity: 'City',
+      PlaceTavern: 'Tavern / Inn',
+      SymbolDescription: 'badSceneGateOption',
+      TimeJumpCue: 'Two hours later we finish the ledger.',
+      FactKeyDoor: 'door',
+      FactTextDoor: 'The glass door stands propped open with a wedge.',
+      PlayerFactCue: 'I prop the glass door open with a wedge.',
+      LocationNextOffice: 'South Annex',
+      Zero: 0,
+    });
+    const baseState = buildBaseState({
+      timeLabel: TimeOfDay.label(TimeOfDay.Morning),
+      location: Fixture.LocationEstate,
+      sceneType: SceneType.Private,
+      busyLevel: BusyLevel.Sparse,
+      setting: SceneSetting.Indoors,
+      placeType: placeSuite.PlaceOffice,
+      presentIds: [],
+      remoteIds: [],
+      offscreenNotes: {},
+      activeWalkOns: [],
+    });
+
+    const symbolKey = Symbol(placeSuite.SymbolDescription);
+    assert.throws(
+      () => SceneGate.evaluate({
+        preState: baseState,
+        effectivePreState: baseState,
+        playerText: Fixture.PlaytestReproText,
+        mode: TurnMode.Normal,
+        playerHeader: null,
+        headerSceneChanged: false,
+        encounterArrived: false,
+        autoAdvanceClock: false,
+        plan: buildGatePlan({}),
+        extraOption: true,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => SceneGate.evaluate({
+        preState: baseState,
+        effectivePreState: baseState,
+        playerText: Fixture.PlaytestReproText,
+        mode: TurnMode.Normal,
+        playerHeader: null,
+        headerSceneChanged: false,
+        encounterArrived: false,
+        autoAdvanceClock: false,
+        plan: buildGatePlan({}),
+        [symbolKey]: true,
+      }),
+      TypeError,
+    );
+
+    const openMoveAccepted = SceneGate.evaluate({
+      preState: baseState,
+      effectivePreState: baseState,
+      playerText: Fixture.TravelWalkHarbor,
+      mode: TurnMode.Normal,
+      playerHeader: null,
+      headerSceneChanged: false,
+      encounterArrived: false,
+      autoAdvanceClock: false,
+      plan: buildGatePlan({
+        sceneChanged: true,
+        location: placeSuite.LocationNextOffice,
+        placeType: placeSuite.PlaceCity,
+      }),
+    });
+    assert.equal(openMoveAccepted.nextPlaceType, placeSuite.PlaceCity);
+    assert.equal(openMoveAccepted.rejectedChanges.length, placeSuite.Zero);
+
+    const locationOnlyMoveAccepted = SceneGate.evaluate({
+      preState: baseState,
+      effectivePreState: baseState,
+      playerText: Fixture.TravelWalkHarbor,
+      mode: TurnMode.Normal,
+      playerHeader: null,
+      headerSceneChanged: false,
+      encounterArrived: false,
+      autoAdvanceClock: false,
+      plan: buildGatePlan({
+        sceneChanged: false,
+        location: placeSuite.LocationNextOffice,
+        placeType: placeSuite.PlaceTavern,
+      }),
+    });
+    assert.equal(locationOnlyMoveAccepted.nextPlaceType, placeSuite.PlaceTavern);
+    assert.equal(locationOnlyMoveAccepted.rejectedChanges.length, placeSuite.Zero);
+
+    const clockArrivalFactBlocked = SceneGate.evaluate({
+      preState: baseState,
+      effectivePreState: baseState,
+      playerText: `${placeSuite.TimeJumpCue} ${placeSuite.PlayerFactCue}`,
+      mode: TurnMode.Normal,
+      playerHeader: null,
+      headerSceneChanged: false,
+      encounterArrived: true,
+      autoAdvanceClock: false,
+      plan: buildGatePlan({
+        sceneChanged: false,
+        location: Fixture.LocationEstate,
+        sceneClock: Object.freeze({ day: Fixture.One, timeOfDay: TimeOfDay.Noon }),
+        factOps: [Object.freeze({ key: placeSuite.FactKeyDoor, text: placeSuite.FactTextDoor, carry: false })],
+        placeType: placeSuite.PlaceCity,
+      }),
+    });
+    assert.equal(clockArrivalFactBlocked.clockMoved, true);
+    assert.equal(clockArrivalFactBlocked.factPassedGate, true);
+    assert.equal(clockArrivalFactBlocked.nextPlaceType, placeSuite.PlaceOffice);
+    assert.deepEqual(clockArrivalFactBlocked.rejectedChanges, [
+      {
+        kind: SceneGate.Settings.RejectionKind.Place,
+        reason: SceneGate.Settings.RejectionReason.EnvironmentChangeBlocked,
+      },
+    ]);
+
+    const invalidPlaceRejected = SceneGate.evaluate({
+      preState: baseState,
+      effectivePreState: baseState,
+      playerText: Fixture.PlaytestReproText,
+      mode: TurnMode.Normal,
+      playerHeader: null,
+      headerSceneChanged: false,
+      encounterArrived: false,
+      autoAdvanceClock: false,
+      plan: buildGatePlan({
+        sceneChanged: false,
+        location: Fixture.LocationEstate,
+        placeType: null,
+        placeTypeInvalid: true,
+      }),
+    });
+    assert.equal(invalidPlaceRejected.nextPlaceType, placeSuite.PlaceOffice);
+    assert.deepEqual(invalidPlaceRejected.rejectedChanges, [
+      {
+        kind: SceneGate.Settings.RejectionKind.Place,
+        reason: SceneGate.Settings.RejectionReason.InvalidPlaceType,
+      },
+    ]);
+
+    const explicitNoneBlockedMidScene = SceneGate.evaluate({
+      preState: baseState,
+      effectivePreState: baseState,
+      playerText: Fixture.PlaytestReproText,
+      mode: TurnMode.Normal,
+      playerHeader: null,
+      headerSceneChanged: false,
+      encounterArrived: false,
+      autoAdvanceClock: false,
+      plan: buildGatePlan({
+        sceneChanged: false,
+        location: Fixture.LocationEstate,
+        placeType: null,
+        placeTypeExplicitNone: true,
+      }),
+    });
+    assert.equal(explicitNoneBlockedMidScene.nextPlaceType, placeSuite.PlaceOffice);
+    assert.deepEqual(explicitNoneBlockedMidScene.rejectedChanges, [
+      {
+        kind: SceneGate.Settings.RejectionKind.Place,
+        reason: SceneGate.Settings.RejectionReason.EnvironmentChangeBlocked,
+      },
+    ]);
+
+    const explicitNoneAcceptedOnMove = SceneGate.evaluate({
+      preState: baseState,
+      effectivePreState: baseState,
+      playerText: Fixture.TravelWalkHarbor,
+      mode: TurnMode.Normal,
+      playerHeader: null,
+      headerSceneChanged: false,
+      encounterArrived: false,
+      autoAdvanceClock: false,
+      plan: buildGatePlan({
+        sceneChanged: true,
+        location: placeSuite.LocationNextOffice,
+        placeType: null,
+        placeTypeExplicitNone: true,
+      }),
+    });
+    assert.equal(explicitNoneAcceptedOnMove.nextPlaceType, null);
+    assert.equal(explicitNoneAcceptedOnMove.rejectedChanges.length, placeSuite.Zero);
+  });
 });

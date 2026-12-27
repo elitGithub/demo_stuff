@@ -10975,7 +10975,7 @@ export class SqliteStore {
         rawText: turnRow.raw_text,
         witnessIds: Object.freeze(JSON.parse(turnRow.witness_ids_json)),
         sceneStateBefore,
-        beats: Object.freeze(beatsByTurnId.get(turnRow.id) ?? []),
+        beats: Object.freeze(beatsByTurnId.get(turnRow.id)),
       });
     });
     return Object.freeze(hydratedTurns);

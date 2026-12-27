@@ -6,6 +6,7 @@ import { PlayerMessageReader } from '../src/engine/PlayerMessageReader.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { SceneImageService } from '../src/engine/SceneImageService.mjs';
 import { StorySlice } from '../src/engine/StorySlice.mjs';
+import { StreetLifeDealer } from '../src/engine/StreetLifeDealer.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { PedantService } from '../src/scribe/PedantService.mjs';
 import { ScribeAnalyzer } from '../src/scribe/ScribeAnalyzer.mjs';
@@ -15,6 +16,7 @@ import { ScribeService } from '../src/scribe/ScribeService.mjs';
 import { ConflictError } from '../src/store/ConflictError.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
+import { AmbienceCadence } from '../src/store/enums/AmbienceCadence.mjs';
 import { BusyLevel } from '../src/store/enums/BusyLevel.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
@@ -1301,6 +1303,100 @@ describe('Flashback Mode — TurnEngine, Prompts, Isolation & Services', () => {
       assert.equal(client.completeCalls.length, Suite.One);
       const brainPrompt = flattenRequestMessages(client.completeCalls[Suite.Zero]);
       assert.equal(brainPrompt.includes(Suite.BrainFlashbackPrefix), true);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('hides <place> and suppresses street-life dealing during flashbacks while preserving suspended scene placeType and deck on exit', async () => {
+    const ambienceFlashbackSuite = Object.freeze({
+      PlaceOffice: 'Office',
+      OfficeLines: Object.freeze([
+        'Keyboards clack across the floor.',
+        'An espresso machine hisses by the counter.',
+        'Chairs roll behind glass partitions.',
+        'A desk phone rings down the corridor.',
+      ]),
+      PlaceTagMarker: '<place>{',
+      FlashbackInput: 'I look down the frozen steps of the old citadel.',
+      FlashbackNarratorProse: 'Frost-rimmed flagstones stretch beneath the broken arch.',
+      ScribeEmptyReply: '=== FACTS\n',
+    });
+    const store = new SqliteStore(Suite.InMemoryDb);
+    const catalog = createFakeModelCatalog().catalog;
+    try {
+      const fixture = seedEnsembleCampaign(store);
+      store.updateCampaign(fixture.campaign.id, {
+        ambienceCadence: AmbienceCadence.Steady,
+        streetLifePools: [
+          {
+            label: ambienceFlashbackSuite.PlaceOffice,
+            setting: SceneSetting.Indoors,
+            lines: ambienceFlashbackSuite.OfficeLines,
+          },
+        ],
+        sceneState: {
+          ...fixture.campaign.sceneState,
+          busyLevel: BusyLevel.Sparse,
+          setting: SceneSetting.Indoors,
+          placeType: ambienceFlashbackSuite.PlaceOffice,
+          dealtStreetLife: [ambienceFlashbackSuite.OfficeLines[Suite.Zero]],
+          ambienceDeck: [
+            ambienceFlashbackSuite.OfficeLines[Suite.One],
+            ambienceFlashbackSuite.OfficeLines[Suite.Two],
+          ],
+          lastTurnAmbience: [ambienceFlashbackSuite.OfficeLines[Suite.Zero]],
+        },
+      });
+
+      const client = createRecordingClient({
+        onComplete: (request) => {
+          if (request.stage === SpendStage.Scribe) {
+            return ambienceFlashbackSuite.ScribeEmptyReply;
+          }
+          return buildDirectorXml({
+            location: Suite.FlashbackLocation,
+            sceneChanged: false,
+            situation: Suite.DirectorPlanPrivateSituation,
+            responders: [],
+          });
+        },
+        onStream: () => ambienceFlashbackSuite.FlashbackNarratorProse,
+      });
+      const scribeService = new ScribeService({ store, client, modelCatalog: catalog });
+      const engine = new TurnEngine({ store, client, scribeService, modelCatalog: catalog });
+
+      await engine.startFlashback({
+        campaignId: fixture.campaign.id,
+        mode: FlashbackMode.Private,
+        povCharacterId: fixture.frost.id,
+        eraLabel: Suite.EraLabel,
+        location: Suite.FlashbackLocation,
+        castIds: [fixture.frost.id],
+      });
+
+      const fbResult = await engine.runTurn({
+        campaignId: fixture.campaign.id,
+        text: ambienceFlashbackSuite.FlashbackInput,
+      });
+      await engine.awaitBookkeeping(fixture.campaign.id);
+
+      const directorSystemPrompt = client.completeCalls[Suite.Zero].messages[Suite.Zero].content;
+      assert.equal(directorSystemPrompt.includes(ambienceFlashbackSuite.PlaceTagMarker), false);
+      assert.equal(fbResult.plan.ambienceGuard, StreetLifeDealer.GuardReason.Flashback);
+      assert.equal(fbResult.sceneState.placeType, null);
+      assert.deepEqual(fbResult.sceneState.dealtStreetLife, []);
+      assert.deepEqual(fbResult.sceneState.ambienceDeck, []);
+      assert.deepEqual(fbResult.sceneState.lastTurnAmbience, []);
+
+      const ended = await engine.endFlashback({ campaignId: fixture.campaign.id });
+      assert.equal(ended.campaign.sceneState.placeType, ambienceFlashbackSuite.PlaceOffice);
+      assert.deepEqual(ended.campaign.sceneState.dealtStreetLife, [ambienceFlashbackSuite.OfficeLines[Suite.Zero]]);
+      assert.deepEqual(ended.campaign.sceneState.ambienceDeck, [
+        ambienceFlashbackSuite.OfficeLines[Suite.One],
+        ambienceFlashbackSuite.OfficeLines[Suite.Two],
+      ]);
+      assert.deepEqual(ended.campaign.sceneState.lastTurnAmbience, [ambienceFlashbackSuite.OfficeLines[Suite.Zero]]);
     } finally {
       store.close();
     }

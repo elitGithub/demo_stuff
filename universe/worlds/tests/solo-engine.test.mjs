@@ -6692,6 +6692,7 @@ describe('Task 2: Unified Encounter NPC remote presence (Roster state machine, S
     MannerCourier: 'Speaks in hushed bursts',
     WantsCourier: 'Deliver the cipher tonight',
     LimitCourier: 'Never names his employer',
+    AlteredManner: 'Shouts across the crowded quay',
     AlteredWants: 'Abandon the cipher completely',
     StatusUpdated: 'Holding on channel three',
     StatusReturned: 'Stepped through the doorway',
@@ -6828,6 +6829,7 @@ describe('Task 2: Unified Encounter NPC remote presence (Roster state machine, S
           {
             handle: suite.HandleDeparted,
             status: suite.StatusCalling,
+            manner: suite.AlteredManner,
             wants: suite.AlteredWants,
           },
           { handle: suite.HandleInRoom, status: suite.StatusUpdated },
@@ -6861,7 +6863,8 @@ describe('Task 2: Unified Encounter NPC remote presence (Roster state machine, S
     assert.equal(byHandleOne.get(suite.HandleDeparted).presence, EncounterNpcPresence.Remote);
     assert.equal(byHandleOne.get(suite.HandleDeparted).active, false);
     assert.equal(byHandleOne.get(suite.HandleDeparted).leftTurnSeq, null);
-    assert.equal(byHandleOne.get(suite.HandleDeparted).wants, suite.WantsCourier);
+    assert.equal(byHandleOne.get(suite.HandleDeparted).manner, suite.MannerCourier);
+    assert.equal(byHandleOne.get(suite.HandleDeparted).wants, suite.AlteredWants);
     assert.equal(byHandleOne.get(suite.HandleInRoom).presence, EncounterNpcPresence.Remote);
     assert.equal(byHandleOne.get(suite.HandleCaller).presence, EncounterNpcPresence.Remote);
     assert.equal(byHandleOne.get(suite.HandleCaller).active, false);
@@ -8096,6 +8099,514 @@ describe('Solo ambience pools, multi-turn deck rotation, and ExplicitOpen (Every
       }
     } finally {
       renameWorld.store.close();
+    }
+  });
+
+  it('infers City pool on omitted <place> with 5 opening strokes and 2-stroke rotation, rolls back inferred placeType and mutable wants on regenerateLastTurn and deleteLastTurnPair, respects explicit none/invalid <place>, clamps aborted relocation <place>none</place>, wakes Empty->sparse with 5 opening strokes, and aligns Go on... momentum cues and ExplicitOpen style descriptions', async () => {
+    const momentumSuite = Object.freeze({
+      CampaignTitle: 'City Momentum Fixture',
+      Premise: 'A bright city boulevard where bold encounters unfold.',
+      PlayerSlug: 'frost',
+      PlayerName: 'Frost',
+      LocationCityStreet: 'City street',
+      LocationEmptyOffice: 'Softward Inc., Frost\'s office',
+      BadRelocationNoneXml: [
+        '<scene changed="yes">Narrow side alley | day 2 | Dawn | public</scene>',
+        '<duration>short</duration>',
+        '<busy>empty</busy>',
+        '<setting>outdoors</setting>',
+        '<place>none</place>',
+        '<situation>Dawn fog fills the empty alley.</situation>',
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        '<pacing>narrator_only</pacing>',
+        '<narrator size="scene">Cold air settles across the alley.</narrator>',
+        '<style>none</style>',
+      ].join('\n'),
+      PlaceCity: 'City',
+      PlaceOffice: 'Office',
+      PlaceNoneTag: '<place>none</place>',
+      PlaceSpaceportTag: '<place>Spaceport</place>',
+      NpcUpdateShiftedTag: '<npc_update handle="courier-mila" wants="pull Frost into the corner cafe for a quiet talk"/>',
+      NpcUpdateRegenTag: '<npc_update handle="courier-mila" wants="invite Frost straight back to her flat"/>',
+      NpcUpdateInitialTag: '<npc_update handle="courier-mila" wants="hand Frost the sealed envelope before noon"/>',
+      CityLines: Object.freeze([
+        'Commuters stream past the crosswalk under bright banners.',
+        'A street musician tunes a violin near the subway stairs.',
+        'Delivery bikes weave along the curb.',
+        'Coffee steam curls from a corner cart.',
+        'Shopfronts slide open their steel grates.',
+        'A tram bell clangs down the avenue.',
+        'Two couriers trade packets beside a kiosk.',
+        'Pigeons scatter from a warm air vent.',
+        'A vendor stacks fresh flowers along the railing.',
+      ]),
+      NpcHandle: 'courier-mila',
+      NpcName: 'Mila',
+      NpcSpecies: 'Human',
+      NpcGender: 'Female',
+      NpcAge: '20s',
+      NpcRole: 'Courier',
+      NpcDemeanor: 'Bold',
+      NpcStatus: 'Waiting by the crosswalk',
+      NpcAppearance: 'Red windbreaker and canvas satchel.',
+      NpcManner: 'twirls a lanyard around two fingers',
+      NpcWantsInitial: 'hand Frost the sealed envelope before noon',
+      NpcWantsShifted: 'pull Frost into the corner cafe for a quiet talk',
+      NpcWantsRegen: 'invite Frost straight back to her flat',
+      NpcLimit: 'never drops an express parcel unattended',
+      PlayerStepStreetText: 'I step out onto the city street and check the morning crowd.',
+      PlayerWaitText: 'I pause beside the curb and look down the avenue.',
+      PlayerStayOfficeText: 'I sit back in my chair and sip my coffee.',
+      NarratorProseStreet: 'Mila fell into step beside Frost as the morning street moved past them.',
+      NarratorProseRegen: 'Mila caught Frost by the sleeve beneath the awning as the tram bell rang.',
+      ContinueCloseBracket: ']',
+      ExplicitOpenPrefix: '- explicit: ',
+      ExplicitActivelyMarker: 'Actively select <style>explicit</style>',
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      Four: 4,
+      Five: 5,
+    });
+
+    /**
+     * @param {{location?: string, setting?: string, busyLevel?: string, placeType?: string | null, directorInitiative?: string, contentCeiling?: string}} [options]
+     * @returns {{store: SqliteStore, campaign: object, player: object}}
+     * @throws {Error}
+     */
+    const createCityWorld = (options = {}) => {
+      const {
+        location = momentumSuite.LocationCityStreet,
+        setting = SceneSetting.Outdoors,
+        busyLevel = BusyLevel.Packed,
+        placeType = null,
+        directorInitiative = DirectorInitiative.PullThePlot,
+        contentCeiling = ContentCeiling.ExplicitOpen,
+      } = options;
+      const store = createSoloStore();
+      const campaign = store.createCampaign({
+        title: momentumSuite.CampaignTitle,
+        premise: momentumSuite.Premise,
+        campaignType: CampaignType.Solo,
+        contentCeiling,
+        directorInitiative,
+        ambienceCadence: AmbienceCadence.Steady,
+        streetLifePools: [
+          { label: momentumSuite.PlaceCity, setting: SceneSetting.Outdoors, lines: momentumSuite.CityLines },
+          { label: momentumSuite.PlaceOffice, setting: SceneSetting.Indoors, lines: ecstasySuite.OfficeLines },
+        ],
+        encounterPublicOdds: momentumSuite.Zero,
+        encounterPrivateOdds: momentumSuite.Zero,
+        timeRollOdds: momentumSuite.Zero,
+      });
+      const player = store.createCharacter(campaign.id, {
+        slug: momentumSuite.PlayerSlug,
+        name: momentumSuite.PlayerName,
+        isPlayer: true,
+      });
+      const updated = store.updateCampaign(campaign.id, {
+        playerCharacterId: player.id,
+        sceneState: {
+          ...campaign.sceneState,
+          sceneNumber: ecstasySuite.SceneOne,
+          day: ecstasySuite.DayOne,
+          timeLabel: ecstasySuite.TimeMorning,
+          location,
+          sceneType: SceneType.Public,
+          busyLevel,
+          setting,
+          placeType,
+          presentIds: [player.id],
+        },
+      });
+      return { store, campaign: updated, player };
+    };
+
+    const { throwingScribe, throwingPedant } = createForbiddenSoloServices();
+
+    const cityWorld = createCityWorld();
+    try {
+      const seededNpc = cityWorld.store.createEncounterNpc(cityWorld.campaign.id, {
+        handle: momentumSuite.NpcHandle,
+        name: momentumSuite.NpcName,
+        species: momentumSuite.NpcSpecies,
+        gender: momentumSuite.NpcGender,
+        age: momentumSuite.NpcAge,
+        appearance: momentumSuite.NpcAppearance,
+        role: momentumSuite.NpcRole,
+        demeanor: momentumSuite.NpcDemeanor,
+        status: momentumSuite.NpcStatus,
+        manner: momentumSuite.NpcManner,
+        wants: momentumSuite.NpcWantsInitial,
+        limit: momentumSuite.NpcLimit,
+      });
+
+      const turnOneXml = buildEcstasyDirectorXml({
+        sceneChanged: false,
+        location: momentumSuite.LocationCityStreet,
+        busy: BusyLevel.Packed,
+        setting: SceneSetting.Outdoors,
+        extraTags: [momentumSuite.NpcUpdateShiftedTag],
+        size: TurnSize.Scene,
+      });
+      const turnTwoXml = buildEcstasyDirectorXml({
+        sceneChanged: false,
+        location: momentumSuite.LocationCityStreet,
+        busy: BusyLevel.Packed,
+        setting: SceneSetting.Outdoors,
+        extraTags: [momentumSuite.NpcUpdateRegenTag],
+        size: TurnSize.Beat,
+      });
+      const regenTurnTwoXml = buildEcstasyDirectorXml({
+        sceneChanged: false,
+        location: momentumSuite.LocationCityStreet,
+        busy: BusyLevel.Packed,
+        setting: SceneSetting.Outdoors,
+        extraTags: [momentumSuite.NpcUpdateInitialTag],
+        size: TurnSize.Beat,
+      });
+      const { client, calls } = createScriptedOpenRouterClient([
+        { text: turnOneXml },
+        buildNarrationStream(momentumSuite.NarratorProseStreet),
+        { text: turnTwoXml },
+        buildNarrationStream(momentumSuite.NarratorProseStreet),
+        { text: regenTurnTwoXml },
+        buildNarrationStream(momentumSuite.NarratorProseRegen),
+      ], cityWorld.store);
+      const engine = new TurnEngine({
+        store: cityWorld.store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        random: createCyclicRandom(ecstasySuite.RandomValues),
+        modelCatalog: createCatalogStub(),
+      });
+
+      const turnOne = await engine.runTurn({
+        campaignId: cityWorld.campaign.id,
+        text: momentumSuite.PlayerStepStreetText,
+      });
+      assert.equal(turnOne.sceneState.placeType, momentumSuite.PlaceCity);
+      assert.equal(turnOne.plan.ambienceGuard, StreetLifeDealer.GuardReason.Ok);
+      assert.equal(turnOne.plan.dealtStreetLife.length, momentumSuite.Five);
+      assert.equal(turnOne.sceneState.ambienceDeck.length, momentumSuite.Four);
+      const turnOneNarratorUser = NarratorMessageShape.finalUserContent(calls[momentumSuite.One].payload.messages);
+      assert.equal(turnOneNarratorUser.includes(TurnEngine.Settings.OpeningAmbienceHeading), true);
+      for (const stroke of turnOne.plan.dealtStreetLife) {
+        assert.equal(turnOneNarratorUser.includes(stroke), true);
+      }
+      const npcAfterTurnOne = cityWorld.store.listAllEncounterNpcs(cityWorld.campaign.id)
+        .find((npc) => npc.id === seededNpc.id);
+      assert.equal(npcAfterTurnOne.wants, momentumSuite.NpcWantsShifted);
+      assert.equal(turnOne.plan.gateRejections.length, momentumSuite.Zero);
+
+      const turnTwo = await engine.runTurn({
+        campaignId: cityWorld.campaign.id,
+        text: momentumSuite.PlayerWaitText,
+      });
+      assert.equal(turnTwo.sceneState.placeType, momentumSuite.PlaceCity);
+      assert.equal(turnTwo.plan.dealtStreetLife.length, momentumSuite.Zero);
+      assert.equal(turnTwo.plan.turnAmbience.length, momentumSuite.Two);
+      const npcAfterTurnTwo = cityWorld.store.listAllEncounterNpcs(cityWorld.campaign.id)
+        .find((npc) => npc.id === seededNpc.id);
+      assert.equal(npcAfterTurnTwo.wants, momentumSuite.NpcWantsRegen);
+
+      const regenerated = await engine.regenerateLastTurn({ campaignId: cityWorld.campaign.id });
+      assert.equal(regenerated.sceneState.placeType, momentumSuite.PlaceCity);
+      assert.equal(regenerated.plan.turnAmbience.length, momentumSuite.Two);
+      const npcAfterRegen = cityWorld.store.listAllEncounterNpcs(cityWorld.campaign.id)
+        .find((npc) => npc.id === seededNpc.id);
+      assert.equal(npcAfterRegen.wants, momentumSuite.NpcWantsInitial);
+
+      engine.deleteLastTurnPair({ campaignId: cityWorld.campaign.id });
+      const campaignAfterDeleteTurnTwo = cityWorld.store.getCampaign(cityWorld.campaign.id);
+      assert.equal(campaignAfterDeleteTurnTwo.sceneState.placeType, momentumSuite.PlaceCity);
+      assert.deepEqual(campaignAfterDeleteTurnTwo.sceneState.ambienceDeck, turnOne.sceneState.ambienceDeck);
+      const npcAfterDeleteTurnTwo = cityWorld.store.listAllEncounterNpcs(cityWorld.campaign.id)
+        .find((npc) => npc.id === seededNpc.id);
+      assert.equal(npcAfterDeleteTurnTwo.wants, momentumSuite.NpcWantsShifted);
+
+      engine.deleteLastTurnPair({ campaignId: cityWorld.campaign.id });
+      const campaignAfterDeleteTurnOne = cityWorld.store.getCampaign(cityWorld.campaign.id);
+      assert.equal(campaignAfterDeleteTurnOne.sceneState.placeType, null);
+      assert.deepEqual(campaignAfterDeleteTurnOne.sceneState.ambienceDeck, []);
+      const npcAfterDeleteTurnOne = cityWorld.store.listAllEncounterNpcs(cityWorld.campaign.id)
+        .find((npc) => npc.id === seededNpc.id);
+      assert.equal(npcAfterDeleteTurnOne.wants, momentumSuite.NpcWantsInitial);
+    } finally {
+      cityWorld.store.close();
+    }
+
+    const explicitNoneWorld = createCityWorld();
+    try {
+      const { client } = createScriptedOpenRouterClient([
+        {
+          text: buildEcstasyDirectorXml({
+            sceneChanged: false,
+            location: momentumSuite.LocationCityStreet,
+            busy: BusyLevel.Packed,
+            setting: SceneSetting.Outdoors,
+            placeTag: momentumSuite.PlaceNoneTag,
+          }),
+        },
+        buildNarrationStream(momentumSuite.NarratorProseStreet),
+        {
+          text: buildEcstasyDirectorXml({
+            sceneChanged: false,
+            location: momentumSuite.LocationCityStreet,
+            busy: BusyLevel.Packed,
+            setting: SceneSetting.Outdoors,
+            placeTag: momentumSuite.PlaceSpaceportTag,
+          }),
+        },
+        buildNarrationStream(momentumSuite.NarratorProseStreet),
+      ], explicitNoneWorld.store);
+      const engine = new TurnEngine({
+        store: explicitNoneWorld.store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        random: createCyclicRandom(ecstasySuite.RandomValues),
+        modelCatalog: createCatalogStub(),
+      });
+
+      const noneResult = await engine.runTurn({
+        campaignId: explicitNoneWorld.campaign.id,
+        text: momentumSuite.PlayerWaitText,
+      });
+      assert.equal(noneResult.sceneState.placeType, null);
+      assert.equal(noneResult.plan.ambienceGuard, StreetLifeDealer.GuardReason.NoPool);
+
+      const invalidResult = await engine.runTurn({
+        campaignId: explicitNoneWorld.campaign.id,
+        text: momentumSuite.PlayerWaitText,
+      });
+      assert.equal(invalidResult.sceneState.placeType, null);
+      assert.equal(invalidResult.plan.ambienceGuard, StreetLifeDealer.GuardReason.NoPool);
+    } finally {
+      explicitNoneWorld.store.close();
+    }
+
+    const clampWorld = createCityWorld({
+      location: momentumSuite.LocationEmptyOffice,
+      setting: SceneSetting.Indoors,
+      busyLevel: BusyLevel.Sparse,
+      placeType: null,
+    });
+    try {
+      const { client } = createScriptedOpenRouterClient([
+        { text: momentumSuite.BadRelocationNoneXml },
+        { text: momentumSuite.BadRelocationNoneXml },
+        buildNarrationStream(momentumSuite.NarratorProseStreet),
+      ], clampWorld.store);
+      const engine = new TurnEngine({
+        store: clampWorld.store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        random: createCyclicRandom(ecstasySuite.RandomValues),
+        modelCatalog: createCatalogStub(),
+      });
+
+      const clamped = await engine.runTurn({
+        campaignId: clampWorld.campaign.id,
+        text: momentumSuite.PlayerStayOfficeText,
+      });
+      assert.equal(clamped.sceneState.location, momentumSuite.LocationEmptyOffice);
+      assert.equal(clamped.sceneState.placeType, momentumSuite.PlaceOffice);
+      assert.equal(clamped.plan.ambienceGuard, StreetLifeDealer.GuardReason.Ok);
+      assert.equal(clamped.plan.dealtStreetLife.length, momentumSuite.Five);
+    } finally {
+      clampWorld.store.close();
+    }
+
+    const wakeWorld = createCityWorld({
+      location: momentumSuite.LocationEmptyOffice,
+      setting: SceneSetting.Indoors,
+      busyLevel: BusyLevel.Empty,
+      placeType: momentumSuite.PlaceOffice,
+    });
+    try {
+      const { client } = createScriptedOpenRouterClient([
+        {
+          text: buildEcstasyDirectorXml({
+            sceneChanged: false,
+            location: momentumSuite.LocationEmptyOffice,
+            busy: BusyLevel.Sparse,
+            setting: SceneSetting.Indoors,
+            extraTags: [ecstasySuite.FactStaffReturnTag],
+          }),
+        },
+        buildNarrationStream(momentumSuite.NarratorProseStreet),
+      ], wakeWorld.store);
+      const engine = new TurnEngine({
+        store: wakeWorld.store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        random: createCyclicRandom(ecstasySuite.RandomValues),
+        modelCatalog: createCatalogStub(),
+      });
+
+      const woken = await engine.runTurn({
+        campaignId: wakeWorld.campaign.id,
+        text: ecstasySuite.PlayerSparseReturnCue,
+      });
+      assert.equal(woken.sceneState.placeType, momentumSuite.PlaceOffice);
+      assert.equal(woken.plan.ambienceGuard, StreetLifeDealer.GuardReason.Ok);
+      assert.equal(woken.plan.dealtStreetLife.length, momentumSuite.Five);
+      assert.equal(woken.sceneState.ambienceDeck.length, momentumSuite.Four);
+    } finally {
+      wakeWorld.store.close();
+    }
+
+    const wakePreservedCases = [
+      {
+        dealtStreetLife: [ecstasySuite.OfficeLines[momentumSuite.Zero]],
+        ambienceDeck: [],
+      },
+      {
+        dealtStreetLife: [],
+        ambienceDeck: [
+          ecstasySuite.OfficeLines[momentumSuite.One],
+          ecstasySuite.OfficeLines[momentumSuite.Two],
+        ],
+      },
+    ];
+    for (const preservedCase of wakePreservedCases) {
+      const wakePreservedWorld = createCityWorld({
+        location: momentumSuite.LocationEmptyOffice,
+        setting: SceneSetting.Indoors,
+        busyLevel: BusyLevel.Empty,
+        placeType: momentumSuite.PlaceOffice,
+      });
+      try {
+        wakePreservedWorld.store.updateCampaign(wakePreservedWorld.campaign.id, {
+          sceneState: {
+            ...wakePreservedWorld.campaign.sceneState,
+            dealtStreetLife: preservedCase.dealtStreetLife,
+            ambienceDeck: preservedCase.ambienceDeck,
+            lastTurnAmbience: preservedCase.dealtStreetLife,
+          },
+        });
+        const { client } = createScriptedOpenRouterClient([
+          {
+            text: buildEcstasyDirectorXml({
+              sceneChanged: false,
+              location: momentumSuite.LocationEmptyOffice,
+              busy: BusyLevel.Sparse,
+              setting: SceneSetting.Indoors,
+              extraTags: [ecstasySuite.FactStaffReturnTag],
+            }),
+          },
+          buildNarrationStream(momentumSuite.NarratorProseStreet),
+        ], wakePreservedWorld.store);
+        const engine = new TurnEngine({
+          store: wakePreservedWorld.store,
+          client,
+          scribeService: throwingScribe,
+          pedantService: throwingPedant,
+          random: createCyclicRandom(ecstasySuite.RandomValues),
+          modelCatalog: createCatalogStub(),
+        });
+
+        const resumed = await engine.runTurn({
+          campaignId: wakePreservedWorld.campaign.id,
+          text: ecstasySuite.PlayerSparseReturnCue,
+        });
+        assert.equal(resumed.sceneState.placeType, momentumSuite.PlaceOffice);
+        assert.deepEqual(resumed.plan.dealtStreetLife, []);
+        assert.deepEqual(resumed.sceneState.dealtStreetLife, preservedCase.dealtStreetLife);
+        assert.deepEqual(resumed.sceneState.ambienceDeck, preservedCase.ambienceDeck);
+      } finally {
+        wakePreservedWorld.store.close();
+      }
+    }
+
+    for (const tier of DirectorInitiative.AllValues) {
+      for (const includePlayer of [false, true]) {
+        const continueWorld = createCityWorld({ directorInitiative: tier });
+        try {
+          const { client, calls } = createScriptedOpenRouterClient([
+            {
+              text: buildEcstasyDirectorXml({
+                sceneChanged: false,
+                location: momentumSuite.LocationCityStreet,
+                busy: BusyLevel.Packed,
+                setting: SceneSetting.Outdoors,
+              }),
+            },
+          ], continueWorld.store);
+          await Director.planTurn(buildSoloPlanTurnOptions(
+            {
+              campaign: continueWorld.campaign,
+              player: continueWorld.player,
+              client,
+            },
+            {
+              turnInput: Fixture.EmptyText,
+              continueScene: true,
+              includePlayer,
+            },
+          ));
+          const userPrompt = calls[momentumSuite.Zero].payload.messages[momentumSuite.One].content;
+          const expectedSuffix = Director.Settings.ContinueInitiativeSuffix[tier];
+          if (expectedSuffix.length > momentumSuite.Zero) {
+            assert.equal(userPrompt.includes(`${expectedSuffix}${momentumSuite.ContinueCloseBracket}`), true);
+          } else {
+            assert.equal(
+              userPrompt.includes(Director.Settings.ContinueInitiativeSuffix[DirectorInitiative.PullThePlot]),
+              false,
+            );
+            assert.equal(
+              userPrompt.includes(Director.Settings.ContinueInitiativeSuffix[DirectorInitiative.Balanced]),
+              false,
+            );
+          }
+        } finally {
+          continueWorld.store.close();
+        }
+      }
+    }
+
+    const explicitOpenWorld = createCityWorld({ contentCeiling: ContentCeiling.ExplicitOpen });
+    const explicitPlayerLedWorld = createCityWorld({ contentCeiling: ContentCeiling.Explicit });
+    try {
+      const openBatch = createScriptedOpenRouterClient([
+        { text: buildEcstasyDirectorXml({ sceneChanged: false }) },
+      ], explicitOpenWorld.store);
+      await Director.planTurn(buildSoloPlanTurnOptions({
+        campaign: explicitOpenWorld.campaign,
+        player: explicitOpenWorld.player,
+        client: openBatch.client,
+      }));
+      const openSystem = openBatch.calls[momentumSuite.Zero].payload.messages[momentumSuite.Zero].content;
+      assert.equal(
+        openSystem.includes(`${momentumSuite.ExplicitOpenPrefix}${Director.Settings.ExplicitOpenStyleDescription}`),
+        true,
+      );
+      assert.equal(openSystem.includes(momentumSuite.ExplicitActivelyMarker), true);
+
+      const playerLedBatch = createScriptedOpenRouterClient([
+        { text: buildEcstasyDirectorXml({ sceneChanged: false }) },
+      ], explicitPlayerLedWorld.store);
+      await Director.planTurn(buildSoloPlanTurnOptions({
+        campaign: explicitPlayerLedWorld.campaign,
+        player: explicitPlayerLedWorld.player,
+        client: playerLedBatch.client,
+      }));
+      const playerLedSystem = playerLedBatch.calls[momentumSuite.Zero].payload.messages[momentumSuite.Zero].content;
+      assert.equal(
+        playerLedSystem.includes(
+          `${momentumSuite.ExplicitOpenPrefix}${Director.Settings.StyleDescriptions[SceneStyle.Explicit]}`,
+        ),
+        true,
+      );
+      assert.equal(playerLedSystem.includes(Director.Settings.ExplicitOpenStyleDescription), false);
+    } finally {
+      explicitOpenWorld.store.close();
+      explicitPlayerLedWorld.store.close();
     }
   });
 });

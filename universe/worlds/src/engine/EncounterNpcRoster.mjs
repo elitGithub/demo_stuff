@@ -57,7 +57,7 @@ export class EncounterNpcRoster {
     StringType: 'string',
     PersonalityRejectionKind: 'npc_personality',
     PersonalityRejectionReason: 'npc_personality_blocked',
-    PersonalityFields: Object.freeze(['manner', 'wants', 'limit']),
+    PersonalityFields: Object.freeze(['manner', 'limit']),
     ParenOpen: ' (',
     ParenClose: ')',
     ResolutionStatus: Object.freeze({
@@ -417,9 +417,9 @@ export class EncounterNpcRoster {
     const cleanRole = EncounterNpcRoster.sanitizeText(fields.role, settings.MaxFieldLength);
     const cleanDemeanor = EncounterNpcRoster.sanitizeText(fields.demeanor, settings.MaxFieldLength);
     const cleanStatus = EncounterNpcRoster.sanitizeText(fields.status, settings.MaxStatusLength);
+    const cleanWants = EncounterNpcRoster.sanitizeText(fields.wants, settings.MaxPersonalityLength);
     const incomingPersonality = {
       manner: EncounterNpcRoster.sanitizeText(fields.manner, settings.MaxPersonalityLength),
-      wants: EncounterNpcRoster.sanitizeText(fields.wants, settings.MaxPersonalityLength),
       limit: EncounterNpcRoster.sanitizeText(fields.limit, settings.MaxPersonalityLength),
     };
 
@@ -439,6 +439,10 @@ export class EncounterNpcRoster {
     }
     if (cleanStatus.length > 0 && targetNpc.status !== cleanStatus) {
       targetNpc.status = cleanStatus;
+      mutableChanged = true;
+    }
+    if (cleanWants.length > settings.Zero && targetNpc.wants !== cleanWants) {
+      targetNpc.wants = cleanWants;
       mutableChanged = true;
     }
     if (fields.knowledgeDomains !== undefined || fields.knowledge !== undefined) {

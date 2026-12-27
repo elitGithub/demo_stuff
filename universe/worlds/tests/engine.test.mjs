@@ -35973,12 +35973,24 @@ describe('DirectorInitiativeGuidance and Echoes of Eldoria momentum regression',
       assert.equal(soloLines[suite.Zero].includes(suite.OpenThreadsToken), false);
     }
 
+    assert.equal(DirectorInitiativeGuidance.resolveInitiative(undefined), DirectorInitiative.Balanced);
+    assert.equal(DirectorInitiativeGuidance.resolveInitiative(null), DirectorInitiative.Balanced);
+    for (const tier of DirectorInitiative.AllValues) {
+      assert.equal(DirectorInitiativeGuidance.resolveInitiative(tier), tier);
+    }
+    assert.throws(() => DirectorInitiativeGuidance.resolveInitiative(suite.InvalidInitiative), RangeError);
+
+    const symbolOptionKey = Symbol(suite.InvalidInitiative);
     assert.throws(() => DirectorInitiativeGuidance.directorLines(suite.InvalidInitiative), RangeError);
     assert.throws(() => DirectorInitiativeGuidance.directorLines(DirectorInitiative.Balanced, null), TypeError);
     assert.throws(() => DirectorInitiativeGuidance.directorLines(DirectorInitiative.Balanced, []), TypeError);
     assert.throws(() => DirectorInitiativeGuidance.directorLines(DirectorInitiative.Balanced, new Date()), TypeError);
     assert.throws(
       () => DirectorInitiativeGuidance.directorLines(DirectorInitiative.Balanced, suite.UnknownOptionObject),
+      TypeError,
+    );
+    assert.throws(
+      () => DirectorInitiativeGuidance.directorLines(DirectorInitiative.Balanced, { [symbolOptionKey]: true }),
       TypeError,
     );
     assert.throws(
@@ -36636,6 +36648,168 @@ describe('Ensemble ambience Steady skip-Narrator, ExplicitOpen CharacterBrain, c
       );
     } finally {
       fixture.store.close();
+    }
+  });
+
+  it('infers Ensemble <place> on omitted <place>, wakes Empty->sparse with an opening deal, and injects Ensemble Go on... ContinueInitiativeSuffix across all three tiers', async () => {
+    const ensembleMomentumSuite = Object.freeze({
+      EmptyText: '',
+      CloseBracket: ']',
+      WakePlayerInput: 'A few apprentices filter back into the guild hall.',
+      OmittedPlaceHallReply: [
+        '<scene changed="no">Guild Hall | day 1 | Morning | private</scene>',
+        '<duration>short</duration>',
+        '<busy>sparse</busy>',
+        '<setting>indoors</setting>',
+        '<situation>The guild hall stirs softly.</situation>',
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        '<pacing>focused_one</pacing>',
+        '<narrator size="beat">Lantern light sweeps the wooden benches.</narrator>',
+        '<direction to="artemis" reacting="player" size="beat">Artemis looks up from the ledger.</direction>',
+        '<style>none</style>',
+      ].join('\n'),
+      WakeHallReply: [
+        '<scene changed="no">Guild Hall | day 1 | Morning | private</scene>',
+        '<duration>short</duration>',
+        '<busy>sparse</busy>',
+        '<setting>indoors</setting>',
+        '<fact key="apprentices">Apprentices filter back into the guild hall.</fact>',
+        '<situation>Apprentices return to the guild hall.</situation>',
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        '<pacing>focused_one</pacing>',
+        '<narrator size="beat">Lantern light sweeps the wooden benches.</narrator>',
+        '<direction to="artemis" reacting="player" size="beat">Artemis looks up from the ledger.</direction>',
+        '<style>none</style>',
+      ].join('\n'),
+      ContinueSceneReply: [
+        '<scene changed="no">Guild Hall | day 1 | Morning | private</scene>',
+        '<duration>short</duration>',
+        '<busy>sparse</busy>',
+        '<setting>indoors</setting>',
+        '<situation>Artemis presses the next move.</situation>',
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        '<pacing>focused_one</pacing>',
+        '<narrator></narrator>',
+        '<direction to="artemis" reacting="player" size="beat">Artemis breaks the pause with a direct question.</direction>',
+        '<style>none</style>',
+      ].join('\n'),
+      Five: 5,
+    });
+
+    const omittedFixture = createEnsembleAmbienceFixture({ placeType: null });
+    try {
+      const { store, campaign } = omittedFixture;
+      const { client } = createScriptedClient([
+        { text: ensembleMomentumSuite.OmittedPlaceHallReply },
+        buildNarratorStreamEntry(ambienceSuite.NarratorProse),
+        buildBrainStreamEntry({ reply: ambienceSuite.ArtemisReply }),
+      ], { store });
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const result = await engine.runTurn({
+        campaignId: campaign.id,
+        text: ambienceSuite.PlayerDialogueInput,
+      });
+      assert.equal(result.sceneState.placeType, ambienceSuite.PlaceHall);
+      assert.equal(result.plan.ambienceGuard, StreetLifeDealer.GuardReason.Ok);
+      assert.equal(result.plan.dealtStreetLife.length, ensembleMomentumSuite.Five);
+    } finally {
+      omittedFixture.store.close();
+    }
+
+    const wakeFixture = createEnsembleAmbienceFixture({
+      placeType: ambienceSuite.PlaceHall,
+      busyLevel: BusyLevel.Empty,
+    });
+    try {
+      const { store, campaign } = wakeFixture;
+      store.updateCampaign(campaign.id, {
+        sceneState: {
+          ...campaign.sceneState,
+          busyLevel: BusyLevel.Empty,
+          placeType: ambienceSuite.PlaceHall,
+          dealtStreetLife: [],
+          ambienceDeck: [],
+          lastTurnAmbience: [],
+        },
+      });
+      const { client } = createScriptedClient([
+        { text: ensembleMomentumSuite.WakeHallReply },
+        buildNarratorStreamEntry(ambienceSuite.NarratorProse),
+        buildBrainStreamEntry({ reply: ambienceSuite.ArtemisReply }),
+      ], { store });
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const woken = await engine.runTurn({
+        campaignId: campaign.id,
+        text: ensembleMomentumSuite.WakePlayerInput,
+      });
+      assert.equal(woken.sceneState.placeType, ambienceSuite.PlaceHall);
+      assert.equal(woken.plan.ambienceGuard, StreetLifeDealer.GuardReason.Ok);
+      assert.equal(woken.plan.dealtStreetLife.length, ensembleMomentumSuite.Five);
+    } finally {
+      wakeFixture.store.close();
+    }
+
+    for (const tier of DirectorInitiative.AllValues) {
+      for (const includePlayer of [false, true]) {
+        const continueFixture = createEnsembleAmbienceFixture({ placeType: ambienceSuite.PlaceHall });
+        try {
+          const { store, campaign, frost, artemis } = continueFixture;
+          const updatedCampaign = store.updateCampaign(campaign.id, { directorInitiative: tier });
+          const { client, calls } = createScriptedClient([
+            { text: ensembleMomentumSuite.ContinueSceneReply },
+          ], { store });
+          await Director.planTurn({
+            campaign: updatedCampaign,
+            characters: [frost, artemis],
+            preState: updatedCampaign.sceneState,
+            turnInput: ensembleMomentumSuite.EmptyText,
+            continueScene: true,
+            includePlayer,
+            mode: TurnMode.Normal,
+            encounterRoll: {
+              triggered: false,
+              forced: false,
+              plausibilityRequired: false,
+              targetKind: null,
+              stance: null,
+            },
+            model: ambienceSuite.DirectorModel,
+            client,
+            replyReserve: ambienceSuite.ReplyReserve,
+          });
+          const userPrompt = calls[ambienceSuite.Zero].payload.messages[ambienceSuite.One].content;
+          const expectedSuffix = Director.Settings.ContinueInitiativeSuffix[tier];
+          if (expectedSuffix.length > ambienceSuite.Zero) {
+            assert.equal(userPrompt.includes(`${expectedSuffix}${ensembleMomentumSuite.CloseBracket}`), true);
+          } else {
+            assert.equal(
+              userPrompt.includes(Director.Settings.ContinueInitiativeSuffix[DirectorInitiative.PullThePlot]),
+              false,
+            );
+            assert.equal(
+              userPrompt.includes(Director.Settings.ContinueInitiativeSuffix[DirectorInitiative.Balanced]),
+              false,
+            );
+          }
+        } finally {
+          continueFixture.store.close();
+        }
+      }
     }
   });
 });

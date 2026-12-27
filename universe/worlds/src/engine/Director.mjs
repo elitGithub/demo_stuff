@@ -7,6 +7,8 @@ import { CharacterCard } from '../store/CharacterCard.mjs';
 import { EncounterConfig } from '../store/EncounterConfig.mjs';
 import { BusyLevel } from '../store/enums/BusyLevel.mjs';
 import { AmbienceCadence } from '../store/enums/AmbienceCadence.mjs';
+import { ContentCeiling } from '../store/enums/ContentCeiling.mjs';
+import { DirectorInitiative } from '../store/enums/DirectorInitiative.mjs';
 import { EncounterNpcPresence } from '../store/enums/EncounterNpcPresence.mjs';
 import { RefusalPolicy } from '../store/enums/RefusalPolicy.mjs';
 import { SceneSetting } from '../store/enums/SceneSetting.mjs';
@@ -254,7 +256,7 @@ export class Director {
     AddressedPlayerTextTypeError: 'addressedPlayerText must be null or a string.',
     SpeakerPrefixPattern: /^([^:\r\n]+):[ \t]*(.*)$/,
     EmptyEncounterInputCue: '[Forced encounter trigger — no player message; introduce the rolled encounter naturally into the current scene]',
-    BehaviouralPersonalityRule: 'NPC personality (manner, wants, limit): When adding an NPC via <npc_add>, describe manner by concrete observable behaviour (never bare adjectives like "sleazy"), wants as what they are after in this scene, and limit as a concrete line they will not cross (e.g. manner="oily flattery, upsells everything" wants="push the price up before handing over the key" limit="keeps a deal once coin is paid"). For existing active or remote NPCs in <scene_roster> with blank manner, wants, or limit, fill them via <npc_update>.',
+    BehaviouralPersonalityRule: 'NPC personality (manner, wants, limit): When adding an NPC via <npc_add>, describe manner by concrete observable behaviour (never bare adjectives like "sleazy"), wants as what they are after in this scene, and limit as a concrete line they will not cross (e.g. manner="oily flattery, upsells everything" wants="push the price up before handing over the key" limit="keeps a deal once coin is paid"). Update an existing active or remote NPC\'s wants via <npc_update wants="..."/> whenever their current scene goal completes or shifts; manner and limit stay locked once set (for existing active or remote NPCs in <scene_roster> with blank manner, wants, or limit, fill them via <npc_update>).',
     NpcKnowledgeBaseRule: 'NPC knowledge domains (knowledge): When adding a non-major NPC via <npc_add>, ALWAYS assign comma-separated knowledge domains matching their status, faction, church/order, guild, office, profession, or background (for example, a lay-brother or priest of a church gets that church/religion domain, a guild factor gets trade/guild, a city watchman gets law/guard; leave blank ONLY for ordinary civilians with no faction, institutional, or specialist standing). For existing active or remote NPCs in <scene_roster> whose role or affiliation implies domains while knowledge is blank, backfill them via <npc_update>.',
     NpcKnowledgeDomainsSuffixPrefix: ' Active campaign knowledge domains: ',
     NpcKnowledgeDomainsSuffixEnd: '.',
@@ -370,6 +372,15 @@ export class Director {
       [SceneStyle.Travel]: 'the group is on the move between places',
       [SceneStyle.Investigation]: 'someone is looking for answers: searching, questioning, working something out',
       [SceneStyle.None]: 'plain conversation or everyday business; none of the others fits',
+    }),
+    ExplicitOpenStyleDescription:
+      'sex is happening in the scene now, or an active NPC or cast member is initiating or escalating into it',
+    ContinueInitiativeSuffix: Object.freeze({
+      [DirectorInitiative.PullThePlot]:
+        ' Do NOT stall, idle, or repeat the previous beat—push the scene forward decisively: have an active NPC or cast member act on their wants, initiate or escalate, surface an active hook/thread or concrete complication, or pull the player across the threshold into what comes next (use size="beat" or size="scene" as needed).',
+      [DirectorInitiative.Balanced]:
+        ' Do NOT idle or repeat the previous beat—advance with a concrete NPC or cast move, fresh turn in conversation, or grounded world shift.',
+      [DirectorInitiative.WaitForPlayer]: '',
     }),
 
     /**
@@ -1084,7 +1095,11 @@ export class Director {
     });
 
     const styleLines = SceneStyle.AllValues.map((styleName) => {
-      return `- ${styleName}: ${settings.StyleDescriptions[styleName]}`;
+      const description =
+        campaign.contentCeiling === ContentCeiling.ExplicitOpen && styleName === SceneStyle.Explicit
+          ? settings.ExplicitOpenStyleDescription
+          : settings.StyleDescriptions[styleName];
+      return `- ${styleName}: ${description}`;
     });
     const campaignRuleBlock =
       ruleLines.length > 0 ? [settings.EmptyText, settings.CampaignRulesHeader, ...ruleLines] : [];
@@ -1096,6 +1111,8 @@ export class Director {
       ? campaign.secretPremise.trim()
       : settings.EmptyText;
 
+    const resolvedInitiative = DirectorInitiativeGuidance.resolveInitiative(campaign.directorInitiative);
+    const continueSuffix = settings.ContinueInitiativeSuffix[resolvedInitiative];
     const inputLines = [
       `mode: ${mode}`,
     ];
@@ -1105,8 +1122,8 @@ export class Director {
     } else if (continueScene) {
       inputLines.push(
         includePlayer
-          ? `[Continue scene (Include me): advance the scene naturally from the last beat and allow a brief, natural in-character reaction or short response from ${playerLabel}.]`
-          : `[Continue scene: the player yielded the floor without acting. Advance the scene, NPCs, or cast naturally from the last beat without speaking or acting for ${playerLabel}.]`,
+          ? `[Continue scene (Include me): advance the scene naturally from the last beat and allow a brief, natural in-character reaction or short response from ${playerLabel}.${continueSuffix}]`
+          : `[Continue scene: the player yielded the floor without acting. Advance the scene, NPCs, or cast naturally from the last beat without speaking or acting for ${playerLabel}.${continueSuffix}]`,
       );
     } else if (mode === TurnMode.Encounter) {
       inputLines.push(settings.EmptyEncounterInputCue);
@@ -1214,7 +1231,7 @@ export class Director {
         const soloStrictRules = [
           '1. Complete "Yes, and" compliance: the player\'s stated actions, tone, framing, player-introduced characters or groups, player narration, and OOC nudge are absolute canon. Accept them immediately and direct active NPCs and the world to build forward on them with concrete reactions, grounded follow-through, or fresh beats that fit the campaign premise and tone—never refuse, soften, or reject a player-prompted encounter or direction on plausibility grounds.',
           '2. Player-authored vs rolled encounters: emit <npc_add> for scene participants who approach, address, join, or interact with the player, whom the player approaches, addresses, or names as active participants, OR a specific person the player spotlights in narration to seed an encounter—matching the player\'s exact count, species, gender, age, and appearance, using ENCOUNTER CONFIG only for unspecified traits. NEVER emit <npc_add> for passing ambient crowd, background couples, or scenery vignettes the player walks past without pausing or singling them out; keep them as background color in <situation> and <narrator>, and promote one to <npc_add> only if the player engages them on a later turn. Otherwise, if encounterRoll.triggered is true: when encounterRoll.plausibilityRequired is true, accept (<encounter accepted="yes">) only if plausible in the current scene, else emit <encounter accepted="no"></encounter>; when encounterRoll.plausibilityRequired is false, accept unconditionally and emit one <npc_add> per rolled slot. Whenever accepting a rolled encounter, emit one <npc_add> per rolled slot in ENCOUNTER ROLL matching the exact rolled species, gender, and ageBracket, using group stance as a scene-checked baseline (or forcedRelation when set). When a scene starts or changes, you may also emit <npc_add> for people who naturally belong to the current place (such as a slaver in a slaver\'s hall, a barkeep in a tavern, or a merchant in a shop) without needing encounterRoll.triggered, and likewise when the player turns to someone—only as many as the current busyLevel fits. Otherwise, do not invent out-of-nowhere external arrivals; active NPCs already in the scene, ticking clocks, and people or consequences already on their way in RECENT TURNS or active hooks still advance on their own schedule as your Director initiative setting directs. <npc_add> is ONLY for people physically present in or entering the current location—never emit <npc_add> for people communicating remotely (phone calls, texts, group chats, letters, radio) or merely mentioned in conversation; for a new non-cast NPC actively communicating remotely (never merely mentioned), emit <npc_add presence="remote" ...>.',
-          '3. Unified <scene_roster> & locked trait immutability: Everyone in <scene_roster> stays across turns AND across <scene changed="yes"> unless explicitly removed via <npc_leave handle="..."/>. Never auto-drop companions on scene changes; emit <npc_leave handle="..."/> only for someone staying behind or departing. For any existing handle in <scene_roster>, NEVER alter species, gender, age, or appearance. Use <npc_update> for role, demeanor, status, or filling blank manner/wants/limit (or filling an unnamed NPC\'s name once), <npc_remote handle="..."/> to move an existing listed handle from <scene_roster> or <departed_encounters> into remote contact without placing them physically in the room, and <npc_return handle="..."/> ONLY to bring back a listed handle from <departed_encounters> or <scene_roster> Remote physically into the current location. Avoid double quotes inside tag attributes; place appearance prose in the <npc_add> tag body. <npc_return handle="..."/> is ONLY for physical presence in the current location—never for phone calls, texts, group chats, or off-screen mentions. NEVER guess or pull unlisted people from <departed_encounters> into an off-screen group, phone call, or group chat; when the player addresses an existing group or chat without naming everyone, leave membership to the Narrator and keep <narrator> free of guessed participant lists.',
+          '3. Unified <scene_roster> & locked trait immutability: Everyone in <scene_roster> stays across turns AND across <scene changed="yes"> unless explicitly removed via <npc_leave handle="..."/>. Never auto-drop companions on scene changes; emit <npc_leave handle="..."/> only for someone staying behind or departing. For any existing handle in <scene_roster>, NEVER alter species, gender, age, or appearance. Use <npc_update> for role, demeanor, status, shifting wants, or filling blank manner/limit (or filling an unnamed NPC\'s name once), <npc_remote handle="..."/> to move an existing listed handle from <scene_roster> or <departed_encounters> into remote contact without placing them physically in the room, and <npc_return handle="..."/> ONLY to bring back a listed handle from <departed_encounters> or <scene_roster> Remote physically into the current location. Avoid double quotes inside tag attributes; place appearance prose in the <npc_add> tag body. <npc_return handle="..."/> is ONLY for physical presence in the current location—never for phone calls, texts, group chats, or off-screen mentions. NEVER guess or pull unlisted people from <departed_encounters> into an off-screen group, phone call, or group chat; when the player addresses an existing group or chat without naming everyone, leave membership to the Narrator and keep <narrator> free of guessed participant lists.',
           '4. World lore canon: treat every entry in <glossary> as binding world canon. You may also draw from any entry listed in Available world lore entries; mentioning it in <narrator>, <situation>, or <encounter> loads its full canon for the Narrator.',
           '5. When mode is "narrator", <encounter> MUST have accepted="no" and <input> MUST be "narrator".',
           `6. When CURRENT TURN INPUT includes ${SpeakerLabel.PlayerNarratorName}: lines, treat them as player-authored narrator facts established in the scene.`,
@@ -1479,7 +1496,7 @@ export class Director {
           '8. When mode is "narrator", <encounter> MUST have accepted="no" and <input> MUST be "narrator".',
           '9. When encounterRoll.forced is true (mode is "encounter"), <encounter> MUST have accepted="yes" with a concrete encounter brief.',
           '10. When encounterRoll.triggered is true and encounterRoll.plausibilityRequired is true, accept the encounter ONLY if plausible in the current scene (accepted="yes"); otherwise use <encounter accepted="no"></encounter>.',
-          '11. Walk-on NPCs & locked trait immutability: <npc_add> (without presence="remote") is ONLY for brand-new non-cast walk-ons and strangers physically present in or entering the current location; <npc_add presence="remote" ...> is ONLY for a brand-new non-cast NPC actively communicating remotely (never merely mentioned). Rule 5 (Described cast) always applies via <npc_return> when a described person matches an absent Cast member, and you may <npc_add> a specific new stranger the player spotlights to seed an encounter; NEVER emit <npc_add> for passing ambient crowd, background couples, or scenery vignettes the player walks past without pausing or engaging—keep them as background color in <situation> and <narrator>, and promote one to <npc_add> only if someone engages them. NEVER emit <npc_add> for named cast members listed in CAST ROSTER—use <npc_return handle="{slug}"/> or <npc_remote handle="{slug}"/> with their cast slug instead. For any existing walk-on handle in <scene_roster>, NEVER alter species, gender, age, or appearance; use <npc_update> for role, demeanor, status, or filling blank manner/wants/limit (or naming an unnamed NPC once), <npc_leave handle="{slug-or-handle}"/> when any Cast member or walk-on departs, <npc_remote handle="{slug-or-handle}"/> for remote contact, and <npc_return handle="{slug-or-handle}"/> ONLY to bring an absent Cast member or a listed handle from <departed_encounters> or Remote physically into the current location.',
+          '11. Walk-on NPCs & locked trait immutability: <npc_add> (without presence="remote") is ONLY for brand-new non-cast walk-ons and strangers physically present in or entering the current location; <npc_add presence="remote" ...> is ONLY for a brand-new non-cast NPC actively communicating remotely (never merely mentioned). Rule 5 (Described cast) always applies via <npc_return> when a described person matches an absent Cast member, and you may <npc_add> a specific new stranger the player spotlights to seed an encounter; NEVER emit <npc_add> for passing ambient crowd, background couples, or scenery vignettes the player walks past without pausing or engaging—keep them as background color in <situation> and <narrator>, and promote one to <npc_add> only if someone engages them. NEVER emit <npc_add> for named cast members listed in CAST ROSTER—use <npc_return handle="{slug}"/> or <npc_remote handle="{slug}"/> with their cast slug instead. For any existing walk-on handle in <scene_roster>, NEVER alter species, gender, age, or appearance; use <npc_update> for role, demeanor, status, shifting wants, or filling blank manner/limit (or naming an unnamed NPC once), <npc_leave handle="{slug-or-handle}"/> when any Cast member or walk-on departs, <npc_remote handle="{slug-or-handle}"/> for remote contact, and <npc_return handle="{slug-or-handle}"/> ONLY to bring an absent Cast member or a listed handle from <departed_encounters> or Remote physically into the current location.',
           `12. When CURRENT TURN INPUT includes ${SpeakerLabel.PlayerNarratorName}: lines, treat them as player-authored narrator facts established in the scene.`,
           `13. ${settings.TimeRule}`,
         ];

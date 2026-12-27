@@ -699,6 +699,36 @@ Separate observation log for defects, model quirks, and continuity leaks spotted
   - Operator also ruled that `CampaignModal` is too cramped for 7 config areas and must become a full-page workspace view (`CampaignEditorView`, matching `BuilderView` and `LibraryView`).
 - **Related:** `GF-61`, `GF-41`.
 
+### GF-63 — Timid/stalled scenes caused by immutable NPC `wants` lock, passive `explicit` style wording, weak `Go on...` cue, and no `<place>` fallback
+- **Status:** Brainstorm Fork 1 ruled Option A by operator 2026-12-27; Design Draft 2 approved by operator 2026-12-27 ("go"); Plan Draft 2 at `docs/superpowers/plans/2026-12-27-scene-momentum-mutable-wants-and-place-fallback.md` (mandatory `Gemini Carbon (High)` adversarial plan review complete: 0 Blockers, all 3 Mediums / 3 Lows folded in); **Task 1 Commit-ready (2026-12-27 — test-only Fix Round 1 closed CL1, L1, L2; `code-law-audit` 0 hits across 14 files; 14/14 serial suites green; scoped `Gemini Carbon (High)` re-review clean `0H / 0M / 0L / 0N / 0 CL`; awaiting operator commit & live *Everyday Ecstasy* playtest)**.
+- **Hits:** 6 turns (`#207`–`#214`) + 3 `npc_personality_blocked` rejections (`#189`, `#201`, `#203`)
+- **Source:** `local/reply-logs/everyday-ecstasy-a086edf3.jsonl` (`#207`–`#214`) and `local/worlds.log` (`#189`, `#201`, `#203`), 2026-12-27.
+- **What the data shows:**
+  - `EncounterNpcRoster` (`PersonalityFields: ['manner', 'wants', 'limit']`) blocked Director `<npc_update handle="softward-hala" wants="..."/>` 3 times (`#189`, `#201`, `#203`), leaving Hala's `wants` frozen at Turn `#197`'s already-completed goal (*"be fucked from the front and called his good girl, then coffee before her flight"*) through `#214`.
+  - `SceneStyle.Defaults.explicit` still ended with `"stay with what the player began; everything strictly within the campaign's premise, tone and boundaries."`, Director `<style>` still read `- explicit: sex is happening in the scene now`, and `ContentGuidance` `ExplicitOpen` used passive `"You may select..."`.
+  - `Go on...` (`#208`, `#214`) sent only `"advance the scene naturally from the last beat"` with no `DirectorInitiative` push cue, idling Hala on `"Two weeks"` twice in a row.
+  - Director (`dolphin-mistral-24b-venice-edition`) omitted optional `<place>` on 6 straight turns (`#207`–`#214`) in `City street` (`outdoors`, `packed`) despite `City (outdoors)` existing in SQLite, leaving `ambienceGuard: "no_pool"`.
+- **Related:** `GF-60`, `GF-61`, `GF-62`, `GF-41`.
+
+### GF-64 — Metronomic ambience closing slot, Narrator tic/prop echo, idle background NPCs, and non-rolled walk-on stances
+- **Status:** Open; logged 2026-12-27 from post-`GF-63` playtest review; not yet brainstormed or specified.
+- **Hits:** 4 turns (`#238`–`#244`) in Scene 22
+- **Source:** `local/reply-logs/everyday-ecstasy-a086edf3.jsonl`, `#238`–`#244` (2026-12-27 20:59Z–21:10Z; post-`GF-63` build + live *Everyday Ecstasy* SQLite tone/pools/glossary alignment + `x-ai/grok-4.7` Director + `deepseek/deepseek-v4.1-flash-1214` Narrator `pp=0.25`).
+- **What improved:** Switching Director to `x-ai/grok-4.7` broke the `#234`->`#236` DeepSeek loop and drove Scene 22 to a clean close on `#244`; mutable `wants` updated on every active NPC with 0 `npc_personality_blocked`; all 4 turns dealt fresh, world-matched *Everyday Ecstasy* ambience strokes (`ambienceGuard: "ok"`, 0 repeats).
+- **What still feels mechanical:**
+  - **Metronomic ambience slot:** Every turn (`#238`, `#240`, `#242`, `#244`) drops a `"Through/Beyond the glass..."` ambience line in the closing paragraph.
+  - **Narrator tic & static-prop echo:** DeepSeek reused `"clipped"` (4/4 turns), `"underlines it..."` (`#238`, `#240`, `#242`), `"scuffed laptop still shut"` (`#240`, `#244`), and `"hands flat on the table"` (`#238`, `#240`), copying both its own recent turns and repeated `<situation>` phrasing.
+  - **Dead-weight background NPC:** `"Bea stays on her spreadsheet"` remained copied into `<situation>` for 4 consecutive turns without speaking once.
+  - **Stiff walk-on baseline:** Place-native walk-ons (`Jaina`, `Tess`, `Noor`) never pulled a rolled stance from `ENCOUNTER CONFIG` (`80% Attracted to the player`) because weights only roll when `encounterRoll.triggered === true`.
+- **Candidate non-AI (deterministic / code / data) levers for future brainstorm:**
+  1. **Non-metronomic ambience rhythm & slot variation (`StreetLifeDealer` / `TurnEngine`):** Organic deterministic skips on `Steady` (instead of firing on 100% of beats, plus optional skip on peak intimate turns) and deterministic placement rotation (`opening` / `mid-beat` / `closing`).
+  2. **Deterministic `ENCOUNTER CONFIG` stance roll for place-native walk-ons:** Roll a baseline disposition from the campaign's stance weights / `forcedRelation` for place-native `<npc_add>` walk-ons, not only triggered encounters.
+  3. **Deterministic stale-state & idle-NPC pruning (`TurnEngine` / `EncounterNpcRoster`):** Age/compact unchanged `<scene_state>` prop phrasing and demote/omit silent background NPCs with 0 lines across N consecutive turns from `<situation>`.
+  4. **Deterministic repetition radar in Play/Inspector UI:** Pure JS n-gram scan over the last 4–5 assistant replies flagging repeated tics (`"clipped"`, `"scuffed laptop"`, `"Through the glass"`) for one-click trimming/editing out of history without negative prompt bans.
+  5. **Data-side pool depth & sub-location pools (zero code):** Deeper `Edit -> Street Life` pools (15–20 strokes) and dedicated sub-location pools (e.g., `Conference Room` / `Free-Use Stalls` separate from `Office`).
+- **Operator note (2026-12-27):** `docs/sourcebook examples/` (Zeta lorebooks indexed in `docs/RP-TUNING-LEDGER.md` under `RP #25`) literally already contains guardrails targeting these exact failure modes — repetition suppression, stock-tic / anti-pattern replacement, silent-bystander anchoring, non-monotonous reactions, history-style reset, and intimate-scene pacing guards (including `General_Purpose_OS_for_Narrative_and_Characters.txt`, `Roleplay Rules.txt`, `Immersion_Memory_Retention_Behavior_Control.txt`, `Four Seasons and Culture of Modern Japan + AI Behavior Fix.txt`, `Hybrid_RAG_Control_Protocol.txt`, `ominous_eventt_mob_intrusions.txt`, and `Anti-Pattern_Lorebook.txt`). Cross-reference those lorebook guardrails alongside the deterministic levers above when brainstorming.
+- **Related:** `GF-63`, `GF-61`, `GF-40`, `GF-42`, `RP #25`, `RP #42`.
+
 ### GF-60 — Director stalls beats into permission-waiting loops and freezes in-scene opposition/threads
 - **Status:** Plan Draft 2 approved by operator 2026-12-26 ("Begin") at `docs/superpowers/plans/2026-12-26-director-initiative.md`; **Task 1 Done** (`510cf58`; `Gemini Carbon (High)` Fix Round 1 scoped re-review clean `0H/0M/0L/0N`); **Task 2 Commit-Ready** (`Gemini Neon (Medium)` built, `audit-js-diff.mjs` 0 hits across 5 files, 7/7 serial suites green, `Gemini Neon (High)` adversarial code review clean `0H/0M/2L/1N` after `Carbon` 429 quota fallback; 2-task plan built in full, awaiting operator commit and *Echoes of Eldoria* playtest on `Pull the plot`; `RP #42` Director momentum & in-world initiative; Forks 1–5 all ruled Option A).
 - **Hits:** 2 campaigns (*Echoes of Eldoria* `#89`–`#115`, *Finally Unsealed* `#272`–`#284`)

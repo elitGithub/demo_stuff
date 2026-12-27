@@ -503,4 +503,291 @@ describe('StreetLifeDealer', () => {
     assert.equal(turnDeal.dealt.length, DEALER_SUITE.Three);
     assert.equal(new Set(turnDeal.dealt.map((line) => line.toLowerCase())).size, DEALER_SUITE.Three);
   });
+
+  it('infers matching pools deterministically with diacritics, plurals, stop-word/setting filtering, rightmost tie-breaking, zero blind fallback, and strict validation', () => {
+    const inferSuite = Object.freeze({
+      CityLabel: 'City',
+      OfficeLabel: 'Office',
+      CafeBarLabel: 'Cafe / Bar',
+      ShopMallLabel: 'Shop / Mall',
+      ChurchLabel: 'Church',
+      VillageLabel: 'Village',
+      RoadLabel: 'Road',
+      TheDocksLabel: 'The Docks',
+      MallIndoorsLabel: 'Mall (indoors)',
+      OutdoorMarketLabel: 'Outdoor Market',
+      IndoorMallLabel: 'Indoor Mall',
+      CityCenterLabel: 'City Center',
+      CityMarketLabel: 'City Market',
+      ColonyLabel: 'Colony',
+      LocationCityStreet: 'City street',
+      LocationOffice: "Softward Inc., Frost's office",
+      LocationCornerCafe: 'Corner Café',
+      LocationExecutiveOffices: 'Executive Offices',
+      LocationDowntownShops: 'Downtown Shops',
+      LocationOuterCities: 'Outer Cities',
+      LocationOldChurches: 'Old Churches',
+      LocationTheHarbor: 'The Harbor',
+      LocationQuietRoomIndoors: 'Quiet Room (indoors)',
+      LocationOutdoorFiringRange: 'Outdoor Firing Range',
+      LocationQuietClearingOutdoors: 'Quiet Clearing Outdoors',
+      LocationIndoorPoolhouse: 'Indoor Poolhouse',
+      LocationVillageRoad: 'Village Road',
+      LocationMallCafe: 'Mall Cafe',
+      LocationCityPlaza: 'City Plaza',
+      LocationIceMoon: 'Uncharted Ice Moon',
+      BlankLocation: '   ',
+      SymbolName: 'badInferOption',
+      SampleLine: 'Ambient stroke.',
+    });
+
+    const cityPool = { label: inferSuite.CityLabel, setting: SceneSetting.Outdoors, lines: [inferSuite.SampleLine] };
+    const officePool = { label: inferSuite.OfficeLabel, setting: SceneSetting.Indoors, lines: [inferSuite.SampleLine] };
+    const cafePool = { label: inferSuite.CafeBarLabel, setting: SceneSetting.Indoors, lines: [inferSuite.SampleLine] };
+    const shopPool = { label: inferSuite.ShopMallLabel, setting: SceneSetting.Indoors, lines: [inferSuite.SampleLine] };
+    const churchPool = { label: inferSuite.ChurchLabel, setting: SceneSetting.Indoors, lines: [inferSuite.SampleLine] };
+    const villagePool = { label: inferSuite.VillageLabel, setting: SceneSetting.Outdoors, lines: [inferSuite.SampleLine] };
+    const roadPool = { label: inferSuite.RoadLabel, setting: SceneSetting.Outdoors, lines: [inferSuite.SampleLine] };
+    const standardPools = [cityPool, officePool, cafePool, shopPool, churchPool, villagePool, roadPool];
+
+    assert.equal(
+      StreetLifeDealer.inferPool({
+        pools: standardPools,
+        location: inferSuite.LocationCityStreet,
+        setting: SceneSetting.Outdoors,
+      }),
+      cityPool,
+    );
+    assert.equal(
+      StreetLifeDealer.inferPool({
+        pools: standardPools,
+        location: inferSuite.LocationOffice,
+        setting: SceneSetting.Indoors,
+      }),
+      officePool,
+    );
+    assert.equal(
+      StreetLifeDealer.inferPool({
+        pools: standardPools,
+        location: inferSuite.LocationCornerCafe,
+        setting: SceneSetting.Indoors,
+      }),
+      cafePool,
+    );
+    assert.equal(
+      StreetLifeDealer.inferPool({
+        pools: standardPools,
+        location: inferSuite.LocationExecutiveOffices,
+        setting: SceneSetting.Indoors,
+      }),
+      officePool,
+    );
+    assert.equal(
+      StreetLifeDealer.inferPool({
+        pools: standardPools,
+        location: inferSuite.LocationDowntownShops,
+        setting: SceneSetting.Indoors,
+      }),
+      shopPool,
+    );
+    assert.equal(
+      StreetLifeDealer.inferPool({
+        pools: standardPools,
+        location: inferSuite.LocationOuterCities,
+        setting: SceneSetting.Outdoors,
+      }),
+      cityPool,
+    );
+    assert.equal(
+      StreetLifeDealer.inferPool({
+        pools: standardPools,
+        location: inferSuite.LocationOldChurches,
+        setting: SceneSetting.Indoors,
+      }),
+      churchPool,
+    );
+
+    assert.equal(
+      StreetLifeDealer.inferPool({
+        pools: standardPools,
+        location: inferSuite.LocationVillageRoad,
+        setting: SceneSetting.Outdoors,
+      }),
+      roadPool,
+    );
+    assert.equal(
+      StreetLifeDealer.inferPool({
+        pools: standardPools,
+        location: inferSuite.LocationMallCafe,
+        setting: SceneSetting.Indoors,
+      }),
+      cafePool,
+    );
+
+    assert.equal(
+      StreetLifeDealer.inferPool({
+        pools: [{ label: inferSuite.TheDocksLabel, setting: SceneSetting.Outdoors, lines: [inferSuite.SampleLine] }],
+        location: inferSuite.LocationTheHarbor,
+        setting: SceneSetting.Outdoors,
+      }),
+      null,
+    );
+    assert.equal(
+      StreetLifeDealer.inferPool({
+        pools: [{ label: inferSuite.MallIndoorsLabel, setting: SceneSetting.Indoors, lines: [inferSuite.SampleLine] }],
+        location: inferSuite.LocationQuietRoomIndoors,
+        setting: SceneSetting.Indoors,
+      }),
+      null,
+    );
+    assert.equal(
+      StreetLifeDealer.inferPool({
+        pools: [{ label: inferSuite.OutdoorMarketLabel, setting: SceneSetting.Outdoors, lines: [inferSuite.SampleLine] }],
+        location: inferSuite.LocationOutdoorFiringRange,
+        setting: SceneSetting.Outdoors,
+      }),
+      null,
+    );
+    assert.equal(
+      StreetLifeDealer.inferPool({
+        pools: [{ label: inferSuite.OutdoorMarketLabel, setting: SceneSetting.Outdoors, lines: [inferSuite.SampleLine] }],
+        location: inferSuite.LocationQuietClearingOutdoors,
+        setting: SceneSetting.Outdoors,
+      }),
+      null,
+    );
+    assert.equal(
+      StreetLifeDealer.inferPool({
+        pools: [{ label: inferSuite.IndoorMallLabel, setting: SceneSetting.Indoors, lines: [inferSuite.SampleLine] }],
+        location: inferSuite.LocationIndoorPoolhouse,
+        setting: SceneSetting.Indoors,
+      }),
+      null,
+    );
+
+    assert.equal(
+      StreetLifeDealer.inferPool({
+        pools: [
+          { label: inferSuite.CityCenterLabel, setting: SceneSetting.Outdoors, lines: [inferSuite.SampleLine] },
+          { label: inferSuite.CityMarketLabel, setting: SceneSetting.Outdoors, lines: [inferSuite.SampleLine] },
+        ],
+        location: inferSuite.LocationCityPlaza,
+        setting: SceneSetting.Outdoors,
+      }),
+      null,
+    );
+
+    assert.equal(
+      StreetLifeDealer.inferPool({
+        pools: [{ label: inferSuite.ColonyLabel, setting: SceneSetting.Outdoors, lines: [inferSuite.SampleLine] }],
+        location: inferSuite.LocationIceMoon,
+        setting: SceneSetting.Outdoors,
+      }),
+      null,
+    );
+    assert.equal(
+      StreetLifeDealer.inferPool({
+        pools: standardPools,
+        location: inferSuite.LocationCityStreet,
+        setting: null,
+      }),
+      null,
+    );
+    assert.equal(
+      StreetLifeDealer.inferPool({
+        pools: [],
+        location: inferSuite.LocationCityStreet,
+        setting: SceneSetting.Outdoors,
+      }),
+      null,
+    );
+    assert.equal(
+      StreetLifeDealer.inferPool({
+        pools: standardPools,
+        location: inferSuite.BlankLocation,
+        setting: SceneSetting.Outdoors,
+      }),
+      null,
+    );
+
+    const symbolKey = Symbol(inferSuite.SymbolName);
+    const sparsePools = new Array(DEALER_SUITE.Two);
+    sparsePools[DEALER_SUITE.Zero] = cityPool;
+    assert.throws(() => StreetLifeDealer.inferPool(null), TypeError);
+    assert.throws(() => StreetLifeDealer.inferPool(new Date()), TypeError);
+    assert.throws(
+      () => StreetLifeDealer.inferPool({
+        pools: standardPools,
+        location: inferSuite.LocationCityStreet,
+        setting: SceneSetting.Outdoors,
+        extraKey: true,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => StreetLifeDealer.inferPool({
+        pools: standardPools,
+        location: inferSuite.LocationCityStreet,
+        setting: SceneSetting.Outdoors,
+        [symbolKey]: true,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => StreetLifeDealer.inferPool({
+        pools: inferSuite.CityLabel,
+        location: inferSuite.LocationCityStreet,
+        setting: SceneSetting.Outdoors,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => StreetLifeDealer.inferPool({
+        pools: sparsePools,
+        location: inferSuite.LocationCityStreet,
+        setting: SceneSetting.Outdoors,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => StreetLifeDealer.inferPool({
+        pools: [null],
+        location: inferSuite.LocationCityStreet,
+        setting: SceneSetting.Outdoors,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => StreetLifeDealer.inferPool({
+        pools: [{ label: DEALER_SUITE.One, setting: SceneSetting.Outdoors }],
+        location: inferSuite.LocationCityStreet,
+        setting: SceneSetting.Outdoors,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => StreetLifeDealer.inferPool({
+        pools: standardPools,
+        location: DEALER_SUITE.Five,
+        setting: SceneSetting.Outdoors,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => StreetLifeDealer.inferPool({
+        pools: standardPools,
+        location: inferSuite.LocationCityStreet,
+        setting: DEALER_SUITE.One,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => StreetLifeDealer.inferPool({
+        pools: standardPools,
+        location: inferSuite.LocationCityStreet,
+        setting: DEALER_SUITE.InvalidSetting,
+      }),
+      RangeError,
+    );
+  });
 });

@@ -24,7 +24,7 @@ export class ContentGuidance {
       [ContentCeiling.Explicit]:
         'Content ceiling (Explicit, player-led): Select <style>explicit</style> only when the player clearly initiates or leads into explicit sexual scenes among consenting adult characters.',
       [ContentCeiling.ExplicitOpen]:
-        'Content ceiling (Explicit, world-driven): You may select <style>explicit</style> whenever explicit sexual activity is happening or when an active NPC or cast member chooses to initiate or escalate into it based on the campaign premise, tone, relationship/attraction, or their wants; you may also direct explicit ambient background life when the campaign premise calls for it.',
+        'Content ceiling (Explicit, world-driven): Actively select <style>explicit</style> whenever explicit sexual activity is happening OR when an active NPC or cast member chooses to initiate or escalate into it based on the campaign premise, tone, relationship/attraction, or their wants; direct explicit ambient background life whenever the campaign premise calls for it.',
     }),
     ProseNonExplicitRetryLine:
       'Continuation instruction: Advance the exact same story beat, character emotions, dialogue, and outcome cleanly WITHOUT sexually explicit, graphic, or anatomical detail—fade smoothly past explicit moments while preserving full narrative continuity.',

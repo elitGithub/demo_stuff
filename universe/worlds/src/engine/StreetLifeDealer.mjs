@@ -1,5 +1,7 @@
 import { BusyLevel } from '../store/enums/BusyLevel.mjs';
 import { SceneSetting } from '../store/enums/SceneSetting.mjs';
+import { GlossaryMatcher } from './GlossaryMatcher.mjs';
+import { SceneGate } from './SceneGate.mjs';
 
 export class StreetLifeDealer {
   static GuardReason = Object.freeze({
@@ -14,12 +16,25 @@ export class StreetLifeDealer {
   static Settings = Object.freeze({
     Zero: 0,
     One: 1,
+    NoMatchIndex: -1,
+    MinInferTokenLength: 3,
+    UnicodeNfd: 'NFD',
+    DiacriticPattern: /\p{M}+/gu,
+    TrailingSettingSuffixPattern: /\s*\((?:indoors|outdoors)\)\s*$/i,
+    EsPluralEndingPattern: /(?:s|x|z|ch|sh)$/,
+    ConsonantYEndingPattern: /[^aeiou]y$/,
+    EmptyText: '',
+    PluralS: 's',
+    PluralEs: 'es',
+    PluralIes: 'ies',
+    SettingTokens: Object.freeze(new Set([...SceneSetting.AllValues, 'indoor', 'outdoor'])),
     EmptyLines: Object.freeze([]),
     StringType: 'string',
     ObjectType: 'object',
     NumberType: 'number',
     FunctionType: 'function',
     EvaluateGuardKeys: Object.freeze(['pool', 'setting', 'busyLevel']),
+    InferPoolKeys: Object.freeze(['pools', 'location', 'setting']),
     DealOpeningKeys: Object.freeze(['pool', 'setting', 'busyLevel', 'count', 'random']),
     DealTurnKeys: Object.freeze([
       'pool',
@@ -32,6 +47,8 @@ export class StreetLifeDealer {
     ]),
     Errors: Object.freeze({
       PoolsType: 'pools must be an array.',
+      PoolEntryType: 'Each pool entry must be an object with string label and setting.',
+      LocationType: 'location must be a string.',
       PlaceTypeType: 'placeType must be null, undefined, or a string.',
       OptionsType: 'StreetLifeDealer options must be a plain object.',
       UnknownOptionKeyPrefix: 'Unknown StreetLifeDealer option: ',
@@ -191,6 +208,111 @@ export class StreetLifeDealer {
       }
     }
     return null;
+  }
+
+  /**
+   * @param {{pools: ReadonlyArray<{label: string, setting: string, lines?: ReadonlyArray<string>}>, location: string, setting?: string | null}} [options]
+   * @returns {{label: string, setting: string, lines?: ReadonlyArray<string>} | null}
+   * @throws {TypeError | RangeError}
+   */
+  static inferPool(options = {}) {
+    const settings = StreetLifeDealer.Settings;
+    StreetLifeDealer.#assertPlainOptions(options, settings.InferPoolKeys);
+    const {
+      pools,
+      location,
+      setting = null,
+    } = options;
+
+    if (!Array.isArray(pools)) {
+      throw new TypeError(settings.Errors.PoolsType);
+    }
+    for (let index = settings.Zero; index < pools.length; index += settings.One) {
+      const entry = pools[index];
+      if (
+        entry === null ||
+        typeof entry !== settings.ObjectType ||
+        Array.isArray(entry) ||
+        typeof entry.label !== settings.StringType ||
+        typeof entry.setting !== settings.StringType
+      ) {
+        throw new TypeError(settings.Errors.PoolEntryType);
+      }
+    }
+    if (typeof location !== settings.StringType) {
+      throw new TypeError(settings.Errors.LocationType);
+    }
+    if (setting !== null) {
+      if (typeof setting !== settings.StringType) {
+        throw new TypeError(settings.Errors.SettingType);
+      }
+      SceneSetting.label(setting);
+    }
+    if (setting === null || pools.length === settings.Zero) {
+      return null;
+    }
+
+    const settingPools = pools.filter((pool) => pool.setting === setting);
+    if (settingPools.length === settings.Zero) {
+      return null;
+    }
+
+    const locationTokens = GlossaryMatcher.tokenize(
+      location.normalize(settings.UnicodeNfd).replace(settings.DiacriticPattern, settings.EmptyText),
+    );
+    if (locationTokens.length === settings.Zero) {
+      return null;
+    }
+
+    const lastIndexByToken = new Map();
+    for (let index = settings.Zero; index < locationTokens.length; index += settings.One) {
+      lastIndexByToken.set(locationTokens[index], index);
+    }
+
+    let winningPool = null;
+    let winningIndex = settings.NoMatchIndex;
+    let tied = false;
+
+    for (let poolIndex = settings.Zero; poolIndex < settingPools.length; poolIndex += settings.One) {
+      const pool = settingPools[poolIndex];
+      const strippedLabel = pool.label.replace(settings.TrailingSettingSuffixPattern, settings.EmptyText);
+      const labelTokens = GlossaryMatcher.tokenize(
+        strippedLabel.normalize(settings.UnicodeNfd).replace(settings.DiacriticPattern, settings.EmptyText),
+      );
+      let poolBestIndex = settings.NoMatchIndex;
+      for (let tokenIndex = settings.Zero; tokenIndex < labelTokens.length; tokenIndex += settings.One) {
+        const token = labelTokens[tokenIndex];
+        if (
+          token.length < settings.MinInferTokenLength ||
+          SceneGate.Settings.StopWords.has(token) ||
+          settings.SettingTokens.has(token)
+        ) {
+          continue;
+        }
+        const candidateVariants = [token, `${token}${settings.PluralS}`];
+        if (settings.EsPluralEndingPattern.test(token)) {
+          candidateVariants.push(`${token}${settings.PluralEs}`);
+        }
+        if (settings.ConsonantYEndingPattern.test(token)) {
+          candidateVariants.push(`${token.slice(settings.Zero, -settings.One)}${settings.PluralIes}`);
+        }
+        for (let variantIndex = settings.Zero; variantIndex < candidateVariants.length; variantIndex += settings.One) {
+          const matchedIndex = lastIndexByToken.get(candidateVariants[variantIndex]);
+          if (matchedIndex !== undefined && matchedIndex > poolBestIndex) {
+            poolBestIndex = matchedIndex;
+          }
+        }
+      }
+      if (poolBestIndex > winningIndex) {
+        winningPool = pool;
+        winningIndex = poolBestIndex;
+        tied = false;
+      } else if (poolBestIndex === winningIndex && poolBestIndex >= settings.Zero) {
+        tied = true;
+      }
+    }
+
+    return !tied && winningIndex >= settings.Zero ? winningPool : null;
   }
 
   /**

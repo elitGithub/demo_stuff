@@ -713,7 +713,7 @@ describe('Stage 4 Task 2: Ensemble TurnEngine cast guard, gate ordering, and Cha
         (evt) => evt.event === TurnEngine.Settings.Event.Phase && evt.data.phase === TurnEngine.Settings.Phase.DirectorDone,
       );
       assert.ok(directorDoneEvent);
-      assert.equal(directorDoneEvent.data.plan.gateRejections.length, Fixture.Three);
+      assert.equal(directorDoneEvent.data.plan.gateRejections.length, Fixture.Two);
       assert.equal(
         directorDoneEvent.data.plan.gateRejections.every(
           (rej) =>
@@ -726,11 +726,11 @@ describe('Stage 4 Task 2: Ensemble TurnEngine cast guard, gate ordering, and Cha
       assert.deepEqual(turn1Result.plan.gateRejections, directorDoneEvent.data.plan.gateRejections);
       assert.equal(loggedGateEvents.length, Fixture.One);
       assert.equal(loggedGateEvents[Fixture.Zero].scope, Fixture.LogScopeGate);
-      assert.equal(loggedGateEvents[Fixture.Zero].fields.rejectedChanges.length, Fixture.Three);
+      assert.equal(loggedGateEvents[Fixture.Zero].fields.rejectedChanges.length, Fixture.Two);
 
       const brokerAfterTurn1 = store.listAllEncounterNpcs(campaign.id).find((npc) => npc.id === seededBroker.id);
       assert.equal(brokerAfterTurn1.manner, Fixture.WalkOnMannerBroker);
-      assert.equal(brokerAfterTurn1.wants, Fixture.WalkOnWantsBroker);
+      assert.equal(brokerAfterTurn1.wants, Fixture.WalkOnUpdatedWants);
       assert.equal(brokerAfterTurn1.limit, Fixture.WalkOnLimitBroker);
 
       assert.equal(

@@ -6457,6 +6457,33 @@ export class TurnEngine {
     const locationChanged =
       gateResult.nextLocation.trim().toLowerCase() !== preState.location.trim().toLowerCase();
     const prePlaceType = effectivePreState.placeType ?? null;
+    const placeWasOmitted = clampPairedRelocation || (
+      plan.placeTypeExplicitNone !== true &&
+      plan.placeTypeInvalid !== true
+    );
+    let candidatePlaceType = gateResult.nextPlaceType;
+    if (
+      !inFlashback &&
+      ambienceCadence !== AmbienceCadence.Off &&
+      candidatePlaceType === null &&
+      placeWasOmitted &&
+      streetLifePools.length > engineSettings.Zero
+    ) {
+      const inferredPool = StreetLifeDealer.inferPool({
+        pools: streetLifePools,
+        location: gateResult.nextLocation,
+        setting: gateResult.nextSetting ?? null,
+      });
+      if (inferredPool !== null) {
+        candidatePlaceType = inferredPool.label;
+      }
+    }
+    const wakingFromEmpty =
+      effectivePreState.busyLevel === BusyLevel.Empty &&
+      gateResult.nextBusyLevel !== null &&
+      gateResult.nextBusyLevel !== BusyLevel.Empty &&
+      (!Array.isArray(effectivePreState.dealtStreetLife) || effectivePreState.dealtStreetLife.length === engineSettings.Zero) &&
+      (!Array.isArray(effectivePreState.ambienceDeck) || effectivePreState.ambienceDeck.length === engineSettings.Zero);
     let nextPlaceType = null;
     let openingDealt = engineSettings.EmptyAmbienceStrokes;
     let effectiveTurnAmbience = engineSettings.EmptyAmbienceStrokes;
@@ -6468,15 +6495,16 @@ export class TurnEngine {
       ambienceGuard = StreetLifeDealer.GuardReason.Flashback;
     } else if (ambienceCadence === AmbienceCadence.Off) {
       ambienceGuard = StreetLifeDealer.GuardReason.Disabled;
-    } else if (gateResult.nextPlaceType === null) {
+    } else if (candidatePlaceType === null) {
       ambienceGuard = StreetLifeDealer.GuardReason.NoPool;
     } else if (
       gateResult.sceneChanged ||
       locationChanged ||
       prePlaceType === null ||
-      gateResult.nextPlaceType !== prePlaceType
+      candidatePlaceType !== prePlaceType ||
+      wakingFromEmpty
     ) {
-      const openingPool = StreetLifeDealer.matchPool(streetLifePools, gateResult.nextPlaceType);
+      const openingPool = StreetLifeDealer.matchPool(streetLifePools, candidatePlaceType);
       const openingDeal = StreetLifeDealer.dealOpening({
         pool: openingPool,
         setting: gateResult.nextSetting ?? null,
@@ -6491,13 +6519,13 @@ export class TurnEngine {
       ) {
         nextPlaceType = null;
       } else {
-        nextPlaceType = gateResult.nextPlaceType;
+        nextPlaceType = candidatePlaceType;
         openingDealt = openingDeal.dealt;
         nextDeck = openingDeal.remainingDeck;
         nextLastTurn = openingDeal.dealt;
       }
     } else {
-      const activePool = StreetLifeDealer.matchPool(streetLifePools, gateResult.nextPlaceType);
+      const activePool = StreetLifeDealer.matchPool(streetLifePools, candidatePlaceType);
       const postGuard = StreetLifeDealer.evaluateGuard({
         pool: activePool,
         setting: gateResult.nextSetting ?? null,
@@ -6508,7 +6536,7 @@ export class TurnEngine {
         turnDeal !== null &&
         turnDeal.guardReason === StreetLifeDealer.GuardReason.Ok
       ) {
-        nextPlaceType = gateResult.nextPlaceType;
+        nextPlaceType = candidatePlaceType;
         effectiveTurnAmbience = turnDeal.dealt;
         nextDeck = turnDeal.remainingDeck;
         nextLastTurn = turnDeal.dealt;
@@ -6520,7 +6548,7 @@ export class TurnEngine {
         nextPlaceType = null;
         ambienceGuard = postGuard;
       } else {
-        nextPlaceType = gateResult.nextPlaceType;
+        nextPlaceType = candidatePlaceType;
         nextDeck = Array.isArray(effectivePreState.ambienceDeck)
           ? effectivePreState.ambienceDeck
           : engineSettings.EmptyAmbienceStrokes;

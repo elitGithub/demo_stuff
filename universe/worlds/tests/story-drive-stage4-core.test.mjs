@@ -938,9 +938,9 @@ describe('EncounterNpcRoster personality gate and formatActiveBlock visibility',
 
     const blockedMan = initialFill.nextNpcs.find((npc) => npc.handle === Fixture.HandleManForHire);
     assert.equal(blockedMan.manner, Fixture.CleanTagValue);
-    assert.equal(blockedMan.wants, Fixture.NpcWants);
+    assert.equal(blockedMan.wants, Fixture.UpdatedWants);
     assert.equal(blockedMan.limit, Fixture.NpcLimit);
-    assert.equal(initialFill.rejectedChanges.length, Fixture.Three);
+    assert.equal(initialFill.rejectedChanges.length, Fixture.Two);
     assert.deepEqual(
       initialFill.rejectedChanges.map((entry) => ({
         kind: entry.kind,
@@ -954,12 +954,6 @@ describe('EncounterNpcRoster personality gate and formatActiveBlock visibility',
           reason: Fixture.RejectionReason,
           handle: Fixture.HandleManForHire,
           field: Fixture.MannerField,
-        },
-        {
-          kind: Fixture.RejectionKind,
-          reason: Fixture.RejectionReason,
-          handle: Fixture.HandleManForHire,
-          field: Fixture.WantsField,
         },
         {
           kind: Fixture.RejectionKind,
@@ -1012,7 +1006,7 @@ describe('EncounterNpcRoster personality gate and formatActiveBlock visibility',
         npcUpdates: [
           {
             handle: Fixture.ShortNpcHandle,
-            wants: Fixture.UpdatedWants,
+            manner: Fixture.UpdatedManner,
           },
         ],
       },
@@ -1022,7 +1016,62 @@ describe('EncounterNpcRoster personality gate and formatActiveBlock visibility',
       nowIso: Fixture.TimestampThree,
     });
     assert.equal(allowedByShortName.rejectedChanges.length, Fixture.Zero);
-    assert.equal(allowedByShortName.nextNpcs[0].wants, Fixture.UpdatedWants);
+    assert.equal(allowedByShortName.nextNpcs[Fixture.Zero].manner, Fixture.UpdatedManner);
+    assert.equal(allowedByShortName.nextNpcs[Fixture.Zero].wants, Fixture.NpcWants);
+
+    const mutableWantsEmptyPlayer = EncounterNpcRoster.applyPlan({
+      preNpcs: allowedByShortName.nextNpcs,
+      plan: {
+        npcUpdates: [
+          {
+            handle: Fixture.ShortNpcHandle,
+            wants: Fixture.UpdatedWants,
+          },
+        ],
+      },
+      sceneNumber: Fixture.One,
+      turnSeq: Fixture.Three,
+      playerText: Fixture.EmptyText,
+      nowIso: Fixture.TimestampThree,
+    });
+    assert.equal(mutableWantsEmptyPlayer.rejectedChanges.length, Fixture.Zero);
+    assert.equal(mutableWantsEmptyPlayer.nextNpcs[Fixture.Zero].wants, Fixture.UpdatedWants);
+
+    const mutableWantsUnrelatedPlayer = EncounterNpcRoster.applyPlan({
+      preNpcs: mutableWantsEmptyPlayer.nextNpcs,
+      plan: {
+        npcUpdates: [
+          {
+            handle: Fixture.ShortNpcHandle,
+            wants: Fixture.NpcWants,
+          },
+        ],
+      },
+      sceneNumber: Fixture.One,
+      turnSeq: Fixture.Three,
+      playerText: Fixture.PlayerUnrelated,
+      nowIso: Fixture.TimestampThree,
+    });
+    assert.equal(mutableWantsUnrelatedPlayer.rejectedChanges.length, Fixture.Zero);
+    assert.equal(mutableWantsUnrelatedPlayer.nextNpcs[Fixture.Zero].wants, Fixture.NpcWants);
+
+    const preservedBlankWants = EncounterNpcRoster.applyPlan({
+      preNpcs: mutableWantsUnrelatedPlayer.nextNpcs,
+      plan: {
+        npcUpdates: [
+          {
+            handle: Fixture.ShortNpcHandle,
+            wants: Fixture.EmptyText,
+          },
+        ],
+      },
+      sceneNumber: Fixture.One,
+      turnSeq: Fixture.Three,
+      playerText: Fixture.EmptyText,
+      nowIso: Fixture.TimestampThree,
+    });
+    assert.equal(preservedBlankWants.rejectedChanges.length, Fixture.Zero);
+    assert.equal(preservedBlankWants.nextNpcs[Fixture.Zero].wants, Fixture.NpcWants);
 
     const allowedByRole = EncounterNpcRoster.applyPlan({
       preNpcs: allowedByShortName.nextNpcs,

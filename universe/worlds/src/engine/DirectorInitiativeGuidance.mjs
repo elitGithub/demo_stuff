@@ -22,6 +22,7 @@ export class DirectorInitiativeGuidance {
     Types: Object.freeze({
       Object: 'object',
       Boolean: 'boolean',
+      String: 'string',
     }),
     Messages: Object.freeze({
       InvalidOptions: 'DirectorInitiativeGuidance options must be a plain object.',
@@ -33,20 +34,28 @@ export class DirectorInitiativeGuidance {
 
   /**
    * @param {string | null | undefined} directorInitiative
+   * @returns {string}
+   * @throws {RangeError}
+   */
+  static resolveInitiative(directorInitiative) {
+    if (directorInitiative === undefined || directorInitiative === null) {
+      return DirectorInitiative.Default;
+    }
+    if (!DirectorInitiative.isValid(directorInitiative)) {
+      throw new RangeError(`${DirectorInitiativeGuidance.Settings.Messages.InvalidInitiative}${String(directorInitiative)}`);
+    }
+    return directorInitiative;
+  }
+
+  /**
+   * @param {string | null | undefined} directorInitiative
    * @param {{isSolo?: boolean}} [options]
    * @returns {readonly string[]}
    * @throws {TypeError | RangeError}
    */
   static directorLines(directorInitiative, options = {}) {
     const settings = DirectorInitiativeGuidance.Settings;
-    let resolvedInitiative;
-    if (directorInitiative === undefined || directorInitiative === null) {
-      resolvedInitiative = DirectorInitiative.Default;
-    } else if (!DirectorInitiative.isValid(directorInitiative)) {
-      throw new RangeError(`${settings.Messages.InvalidInitiative}${String(directorInitiative)}`);
-    } else {
-      resolvedInitiative = directorInitiative;
-    }
+    const resolvedInitiative = DirectorInitiativeGuidance.resolveInitiative(directorInitiative);
 
     if (options === null || typeof options !== settings.Types.Object || Array.isArray(options)) {
       throw new TypeError(settings.Messages.InvalidOptions);
@@ -55,9 +64,9 @@ export class DirectorInitiativeGuidance {
     if (prototype !== Object.prototype && prototype !== null) {
       throw new TypeError(settings.Messages.InvalidOptions);
     }
-    for (const optionKey of Object.keys(options)) {
-      if (!settings.AllowedOptionKeys.includes(optionKey)) {
-        throw new TypeError(`${settings.Messages.UnknownOptionPrefix}${optionKey}`);
+    for (const optionKey of Reflect.ownKeys(options)) {
+      if (typeof optionKey !== settings.Types.String || !settings.AllowedOptionKeys.includes(optionKey)) {
+        throw new TypeError(`${settings.Messages.UnknownOptionPrefix}${String(optionKey)}`);
       }
     }
     const { isSolo = false } = options;

@@ -99,6 +99,7 @@ export class ChatView {
   static #ButtonDangerCompactClass = 'btn is-danger btn-compact';
   static #DataTurnIdAttr = 'data-turn-id';
   static #DataBeatIdAttr = 'data-beat-id';
+  static #DataSpeakerNameAttr = 'data-speaker-name';
   static #RoleAttr = 'role';
   static #ForAttr = 'for';
   static #EditBeatSelectIdPrefix = 'edit-beat-select-';
@@ -151,6 +152,26 @@ export class ChatView {
     Submit: 'submit',
     Error: 'error',
     Keydown: 'keydown',
+    Keyup: 'keyup',
+    MouseUp: 'mouseup',
+    MouseDown: 'mousedown',
+    SelectionChange: 'selectionchange',
+  });
+  static #Reminder = Object.freeze({
+    AskButtonText: 'Ask',
+    AskAboutPrefix: 'Ask about ',
+    AskBeatSuffix: ' beat',
+    AskTurnPrefix: 'Ask about turn #',
+    SelectionBarClass: 'chat-selection-bar',
+    SelectionBarHiddenClass: 'chat-selection-bar is-hidden',
+    SelectionSnippetClass: 'chat-selection-snippet',
+    SelectionActionClass: 'btn btn-primary btn-compact chat-selection-action-btn',
+    SelectionActionLabel: 'Ask about selection',
+    MaxQuoteLength: 12000,
+    MaxSnippetLength: 80,
+    Ellipsis: '...',
+    BeatJoinSeparator: '\n\n',
+    SpeakerJoinSeparator: ', ',
   });
   static #Tag = Object.freeze({
     Article: 'article',
@@ -267,6 +288,8 @@ export class ChatView {
       'onDeleteSceneImage',
       'highlightDurationMs',
       'scrollBottomButton',
+      'selectionBarElement',
+      'onAskReminder',
       'windowRef',
     ])),
     ScrollAllowedKeys: Object.freeze(new Set(['smooth'])),
@@ -276,6 +299,7 @@ export class ChatView {
     UnknownScrollOptionPrefix: 'Unknown scrollToBottom option: ',
     SmoothBooleanError: 'scrollToBottom smooth option must be a boolean.',
     ScrollButtonTypeError: 'scrollBottomButton must be an element object or null.',
+    SelectionBarTypeError: 'selectionBarElement must be an element object or null.',
     WindowRefTypeError: 'windowRef must be an object or null.',
     BooleanType: 'boolean',
     SymbolType: 'symbol',
@@ -285,6 +309,12 @@ export class ChatView {
   #container;
   #documentRef;
   #scrollBottomButton = null;
+  #selectionBarElement = null;
+  #onAskReminder = null;
+  #pendingSelectionQuote = null;
+  #selectionChangeHandler = null;
+  #selectionPointerHandler = null;
+  #selectionBarMousedownHandler = null;
   #windowRef = null;
   #streamElement = null;
   #hasUnreadBelow = false;
@@ -346,7 +376,7 @@ export class ChatView {
   #highlightedElement = null;
 
   /**
-   * @param {{container: HTMLElement, documentRef?: Document | null, onLoadEarlier: () => Promise<void> | void, onRegenerate: () => Promise<void> | void, onRegenerateBeat?: ((beatId: string) => Promise<void> | void) | null, onSaveEdit: (turnId: string, payload: {text: string, beatId: string | null}) => Promise<void>, onRequestDelete: () => void, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onOpenCharacterSheet?: ((characterId: string, triggerElement: HTMLElement) => void) | null, sceneImageUrlBuilder?: ((imageId: string, updatedAt: string | null) => string) | null, onRegenerateSceneImage?: ((sceneImage: object, triggerElement: HTMLElement) => void) | null, onDeleteSceneImage?: ((sceneImage: object) => void) | null, highlightDurationMs?: number, scrollBottomButton?: HTMLElement | null, windowRef?: Window | null}} [options]
+   * @param {{container: HTMLElement, documentRef?: Document | null, onLoadEarlier: () => Promise<void> | void, onRegenerate: () => Promise<void> | void, onRegenerateBeat?: ((beatId: string) => Promise<void> | void) | null, onSaveEdit: (turnId: string, payload: {text: string, beatId: string | null}) => Promise<void>, onRequestDelete: () => void, avatarUrlBuilder?: ((characterId: string, updatedAt: string | null) => string) | null, onOpenCharacterSheet?: ((characterId: string, triggerElement: HTMLElement) => void) | null, sceneImageUrlBuilder?: ((imageId: string, updatedAt: string | null) => string) | null, onRegenerateSceneImage?: ((sceneImage: object, triggerElement: HTMLElement) => void) | null, onDeleteSceneImage?: ((sceneImage: object) => void) | null, highlightDurationMs?: number, scrollBottomButton?: HTMLElement | null, selectionBarElement?: HTMLElement | null, onAskReminder?: ((quote: {text: string, turnId: string | null, beatId: string | null, turnSeq: number | null, speakerName: string | null}) => void) | null, windowRef?: Window | null}} [options]
    * @throws {TypeError | RangeError}
    */
   constructor(options = {}) {
@@ -371,6 +401,8 @@ export class ChatView {
       onDeleteSceneImage = null,
       highlightDurationMs = ChatView.#HighlightDurationMs,
       scrollBottomButton = null,
+      selectionBarElement = null,
+      onAskReminder = null,
       windowRef = null,
     } = options;
     if (container === null || typeof container !== ChatView.#SceneImage.ObjectType) {
@@ -381,6 +413,12 @@ export class ChatView {
       (typeof scrollBottomButton !== ChatView.#SceneImage.ObjectType || Array.isArray(scrollBottomButton))
     ) {
       throw new TypeError(ChatView.#OptionValidation.ScrollButtonTypeError);
+    }
+    if (
+      selectionBarElement !== null &&
+      (typeof selectionBarElement !== ChatView.#SceneImage.ObjectType || Array.isArray(selectionBarElement))
+    ) {
+      throw new TypeError(ChatView.#OptionValidation.SelectionBarTypeError);
     }
     if (
       windowRef !== null &&
@@ -402,7 +440,8 @@ export class ChatView {
       (onOpenCharacterSheet !== null && typeof onOpenCharacterSheet !== ChatView.#FunctionType) ||
       (sceneImageUrlBuilder !== null && typeof sceneImageUrlBuilder !== ChatView.#FunctionType) ||
       (onRegenerateSceneImage !== null && typeof onRegenerateSceneImage !== ChatView.#FunctionType) ||
-      (onDeleteSceneImage !== null && typeof onDeleteSceneImage !== ChatView.#FunctionType)
+      (onDeleteSceneImage !== null && typeof onDeleteSceneImage !== ChatView.#FunctionType) ||
+      (onAskReminder !== null && typeof onAskReminder !== ChatView.#FunctionType)
     ) {
       throw new TypeError('ChatView optional callbacks must be functions or null.');
     }
@@ -416,6 +455,8 @@ export class ChatView {
     this.#container = container;
     this.#documentRef = documentRef ?? (typeof document !== 'undefined' ? document : null);
     this.#scrollBottomButton = scrollBottomButton;
+    this.#selectionBarElement = selectionBarElement;
+    this.#onAskReminder = onAskReminder;
     this.#windowRef = windowRef;
     this.#onLoadEarlier = onLoadEarlier;
     this.#onRegenerate = onRegenerate;
@@ -463,6 +504,42 @@ export class ChatView {
           this.scrollToBottom({ smooth: true });
         };
         this.#scrollBottomButton.addEventListener(ChatView.#Event.Click, this.#scrollBottomClickHandler);
+      }
+    }
+
+    if (this.#selectionBarElement !== null) {
+      this.#clearSelectionBar();
+      if (this.#onAskReminder !== null) {
+        this.#selectionChangeHandler = () => {
+          this.#syncSelectionBar();
+        };
+        if (
+          this.#documentRef !== null &&
+          typeof this.#documentRef.addEventListener === ChatView.#FunctionType
+        ) {
+          this.#documentRef.addEventListener(
+            ChatView.#Event.SelectionChange,
+            this.#selectionChangeHandler,
+          );
+        }
+        this.#selectionPointerHandler = () => {
+          this.#syncSelectionBar();
+        };
+        if (typeof this.#container.addEventListener === ChatView.#FunctionType) {
+          this.#container.addEventListener(ChatView.#Event.MouseUp, this.#selectionPointerHandler);
+          this.#container.addEventListener(ChatView.#Event.Keyup, this.#selectionPointerHandler);
+        }
+        if (typeof this.#selectionBarElement.addEventListener === ChatView.#FunctionType) {
+          this.#selectionBarMousedownHandler = (event) => {
+            if (typeof event?.preventDefault === ChatView.#FunctionType) {
+              event.preventDefault();
+            }
+          };
+          this.#selectionBarElement.addEventListener(
+            ChatView.#Event.MouseDown,
+            this.#selectionBarMousedownHandler,
+          );
+        }
       }
     }
   }
@@ -517,6 +594,7 @@ export class ChatView {
       this.#expandedThoughts.clear();
       this.#expandedSceneImagePrompts.clear();
       this.#closeLightbox({ restoreFocus: false });
+      this.#clearSelectionBar();
     }
     this.render();
     this.#syncScrollBottomButton();
@@ -586,6 +664,7 @@ export class ChatView {
     this.#expandedThoughts.clear();
     this.#expandedSceneImagePrompts.clear();
     this.#closeLightbox({ restoreFocus: false });
+    this.#clearSelectionBar();
     this.#clearSmoothScrollTracking();
     this.render();
     this.scrollToBottom({ smooth: false });
@@ -925,6 +1004,7 @@ export class ChatView {
   } = {}) {
     this.#clearEditState();
     this.#resetRegeneratingBeatState();
+    this.#clearSelectionBar();
     this.#streamingBeatElements = new Map();
     this.#streamingListElement = null;
     this.#streamingPlaceholderCard = null;
@@ -1187,6 +1267,7 @@ export class ChatView {
     if (this.#regeneratingBeatState !== null && this.#regeneratingBeatState.turnId === updatedTurn.id) {
       this.#resetRegeneratingBeatState();
     }
+    this.#clearSelectionBar();
     this.#renderPreservingScroll();
     this.#syncScrollBottomButton();
   }
@@ -1291,6 +1372,7 @@ export class ChatView {
       return;
     }
     this.#clearEditState();
+    this.#clearSelectionBar();
     const replacingSet = new Set();
     if (Array.isArray(replacingBeatIds) || replacingBeatIds instanceof Set) {
       for (const replacingId of replacingBeatIds) {
@@ -1461,6 +1543,7 @@ export class ChatView {
     }
     this.#totalTurns = Math.max(ChatView.#Zero, this.#totalTurns - removeCount);
     this.#clearEditState();
+    this.#clearSelectionBar();
     this.#renderPreservingScroll();
     this.#syncScrollBottomButton();
   }
@@ -1471,6 +1554,19 @@ export class ChatView {
    */
   hasTurn(turnId) {
     return typeof turnId === ChatView.#StringType && this.#turns.some((turn) => turn.id === turnId);
+  }
+
+  /**
+   * @returns {string | null}
+   */
+  getLastTurnId() {
+    if (this.#turns.length === ChatView.#Zero) {
+      return null;
+    }
+    const lastTurn = this.#turns[this.#turns.length - ChatView.#One];
+    return typeof lastTurn?.id === ChatView.#StringType && lastTurn.id.length > ChatView.#Zero
+      ? lastTurn.id
+      : null;
   }
 
   /**
@@ -1619,6 +1715,37 @@ export class ChatView {
       this.#scrollBottomButton.removeEventListener(ChatView.#Event.Click, this.#scrollBottomClickHandler);
     }
     this.#scrollBottomClickHandler = null;
+    if (
+      this.#selectionChangeHandler !== null &&
+      this.#documentRef !== null &&
+      typeof this.#documentRef.removeEventListener === ChatView.#FunctionType
+    ) {
+      this.#documentRef.removeEventListener(
+        ChatView.#Event.SelectionChange,
+        this.#selectionChangeHandler,
+      );
+    }
+    this.#selectionChangeHandler = null;
+    if (
+      this.#selectionPointerHandler !== null &&
+      typeof this.#container.removeEventListener === ChatView.#FunctionType
+    ) {
+      this.#container.removeEventListener(ChatView.#Event.MouseUp, this.#selectionPointerHandler);
+      this.#container.removeEventListener(ChatView.#Event.Keyup, this.#selectionPointerHandler);
+    }
+    this.#selectionPointerHandler = null;
+    if (
+      this.#selectionBarMousedownHandler !== null &&
+      this.#selectionBarElement !== null &&
+      typeof this.#selectionBarElement.removeEventListener === ChatView.#FunctionType
+    ) {
+      this.#selectionBarElement.removeEventListener(
+        ChatView.#Event.MouseDown,
+        this.#selectionBarMousedownHandler,
+      );
+    }
+    this.#selectionBarMousedownHandler = null;
+    this.#clearSelectionBar();
   }
 
   /**
@@ -2066,15 +2193,16 @@ export class ChatView {
             header.append(metaLeft);
             if (!isEditingBeat) {
               this.#appendHeaderActions(header, {
+                turn,
                 beat,
                 canRegenerateBeat: showBeatRegenerateButtons && ChatView.#isEligibleBeatForRegenerate(beat),
                 onEdit: () => {
-                  this.#editingTurnId = turn.id;
-                  this.#editingBeatId = beat.id ?? null;
-                  this.#editingBeatIndex = beatIndex;
-                  this.#editingText = beat.text ?? ChatView.#EmptyText;
-                  this.#editError = ChatView.#EmptyText;
-                  this.#renderPreservingScroll();
+                  this.#beginInlineEdit({
+                    turnId: turn.id,
+                    beatId: beat.id ?? null,
+                    beatIndex,
+                    text: beat.text ?? ChatView.#EmptyText,
+                  });
                 },
               });
             }
@@ -2131,14 +2259,16 @@ export class ChatView {
         header.append(metaLeft);
         if (!isEditingTurn) {
           this.#appendHeaderActions(header, {
+            turn,
+            beats,
             onEdit: () => {
               const firstBeat = beats[ChatView.#Zero];
-              this.#editingTurnId = turn.id;
-              this.#editingBeatId = firstBeat.id ?? null;
-              this.#editingBeatIndex = ChatView.#Zero;
-              this.#editingText = firstBeat.text ?? turn.rawText ?? ChatView.#EmptyText;
-              this.#editError = ChatView.#EmptyText;
-              this.#renderPreservingScroll();
+              this.#beginInlineEdit({
+                turnId: turn.id,
+                beatId: firstBeat.id ?? null,
+                beatIndex: ChatView.#Zero,
+                text: firstBeat.text ?? turn.rawText ?? ChatView.#EmptyText,
+              });
             },
           });
         }
@@ -2744,11 +2874,25 @@ export class ChatView {
   }
 
   /**
-   * @param {HTMLElement} header
-   * @param {{onEdit: () => void, beat?: object | null, canRegenerateBeat?: boolean}} options
+   * @param {{turnId: string, beatId: string | null, beatIndex: number, text: string}} target
    * @returns {void}
    */
-  #appendHeaderActions(header, { onEdit, beat = null, canRegenerateBeat = false }) {
+  #beginInlineEdit({ turnId, beatId, beatIndex, text }) {
+    this.#clearSelectionBar();
+    this.#editingTurnId = turnId;
+    this.#editingBeatId = beatId;
+    this.#editingBeatIndex = beatIndex;
+    this.#editingText = text;
+    this.#editError = ChatView.#EmptyText;
+    this.#renderPreservingScroll();
+  }
+
+  /**
+   * @param {HTMLElement} header
+   * @param {{turn?: object | null, beats?: Array<object> | null, beat?: object | null, onEdit: () => void, canRegenerateBeat?: boolean}} options
+   * @returns {void}
+   */
+  #appendHeaderActions(header, { turn = null, beats = null, beat = null, onEdit, canRegenerateBeat = false }) {
     const editTrigger = this.#documentRef.createElement(ChatView.#Tag.Button);
     editTrigger.type = ChatView.#ButtonType;
     editTrigger.className = ChatView.#ButtonGhostCompactClass;
@@ -2761,7 +2905,9 @@ export class ChatView {
       onEdit();
     });
 
-    if (!canRegenerateBeat || beat === null) {
+    const showAsk = this.#onAskReminder !== null && turn !== null;
+    const showRegen = canRegenerateBeat && beat !== null;
+    if (!showAsk && !showRegen) {
       header.append(editTrigger);
       return;
     }
@@ -2769,28 +2915,253 @@ export class ChatView {
     const actionsGroup = this.#documentRef.createElement(ChatView.#Tag.Div);
     actionsGroup.className = ChatView.#TurnHeaderActionsClass;
 
-    const speakerLabel =
-      typeof beat.speakerName === ChatView.#StringType && beat.speakerName.trim().length > ChatView.#Zero
-        ? beat.speakerName.trim()
-        : (beat.speakerType === ChatView.#NarratorType ? ChatView.#NarratorName : ChatView.#DefaultSpeakerName);
-    const regenBeatBtn = this.#documentRef.createElement(ChatView.#Tag.Button);
-    regenBeatBtn.type = ChatView.#ButtonType;
-    regenBeatBtn.className = ChatView.#ButtonGhostCompactClass;
-    regenBeatBtn.textContent = ChatView.#RegenerateReplyButtonText;
-    regenBeatBtn.setAttribute(
-      ChatView.#AriaLabelAttr,
-      `${ChatView.#RegenerateReplyAriaPrefix}${speakerLabel}${ChatView.#RegenerateReplyAriaSuffix}`,
-    );
-    regenBeatBtn.disabled = this.#isCardActionDisabled();
-    regenBeatBtn.addEventListener(ChatView.#Event.Click, () => {
-      if (this.#isCardActionDisabled() || this.#onRegenerateBeat === null) {
-        return;
+    if (showAsk) {
+      const reminder = ChatView.#Reminder;
+      let quoteText = ChatView.#EmptyText;
+      let resolvedBeatId = null;
+      let resolvedSpeakerName = null;
+      let askAriaLabel = `${reminder.AskTurnPrefix}${turn.seq}`;
+
+      if (beat !== null) {
+        const rawBeatText = typeof beat.text === ChatView.#StringType ? beat.text : ChatView.#EmptyText;
+        quoteText = rawBeatText.slice(ChatView.#Zero, reminder.MaxQuoteLength);
+        resolvedBeatId =
+          typeof beat.id === ChatView.#StringType && beat.id.length > ChatView.#Zero
+            ? beat.id
+            : null;
+        resolvedSpeakerName =
+          typeof beat.speakerName === ChatView.#StringType && beat.speakerName.trim().length > ChatView.#Zero
+            ? beat.speakerName.trim()
+            : (beat.speakerType === ChatView.#NarratorType ? ChatView.#NarratorName : ChatView.#DefaultSpeakerName);
+        askAriaLabel = `${reminder.AskAboutPrefix}${resolvedSpeakerName}${reminder.AskBeatSuffix}`;
+      } else {
+        const beatList = Array.isArray(beats) ? beats : [];
+        const joinedParts = [];
+        const speakerNames = [];
+        for (const item of beatList) {
+          if (typeof item?.text === ChatView.#StringType && item.text.length > ChatView.#Zero) {
+            joinedParts.push(item.text);
+          }
+          const trimmedSpeaker =
+            typeof item?.speakerName === ChatView.#StringType ? item.speakerName.trim() : ChatView.#EmptyText;
+          if (trimmedSpeaker.length > ChatView.#Zero && !speakerNames.includes(trimmedSpeaker)) {
+            speakerNames.push(trimmedSpeaker);
+          }
+        }
+        const combinedText = joinedParts.length > ChatView.#Zero
+          ? joinedParts.join(reminder.BeatJoinSeparator)
+          : (typeof turn.rawText === ChatView.#StringType ? turn.rawText : ChatView.#EmptyText);
+        quoteText = combinedText.slice(ChatView.#Zero, reminder.MaxQuoteLength);
+        resolvedBeatId =
+          beatList.length === ChatView.#One &&
+          typeof beatList[ChatView.#Zero]?.id === ChatView.#StringType &&
+          beatList[ChatView.#Zero].id.length > ChatView.#Zero
+            ? beatList[ChatView.#Zero].id
+            : null;
+        resolvedSpeakerName = speakerNames.length > ChatView.#Zero
+          ? speakerNames.join(reminder.SpeakerJoinSeparator)
+          : (turn.role === ChatView.#UserRole ? ChatView.#PlayerDisplayName : ChatView.#NarratorName);
       }
-      void this.#onRegenerateBeat(beat.id);
+
+      const askTrigger = this.#documentRef.createElement(ChatView.#Tag.Button);
+      askTrigger.type = ChatView.#ButtonType;
+      askTrigger.className = ChatView.#ButtonGhostCompactClass;
+      askTrigger.textContent = reminder.AskButtonText;
+      askTrigger.setAttribute(ChatView.#AriaLabelAttr, askAriaLabel);
+      askTrigger.disabled =
+        !this.#hasCampaign ||
+        this.#isCardActionDisabled() ||
+        this.#editingTurnId !== null ||
+        quoteText.trim().length === ChatView.#Zero;
+      askTrigger.addEventListener(ChatView.#Event.Click, () => {
+        if (
+          !this.#hasCampaign ||
+          this.#isCardActionDisabled() ||
+          this.#editingTurnId !== null ||
+          this.#onAskReminder === null ||
+          quoteText.trim().length === ChatView.#Zero
+        ) {
+          return;
+        }
+        this.#onAskReminder({
+          text: quoteText,
+          turnId: turn.id,
+          beatId: resolvedBeatId,
+          turnSeq: Number.isInteger(turn.seq) ? turn.seq : null,
+          speakerName: resolvedSpeakerName,
+        });
+      });
+      actionsGroup.append(askTrigger);
+    }
+
+    if (showRegen) {
+      const speakerLabel =
+        typeof beat.speakerName === ChatView.#StringType && beat.speakerName.trim().length > ChatView.#Zero
+          ? beat.speakerName.trim()
+          : (beat.speakerType === ChatView.#NarratorType ? ChatView.#NarratorName : ChatView.#DefaultSpeakerName);
+      const regenBeatBtn = this.#documentRef.createElement(ChatView.#Tag.Button);
+      regenBeatBtn.type = ChatView.#ButtonType;
+      regenBeatBtn.className = ChatView.#ButtonGhostCompactClass;
+      regenBeatBtn.textContent = ChatView.#RegenerateReplyButtonText;
+      regenBeatBtn.setAttribute(
+        ChatView.#AriaLabelAttr,
+        `${ChatView.#RegenerateReplyAriaPrefix}${speakerLabel}${ChatView.#RegenerateReplyAriaSuffix}`,
+      );
+      regenBeatBtn.disabled = this.#isCardActionDisabled();
+      regenBeatBtn.addEventListener(ChatView.#Event.Click, () => {
+        if (this.#isCardActionDisabled() || this.#onRegenerateBeat === null) {
+          return;
+        }
+        void this.#onRegenerateBeat(beat.id);
+      });
+      actionsGroup.append(regenBeatBtn);
+    }
+
+    actionsGroup.append(editTrigger);
+    header.append(actionsGroup);
+  }
+
+  /**
+   * @param {object | null | undefined} startNode
+   * @returns {{turnId: string, beatId: string | null, cardBeatId: string | null, speakerName: string | null} | null}
+   */
+  #findSelectionContext(startNode) {
+    let current = startNode ?? null;
+    let beatTextEl = null;
+    let beatRowEl = null;
+    let turnCardEl = null;
+    let insideContainer = false;
+
+    while (current !== null && current !== undefined) {
+      if (current === this.#container) {
+        insideContainer = true;
+        break;
+      }
+      if (typeof current.getAttribute === ChatView.#FunctionType) {
+        if (beatTextEl === null && current.classList?.contains(ChatView.#BeatTextClass)) {
+          beatTextEl = current;
+        }
+        if (beatRowEl === null && current.classList?.contains(ChatView.#BeatRowClass)) {
+          beatRowEl = current;
+        }
+        if (turnCardEl === null) {
+          const candidateTurnId = current.getAttribute(ChatView.#DataTurnIdAttr);
+          if (typeof candidateTurnId === ChatView.#StringType && candidateTurnId.length > ChatView.#Zero) {
+            turnCardEl = current;
+          }
+        }
+      }
+      current = current.parentNode ?? null;
+    }
+
+    if (!insideContainer || beatTextEl === null || turnCardEl === null) {
+      return null;
+    }
+    const turnId = turnCardEl.getAttribute(ChatView.#DataTurnIdAttr);
+    const rowBeatId = beatRowEl !== null ? beatRowEl.getAttribute(ChatView.#DataBeatIdAttr) : null;
+    const cardBeatId = turnCardEl.getAttribute(ChatView.#DataBeatIdAttr);
+    const rowSpeaker = beatRowEl !== null ? beatRowEl.getAttribute(ChatView.#DataSpeakerNameAttr) : null;
+    return {
+      turnId,
+      beatId: typeof rowBeatId === ChatView.#StringType && rowBeatId.length > ChatView.#Zero ? rowBeatId : null,
+      cardBeatId: typeof cardBeatId === ChatView.#StringType && cardBeatId.length > ChatView.#Zero ? cardBeatId : null,
+      speakerName: typeof rowSpeaker === ChatView.#StringType && rowSpeaker.length > ChatView.#Zero ? rowSpeaker : null,
+    };
+  }
+
+  /**
+   * @returns {void}
+   */
+  #syncSelectionBar() {
+    if (
+      !this.#hasCampaign ||
+      this.#isCardActionDisabled() ||
+      this.#editingTurnId !== null ||
+      this.#onAskReminder === null ||
+      this.#selectionBarElement === null ||
+      this.#documentRef === null
+    ) {
+      this.#clearSelectionBar();
+      return;
+    }
+    const selection = this.#windowRef?.getSelection?.() ?? this.#documentRef?.getSelection?.() ?? null;
+    if (selection === null || selection.isCollapsed === true) {
+      this.#clearSelectionBar();
+      return;
+    }
+    const rawSelected = typeof selection.toString === ChatView.#FunctionType
+      ? selection.toString()
+      : ChatView.#EmptyText;
+    const trimmedText = rawSelected.trim();
+    if (trimmedText.length === ChatView.#Zero) {
+      this.#clearSelectionBar();
+      return;
+    }
+
+    const anchorCtx = this.#findSelectionContext(selection.anchorNode);
+    const focusCtx = this.#findSelectionContext(selection.focusNode);
+    if (anchorCtx === null || focusCtx === null || anchorCtx.turnId !== focusCtx.turnId) {
+      this.#clearSelectionBar();
+      return;
+    }
+
+    let resolvedBeatId = null;
+    if (anchorCtx.beatId !== null && (focusCtx.beatId === null || anchorCtx.beatId === focusCtx.beatId)) {
+      resolvedBeatId = anchorCtx.beatId;
+    } else if (anchorCtx.cardBeatId !== null && anchorCtx.cardBeatId === focusCtx.cardBeatId) {
+      resolvedBeatId = anchorCtx.cardBeatId;
+    }
+    const resolvedSpeakerName =
+      anchorCtx.speakerName !== null &&
+      (focusCtx.speakerName === null || anchorCtx.speakerName === focusCtx.speakerName)
+        ? anchorCtx.speakerName
+        : null;
+    const matchedTurn = this.#turns.find((entry) => String(entry.id) === anchorCtx.turnId) ?? null;
+    const reminder = ChatView.#Reminder;
+
+    this.#pendingSelectionQuote = {
+      text: trimmedText.slice(ChatView.#Zero, reminder.MaxQuoteLength),
+      turnId: anchorCtx.turnId,
+      beatId: resolvedBeatId,
+      turnSeq: Number.isInteger(matchedTurn?.seq) ? matchedTurn.seq : null,
+      speakerName: resolvedSpeakerName,
+    };
+
+    const snippetEl = this.#documentRef.createElement(ChatView.#Tag.Span);
+    snippetEl.className = reminder.SelectionSnippetClass;
+    snippetEl.textContent = trimmedText.length > reminder.MaxSnippetLength
+      ? `${trimmedText.slice(ChatView.#Zero, reminder.MaxSnippetLength)}${reminder.Ellipsis}`
+      : trimmedText;
+
+    const actionBtn = this.#documentRef.createElement(ChatView.#Tag.Button);
+    actionBtn.type = ChatView.#ButtonType;
+    actionBtn.className = reminder.SelectionActionClass;
+    actionBtn.textContent = reminder.SelectionActionLabel;
+    actionBtn.addEventListener(ChatView.#Event.Click, () => {
+      const snapshot = this.#pendingSelectionQuote;
+      this.#clearSelectionBar();
+      const activeSelection = this.#windowRef?.getSelection?.() ?? this.#documentRef?.getSelection?.() ?? null;
+      activeSelection?.removeAllRanges?.();
+      if (snapshot !== null && this.#onAskReminder !== null) {
+        this.#onAskReminder(snapshot);
+      }
     });
 
-    actionsGroup.append(regenBeatBtn, editTrigger);
-    header.append(actionsGroup);
+    this.#selectionBarElement.replaceChildren(snippetEl, actionBtn);
+    this.#selectionBarElement.className = reminder.SelectionBarClass;
+  }
+
+  /**
+   * @returns {void}
+   */
+  #clearSelectionBar() {
+    this.#pendingSelectionQuote = null;
+    if (this.#selectionBarElement !== null) {
+      if (typeof this.#selectionBarElement.replaceChildren === ChatView.#FunctionType) {
+        this.#selectionBarElement.replaceChildren();
+      }
+      this.#selectionBarElement.className = ChatView.#Reminder.SelectionBarHiddenClass;
+    }
   }
 
   /**
@@ -2998,7 +3369,7 @@ export class ChatView {
     const formatThoughts =
       turnRole === ChatView.#UserRole &&
       (beat.speakerType === ChatView.#PlayerType || beat.speakerType === ChatView.#NarratorType);
-    return this.#createBeatRow({
+    const rendered = this.#createBeatRow({
       speakerType: beat.speakerType,
       characterId: beat.characterId ?? null,
       slug: null,
@@ -3008,6 +3379,15 @@ export class ChatView {
       thoughtsText: hasThoughts ? beat.mindPacket.thoughts.trim() : ChatView.#EmptyText,
       formatThoughts,
     });
+    if (typeof beat.id === ChatView.#StringType && beat.id.length > ChatView.#Zero) {
+      rendered.rowElement.setAttribute(ChatView.#DataBeatIdAttr, beat.id);
+    }
+    const resolvedSpeaker =
+      typeof beat.speakerName === ChatView.#StringType && beat.speakerName.trim().length > ChatView.#Zero
+        ? beat.speakerName.trim()
+        : (beat.speakerType === ChatView.#NarratorType ? ChatView.#NarratorName : ChatView.#DefaultSpeakerName);
+    rendered.rowElement.setAttribute(ChatView.#DataSpeakerNameAttr, resolvedSpeaker);
+    return rendered;
   }
 
   /**

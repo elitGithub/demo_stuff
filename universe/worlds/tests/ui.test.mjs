@@ -30,6 +30,7 @@ import { RelationshipsSection } from '../public/components/RelationshipsSection.
 import { RelationsSubTab } from '../public/components/RelationsSubTab.mjs';
 import { SceneImageModal } from '../public/components/SceneImageModal.mjs';
 import { SceneRibbon } from '../public/components/SceneRibbon.mjs';
+import { StoryReminderPanel } from '../public/components/StoryReminderPanel.mjs';
 import { TimeOfDayOptions } from '../public/components/TimeOfDayOptions.mjs';
 import { VisualStylePresets } from '../public/components/VisualStylePresets.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
@@ -349,12 +350,14 @@ const FakeDomConstants = Object.freeze({
     Object.freeze(['span', 'approval-banner-text']),
     Object.freeze(['button', 'approval-banner-review']),
     Object.freeze(['section', 'chat-view']),
+    Object.freeze(['div', 'chat-selection-bar']),
     Object.freeze(['button', 'chat-scroll-bottom-btn']),
     Object.freeze(['section', 'composer-bar']),
     Object.freeze(['div', 'drawer-backdrop']),
     Object.freeze(['aside', 'inspector-drawer']),
     Object.freeze(['section', 'builder-view']),
     Object.freeze(['section', 'library-view']),
+    Object.freeze(['section', 'story-reminder-panel']),
     Object.freeze(['div', 'modal-root']),
   ]),
 });
@@ -1772,6 +1775,7 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       'components/SceneImageModal.mjs',
       'components/SceneRibbon.mjs',
       'components/SceneStyleOptions.mjs',
+      'components/StoryReminderPanel.mjs',
       'components/TimeOfDayOptions.mjs',
       'components/VisualStylePresets.mjs',
       'components/WorldDefaultChoices.mjs',
@@ -1886,6 +1890,10 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       '.chat-stream',
       '.chat-scroll-bottom-btn',
       '.chat-scroll-bottom-btn.is-has-new',
+      '.chat-selection-bar',
+      '.story-reminder-panel',
+      '.story-reminder-secret-block',
+      '.story-reminder-citation-btn',
       '.scene-divider',
       '.scene-change-pill',
       '.beat-card-player',
@@ -31029,11 +31037,13 @@ const RefusalRoutingUiSuite = Object.freeze({
     FadeToBlack: 'fade_to_black',
     Sensual: 'sensual',
     Explicit: 'explicit',
+    ExplicitOpen: 'explicit_open',
   }),
   ContentCeilingLabels: Object.freeze([
     'Fade to black',
     'Sensual (non-graphic)',
     'Explicit (player-led)',
+    'Explicit (world-driven)',
   ]),
   RefusalPolicy: Object.freeze({
     NonExplicitThenFallback: 'non_explicit_then_fallback',
@@ -35030,7 +35040,7 @@ describe(TaskOneWidescreenLayoutSuite.SuiteName, () => {
     campaignModal.open({
       campaign: null,
       characters: [],
-      defaultScribeInterval: suite.Number.Zero,
+      settings: { scribeInterval: suite.Number.Zero },
       loadProtocol: loadFixtureProtocol,
     });
     const campaignCard = modalRoot.querySelector(suite.Selector.CampaignCard);
@@ -53662,5 +53672,1735 @@ describe('Director initiative UI (CampaignModal)', () => {
     assert.equal(savedCalls.length, suite.Three);
     assert.equal(savedCalls[suite.Two].payload.directorInitiative, suite.Values.WaitForPlayer);
     assert.equal(savedCalls[suite.Two].payload.scribeInterval, suite.SoloScribeInterval);
+  });
+});
+
+const StoryReminderUiSuite = Object.freeze({
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  StatusOk: 200,
+  DesktopWidth: 1200,
+  MobileWidth: 390,
+  MobileMediaQuery: '(max-width: 639px)',
+  MethodPost: 'POST',
+  MethodGet: 'GET',
+  MethodPatch: 'PATCH',
+  MethodDelete: 'DELETE',
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Change: 'change',
+    Submit: 'submit',
+    Keydown: 'keydown',
+    Keyup: 'keyup',
+    MouseUp: 'mouseup',
+    MouseDown: 'mousedown',
+    SelectionChange: 'selectionchange',
+    Abort: 'abort',
+  }),
+  Key: Object.freeze({
+    Escape: 'Escape',
+    Enter: 'Enter',
+  }),
+  ClassName: Object.freeze({
+    IsHidden: 'is-hidden',
+    IsOpen: 'is-open',
+    IsActive: 'is-active',
+    IsMobileToolsOpen: 'is-mobile-tools-open',
+    IsLoading: 'is-loading',
+    TurnCardHighlighted: 'turn-card-highlighted',
+    ModalBackdrop: 'modal-backdrop',
+  }),
+  Attr: Object.freeze({
+    AriaLabel: 'aria-label',
+    DataBeatId: 'data-beat-id',
+    DataSpeakerName: 'data-speaker-name',
+  }),
+  Selector: Object.freeze({
+    ChatView: '#chat-view',
+    ComposerToolsBtn: '#composer-tools-btn',
+    ComposerToolsBadge: '#composer-tools-badge',
+    ComposerRemindBtn: '#composer-remind-btn',
+    ComposerDiscussBtn: '#composer-discuss-btn',
+    InspectorDrawer: '#inspector-drawer',
+    InspectorToggleBtn: '#inspector-toggle-btn',
+    BuilderViewBtn: '#campaign-builder-btn',
+    LibraryViewBtn: '#library-view-btn',
+    CampaignSelect: '#campaign-select',
+    EditCampaignBtn: '#edit-campaign-btn',
+    SpendBadge: '#spend-badge',
+    ModalRoot: '#modal-root',
+    StoryReminderPanel: '#story-reminder-panel',
+    ReminderInput: '#story-reminder-input',
+    ReminderAskBtn: '#story-reminder-ask-btn',
+    ReminderExplainBtn: '#story-reminder-explain-btn',
+    ReminderCancelBtn: '#story-reminder-cancel-btn',
+    ReminderClearBtn: '#story-reminder-clear-btn',
+    ReminderCloseBtn: '#story-reminder-close-btn',
+    PendingQuote: '.story-reminder-pending-quote',
+    ExchangeCard: '.story-reminder-exchange',
+    SecretBlock: '.story-reminder-secret-block',
+    SecretAnswer: '.story-reminder-secret-answer',
+    CitationBtn: '.story-reminder-citation-btn',
+    InlineAlert: '.inline-alert',
+    TurnCard: '.turn-card',
+    TurnHeaderActions: '.turn-header-actions',
+    BeatRow: '.beat-row',
+    BeatText: '.beat-text',
+    SelectionSnippet: '.chat-selection-snippet',
+    SelectionActionBtn: '.chat-selection-action-btn',
+    StrongTag: 'strong',
+    BeatActionSpan: '.beat-action',
+    Form: 'form',
+    Textarea: 'textarea',
+    ConfirmModalCard: '.confirm-modal-card',
+    ButtonTag: 'button',
+    DivTag: 'div',
+  }),
+  Label: Object.freeze({
+    Ask: 'Ask',
+    Edit: 'Edit',
+    Delete: 'Delete',
+    DeleteTurn: 'Delete Turn',
+    DeleteCampaign: 'Delete Campaign',
+    Reset: 'Reset',
+    ResetCampaign: 'Reset to turn one',
+    Regenerate: 'Regenerate',
+    RegenerateReply: 'Regenerate reply',
+    RemindMe: 'Remind me',
+    LookingUp: 'Looking up...',
+    ElaborateWithSecrets: 'Elaborate with secrets',
+    Elaborating: 'Elaborating...',
+    WithSecrets: 'With secrets',
+    AskAboutSelection: 'Ask about selection',
+    AskFayeBeatAria: 'Ask about Faye beat',
+    AskTurnOneAria: 'Ask about turn #1',
+  }),
+  Route: Object.freeze({
+    RemindCampOne: '/api/campaigns/camp-1/muse/remind',
+    RemindCampTwo: '/api/campaigns/camp-2/muse/remind',
+    Health: '/api/health',
+    EditTurnTwo: '/api/campaigns/camp-1/turns/turn-2',
+    DeleteLastTurn: '/api/campaigns/camp-1/turns/last',
+    RegenTurn: '/api/campaigns/camp-1/turns/regenerate',
+    RegenBeat: '/api/campaigns/camp-1/turns/latest/beats/beat-faye/regenerate',
+    ResetCampOne: '/api/campaigns/camp-1/reset',
+    DeleteCampOne: '/api/campaigns/camp-1',
+    DeleteCampTwo: '/api/campaigns/camp-2',
+    LibraryPrefix: '/api/library/',
+    BuilderPrefix: '/api/builder/',
+    ContentTypeHeader: 'content-type',
+    SseContentType: 'text/event-stream',
+    SseCommitted: 'committed',
+    SseDone: 'done',
+    HealthOk: 'ok',
+    SyncLocalOnly: 'local_only',
+  }),
+  Fixture: Object.freeze({
+    CampaignOneId: 'camp-1',
+    CampaignTwoId: 'camp-2',
+    PlayerId: 'char-frost',
+    PlayerName: 'Frost',
+    PlayerSlug: 'frost',
+    FayeId: 'char-faye',
+    FayeName: 'Faye',
+    FayeSlug: 'faye',
+    NarratorName: 'Narrator',
+    Empty: '',
+    CitationOneLabel: '#1',
+    TurnSeqKey: 'turnSeq',
+    TurnOneId: 'turn-1',
+    TurnTwoId: 'turn-2',
+    TurnThreeId: 'turn-3',
+    BeatOneId: 'beat-1',
+    BeatNarratorId: 'beat-narrator',
+    BeatFayeId: 'beat-faye',
+    BeatSoloOneId: 'beat-solo-1',
+    BeatSoloTwoId: 'beat-solo-2',
+    TurnOneText: 'Frost examines the cracked boundary stone by the old kiln.',
+    NarratorText: 'Rain slicks the shale path as lanterns sway near the ridge.',
+    FayeText: 'A stone like that holds the ribs of the valley together, Frost, and Dorn knows its price.',
+    SelectedPhrase: 'Dorn knows its price',
+    SoloBeatOneText: 'The ward bell rings twice above the gate.',
+    SoloBeatTwoText: 'A rider in salt-stained wool spurs through the mist.',
+    SoloJoinedText: 'The ward bell rings twice above the gate.\n\nA rider in salt-stained wool spurs through the mist.',
+    QuestionOne: 'Who is Dorn and what is this stone?',
+    QuestionTwo: 'Did anyone else mention the stone?',
+    BaseAnswerOne: 'Dorn is the river factor who tried to buy the ridge marker in #1.',
+    SecretAnswerOne: '**GM Canon:** Dorn works for *the magistrate* and plans to shatter the stone.',
+    BaseAnswerTwo: 'Only Faye spoke of it in #2.',
+    CampTwoQuestion: 'Where are we in campaign two?',
+    CampTwoAnswer: 'At the harbor gate.',
+    UnsentDraftText: 'Follow-up draft to keep while explaining',
+    ExplainAnswer: 'The boundary stone marks the old ridge pact.',
+    EditedText: 'A stone like that holds the valley together.',
+    RegenFayeText: 'Faye lowers her hood and watches the ridge in silence.',
+    SpendUpdatedUsd: 0.42,
+    SpendUpdatedLabel: '$0.42',
+    FlashbackId: 'fb-1',
+    FlashbackLocation: 'Old Mill',
+    UnknownOptionKey: 'bogusReminderOption',
+    SymbolKeyName: 'bogusReminderSymbol',
+    BadCallbackValue: 'not-a-function',
+    NonObjectValue: 'invalid-options',
+    AbortErrorName: 'AbortError',
+    AbortMessage: 'Aborted by test',
+  }),
+});
+
+describe('Story Reminder UI (ChatView, ComposerBar, StoryReminderPanel, InspectorDrawer, WorldsApp)', () => {
+  it('enforces ChatView Ask button, selection bar parentNode walk, same-turn guard, cleanup, and getLastTurnId', async () => {
+    const suite = StoryReminderUiSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const container = documentRef.createElement(suite.Selector.DivTag);
+    const selectionBar = documentRef.createElement(suite.Selector.DivTag);
+    documentRef.body.append(container, selectionBar);
+
+    assert.throws(
+      () =>
+        new ChatView({
+          container,
+          documentRef,
+          onLoadEarlier: () => {},
+          onRegenerate: () => {},
+          onSaveEdit: async () => {},
+          onRequestDelete: () => {},
+          [suite.Fixture.UnknownOptionKey]: true,
+        }),
+      TypeError,
+    );
+    assert.throws(
+      () =>
+        new ChatView({
+          container,
+          documentRef,
+          onLoadEarlier: () => {},
+          onRegenerate: () => {},
+          onSaveEdit: async () => {},
+          onRequestDelete: () => {},
+          selectionBarElement: [],
+        }),
+      TypeError,
+    );
+    assert.throws(
+      () =>
+        new ChatView({
+          container,
+          documentRef,
+          onLoadEarlier: () => {},
+          onRegenerate: () => {},
+          onSaveEdit: async () => {},
+          onRequestDelete: () => {},
+          onAskReminder: suite.Fixture.BadCallbackValue,
+        }),
+      TypeError,
+    );
+
+    const noReminderView = new ChatView({
+      container,
+      documentRef,
+      onLoadEarlier: () => {},
+      onRegenerate: () => {},
+      onSaveEdit: async () => {},
+      onRequestDelete: () => {},
+    });
+    noReminderView.setCampaignActive(true);
+    noReminderView.setTurnsPage({
+      items: [
+        {
+          id: suite.Fixture.TurnOneId,
+          seq: suite.One,
+          sceneNumber: suite.One,
+          role: TurnRole.User,
+          mode: TurnMode.Normal,
+          beats: [
+            {
+              id: suite.Fixture.BeatOneId,
+              speakerType: SpeakerType.Player,
+              characterId: suite.Fixture.PlayerId,
+              speakerName: suite.Fixture.PlayerName,
+              text: suite.Fixture.TurnOneText,
+            },
+          ],
+        },
+      ],
+      total: suite.One,
+      nextCursor: null,
+    });
+    assert.equal(
+      container.querySelectorAll(suite.Selector.ButtonTag).some((btn) => btn.textContent === suite.Label.Ask),
+      false,
+    );
+    assert.equal(noReminderView.getLastTurnId(), suite.Fixture.TurnOneId);
+    noReminderView.destroy();
+
+    let currentSelection = null;
+    let removedRanges = false;
+    const windowRef = {
+      /**
+       * @returns {object | null}
+       */
+      getSelection() {
+        return currentSelection;
+      },
+    };
+    const askedQuotes = [];
+    const chatView = new ChatView({
+      container,
+      documentRef,
+      windowRef,
+      selectionBarElement: selectionBar,
+      onAskReminder: (quote) => {
+        askedQuotes.push(quote);
+      },
+      onLoadEarlier: () => {},
+      onRegenerate: () => {},
+      onRegenerateBeat: () => {},
+      onSaveEdit: async () => {},
+      onRequestDelete: () => {},
+    });
+    assert.equal(chatView.getLastTurnId(), null);
+    assert.equal(documentRef.getDocumentListenerCount(suite.Event.SelectionChange), suite.One);
+    assert.equal(container.getListenerCount(suite.Event.MouseUp), suite.One);
+    assert.equal(container.getListenerCount(suite.Event.Keyup), suite.One);
+    assert.equal(selectionBar.getListenerCount(suite.Event.MouseDown), suite.One);
+
+    const ensembleTurns = [
+      {
+        id: suite.Fixture.TurnOneId,
+        seq: suite.One,
+        sceneNumber: suite.One,
+        role: TurnRole.User,
+        mode: TurnMode.Normal,
+        beats: [
+          {
+            id: suite.Fixture.BeatOneId,
+            speakerType: SpeakerType.Player,
+            characterId: suite.Fixture.PlayerId,
+            speakerName: suite.Fixture.PlayerName,
+            text: suite.Fixture.TurnOneText,
+          },
+        ],
+      },
+      {
+        id: suite.Fixture.TurnTwoId,
+        seq: suite.Two,
+        sceneNumber: suite.One,
+        role: TurnRole.Assistant,
+        mode: TurnMode.Normal,
+        beats: [
+          {
+            id: suite.Fixture.BeatNarratorId,
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: suite.Fixture.NarratorName,
+            text: suite.Fixture.NarratorText,
+          },
+          {
+            id: suite.Fixture.BeatFayeId,
+            speakerType: SpeakerType.Character,
+            characterId: suite.Fixture.FayeId,
+            speakerName: suite.Fixture.FayeName,
+            text: suite.Fixture.FayeText,
+          },
+        ],
+      },
+    ];
+    chatView.setCampaignActive(true);
+    chatView.setTurnsPage({ items: ensembleTurns, total: suite.Two, nextCursor: null });
+    assert.equal(chatView.getLastTurnId(), suite.Fixture.TurnTwoId);
+
+    const cards = container.querySelectorAll(suite.Selector.TurnCard);
+    const fayeCard = cards[suite.Two];
+    const headerActionButtons = fayeCard.querySelector(suite.Selector.TurnHeaderActions).children;
+    assert.deepEqual(
+      headerActionButtons.map((btn) => btn.textContent),
+      [suite.Label.Ask, suite.Label.RegenerateReply, suite.Label.Edit],
+    );
+    const fayeAskBtn = headerActionButtons[suite.Zero];
+    assert.equal(fayeAskBtn.getAttribute(suite.Attr.AriaLabel), suite.Label.AskFayeBeatAria);
+    await fayeAskBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(askedQuotes.length, suite.One);
+    assert.deepEqual(askedQuotes[suite.Zero], {
+      text: suite.Fixture.FayeText,
+      turnId: suite.Fixture.TurnTwoId,
+      beatId: suite.Fixture.BeatFayeId,
+      turnSeq: suite.Two,
+      speakerName: suite.Fixture.FayeName,
+    });
+
+    const fayeBeatRow = fayeCard.querySelector(suite.Selector.BeatRow);
+    assert.equal(fayeBeatRow.getAttribute(suite.Attr.DataBeatId), suite.Fixture.BeatFayeId);
+    assert.equal(fayeBeatRow.getAttribute(suite.Attr.DataSpeakerName), suite.Fixture.FayeName);
+    const fayeTextNode = fayeCard.querySelector(suite.Selector.BeatText).childNodes[suite.Zero];
+    const turnOneTextNode = cards[suite.Zero].querySelector(suite.Selector.BeatText).childNodes[suite.Zero];
+
+    currentSelection = {
+      isCollapsed: false,
+      anchorNode: turnOneTextNode,
+      focusNode: fayeTextNode,
+      toString: () => suite.Fixture.SelectedPhrase,
+      removeAllRanges: () => {
+        removedRanges = true;
+      },
+    };
+    await documentRef.dispatchDocumentEvent(suite.Event.SelectionChange);
+    assert.equal(selectionBar.classList.contains(suite.ClassName.IsHidden), true);
+
+    currentSelection = {
+      isCollapsed: false,
+      anchorNode: fayeTextNode,
+      focusNode: fayeTextNode,
+      toString: () => suite.Fixture.SelectedPhrase,
+      removeAllRanges: () => {
+        removedRanges = true;
+      },
+    };
+    await documentRef.dispatchDocumentEvent(suite.Event.SelectionChange);
+    assert.equal(selectionBar.classList.contains(suite.ClassName.IsHidden), false);
+    assert.equal(selectionBar.querySelector(suite.Selector.SelectionSnippet).textContent, suite.Fixture.SelectedPhrase);
+
+    let mousedownPrevented = false;
+    await selectionBar.dispatchEvent(suite.Event.MouseDown, {
+      preventDefault: () => {
+        mousedownPrevented = true;
+      },
+    });
+    assert.equal(mousedownPrevented, true);
+
+    const askSelectionBtn = selectionBar.querySelector(suite.Selector.SelectionActionBtn);
+    assert.equal(askSelectionBtn.textContent, suite.Label.AskAboutSelection);
+    await askSelectionBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(removedRanges, true);
+    assert.equal(selectionBar.classList.contains(suite.ClassName.IsHidden), true);
+    assert.equal(askedQuotes.length, suite.Two);
+    assert.deepEqual(askedQuotes[suite.One], {
+      text: suite.Fixture.SelectedPhrase,
+      turnId: suite.Fixture.TurnTwoId,
+      beatId: suite.Fixture.BeatFayeId,
+      turnSeq: suite.Two,
+      speakerName: suite.Fixture.FayeName,
+    });
+
+    await container.dispatchEvent(suite.Event.MouseUp);
+    assert.equal(selectionBar.classList.contains(suite.ClassName.IsHidden), false);
+    const editBtn = findButton(fayeCard, suite.Label.Edit);
+    await editBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(selectionBar.classList.contains(suite.ClassName.IsHidden), true);
+    const otherAskBtn = findButton(container.querySelectorAll(suite.Selector.TurnCard)[suite.Zero], suite.Label.Ask);
+    assert.equal(otherAskBtn.disabled, true);
+
+    chatView.setTurnsPage({ items: ensembleTurns, total: suite.Two, nextCursor: null });
+    const refreshedFayeNode = container
+      .querySelectorAll(suite.Selector.TurnCard)[suite.Two]
+      .querySelector(suite.Selector.BeatText).childNodes[suite.Zero];
+    currentSelection = {
+      isCollapsed: false,
+      anchorNode: refreshedFayeNode,
+      focusNode: refreshedFayeNode,
+      toString: () => suite.Fixture.SelectedPhrase,
+      removeAllRanges: () => {},
+    };
+    await container.dispatchEvent(suite.Event.Keyup);
+    assert.equal(selectionBar.classList.contains(suite.ClassName.IsHidden), false);
+    chatView.startBeatRegenerating(suite.Fixture.TurnTwoId, suite.Fixture.BeatFayeId, {
+      speakerName: suite.Fixture.FayeName,
+    });
+    assert.equal(selectionBar.classList.contains(suite.ClassName.IsHidden), true);
+    chatView.clearBeatRegenerating();
+
+    chatView.startStreaming({ userText: suite.Fixture.TurnOneText, regenerating: false });
+    assert.equal(selectionBar.classList.contains(suite.ClassName.IsHidden), true);
+    const streamingAskBtn = findButton(container.querySelectorAll(suite.Selector.TurnCard)[suite.Zero], suite.Label.Ask);
+    assert.equal(streamingAskBtn.disabled, true);
+    chatView.clearStreaming();
+
+    const postStreamFayeNode = container
+      .querySelectorAll(suite.Selector.TurnCard)[suite.Two]
+      .querySelector(suite.Selector.BeatText).childNodes[suite.Zero];
+    currentSelection = {
+      isCollapsed: false,
+      anchorNode: postStreamFayeNode,
+      focusNode: postStreamFayeNode,
+      toString: () => suite.Fixture.SelectedPhrase,
+      removeAllRanges: () => {},
+    };
+    await container.dispatchEvent(suite.Event.MouseUp);
+    assert.equal(selectionBar.classList.contains(suite.ClassName.IsHidden), false);
+    chatView.replaceTurn({
+      ...ensembleTurns[suite.One],
+      beats: [
+        ensembleTurns[suite.One].beats[suite.Zero],
+        { ...ensembleTurns[suite.One].beats[suite.One], text: suite.Fixture.EditedText },
+      ],
+    });
+    assert.equal(selectionBar.classList.contains(suite.ClassName.IsHidden), true);
+    assert.equal(selectionBar.children.length, suite.Zero);
+
+    const postReplaceFayeNode = container
+      .querySelectorAll(suite.Selector.TurnCard)[suite.Two]
+      .querySelector(suite.Selector.BeatText).childNodes[suite.Zero];
+    currentSelection = {
+      isCollapsed: false,
+      anchorNode: postReplaceFayeNode,
+      focusNode: postReplaceFayeNode,
+      toString: () => suite.Fixture.SelectedPhrase,
+      removeAllRanges: () => {},
+    };
+    await container.dispatchEvent(suite.Event.MouseUp);
+    assert.equal(selectionBar.classList.contains(suite.ClassName.IsHidden), false);
+    chatView.removeLastTurns(suite.Two);
+    assert.equal(selectionBar.classList.contains(suite.ClassName.IsHidden), true);
+    assert.equal(selectionBar.children.length, suite.Zero);
+
+    chatView.setCampaignType(CampaignType.Solo);
+    chatView.setTurnsPage({
+      items: [
+        {
+          id: suite.Fixture.TurnOneId,
+          seq: suite.One,
+          sceneNumber: suite.One,
+          role: TurnRole.Assistant,
+          mode: TurnMode.Normal,
+          beats: [
+            {
+              id: suite.Fixture.BeatSoloOneId,
+              speakerType: SpeakerType.Narrator,
+              characterId: null,
+              speakerName: suite.Fixture.NarratorName,
+              text: suite.Fixture.SoloBeatOneText,
+            },
+            {
+              id: suite.Fixture.BeatSoloTwoId,
+              speakerType: SpeakerType.Character,
+              characterId: null,
+              speakerName: suite.Fixture.FayeName,
+              text: suite.Fixture.SoloBeatTwoText,
+            },
+          ],
+        },
+      ],
+      total: suite.One,
+      nextCursor: null,
+    });
+    const soloCard = container.querySelector(suite.Selector.TurnCard);
+    const soloAskBtn = findButton(soloCard, suite.Label.Ask);
+    assert.equal(soloAskBtn.getAttribute(suite.Attr.AriaLabel), suite.Label.AskTurnOneAria);
+    await soloAskBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(askedQuotes.length, suite.Three);
+    assert.deepEqual(askedQuotes[suite.Two], {
+      text: suite.Fixture.SoloJoinedText,
+      turnId: suite.Fixture.TurnOneId,
+      beatId: null,
+      turnSeq: suite.One,
+      speakerName: `${suite.Fixture.NarratorName}, ${suite.Fixture.FayeName}`,
+    });
+
+    chatView.destroy();
+    assert.equal(documentRef.getDocumentListenerCount(suite.Event.SelectionChange), suite.Zero);
+    assert.equal(container.getListenerCount(suite.Event.MouseUp), suite.Zero);
+    assert.equal(container.getListenerCount(suite.Event.Keyup), suite.Zero);
+    assert.equal(selectionBar.getListenerCount(suite.Event.MouseDown), suite.Zero);
+    assert.equal(selectionBar.classList.contains(suite.ClassName.IsHidden), true);
+  });
+
+  it('wires ComposerBar Remind me button across NPC-only flashbacks, mobile tools collapse, history badge, and strict TypeError validation', async () => {
+    const suite = StoryReminderUiSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const container = documentRef.createElement(suite.Selector.DivTag);
+    documentRef.body.append(container);
+
+    assert.throws(
+      () =>
+        new ComposerBar({
+          container,
+          documentRef,
+          onSend: () => {},
+          onStop: () => {},
+          [suite.Fixture.UnknownOptionKey]: true,
+        }),
+      TypeError,
+    );
+    assert.throws(
+      () =>
+        new ComposerBar({
+          container,
+          documentRef,
+          onSend: () => {},
+          onStop: () => {},
+          onOpenReminder: suite.Fixture.BadCallbackValue,
+        }),
+      TypeError,
+    );
+
+    const unwiredComposer = new ComposerBar({
+      container,
+      documentRef,
+      onSend: () => {},
+      onStop: () => {},
+    });
+    unwiredComposer.setCampaignActive(true);
+    assert.equal(container.querySelector(suite.Selector.ComposerRemindBtn).disabled, true);
+    unwiredComposer.destroy();
+
+    let openCount = suite.Zero;
+    const mobileToolsStates = [];
+    const composer = new ComposerBar({
+      container,
+      documentRef,
+      onSend: () => {},
+      onStop: () => {},
+      onDiscuss: async () => null,
+      onOpenReminder: () => {
+        openCount += suite.One;
+      },
+      onMobileToolsOpenChange: (open) => {
+        mobileToolsStates.push(open);
+      },
+    });
+    composer.setCampaignActive(true);
+    composer.setFlashbackContext({
+      campaign: {
+        id: suite.Fixture.CampaignOneId,
+        campaignType: CampaignType.Ensemble,
+        playerCharacterId: suite.Fixture.PlayerId,
+        sceneState: {
+          presentIds: [suite.Fixture.FayeId],
+          remoteIds: [],
+          flashback: { id: suite.Fixture.FlashbackId, location: suite.Fixture.FlashbackLocation },
+        },
+      },
+      characters: [
+        { id: suite.Fixture.PlayerId, name: suite.Fixture.PlayerName, archived: false },
+        { id: suite.Fixture.FayeId, name: suite.Fixture.FayeName, archived: false },
+      ],
+      activeEncounterNpcs: [],
+    });
+
+    const remindBtn = container.querySelector(suite.Selector.ComposerRemindBtn);
+    const discussBtn = container.querySelector(suite.Selector.ComposerDiscussBtn);
+    const toolsBtn = container.querySelector(suite.Selector.ComposerToolsBtn);
+    const toolsBadge = container.querySelector(suite.Selector.ComposerToolsBadge);
+    assert.equal(remindBtn.textContent, suite.Label.RemindMe);
+    assert.equal(discussBtn.disabled, true);
+    assert.equal(remindBtn.disabled, false);
+
+    composer.setReminderHasHistory(true);
+    assert.equal(remindBtn.classList.contains(suite.ClassName.IsActive), true);
+    assert.equal(toolsBadge.classList.contains(suite.ClassName.IsHidden), false);
+
+    await toolsBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(container.classList.contains(suite.ClassName.IsMobileToolsOpen), true);
+    await remindBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(openCount, suite.One);
+    assert.equal(container.classList.contains(suite.ClassName.IsMobileToolsOpen), false);
+    assert.deepEqual(mobileToolsStates, [true, false]);
+
+    composer.setStreaming(true);
+    assert.equal(remindBtn.disabled, true);
+    composer.setStreaming(false);
+    assert.equal(remindBtn.disabled, false);
+
+    composer.setReminderHasHistory(false);
+    assert.equal(remindBtn.classList.contains(suite.ClassName.IsActive), false);
+    assert.equal(toolsBadge.classList.contains(suite.ClassName.IsHidden), true);
+    composer.destroy();
+  });
+
+  it('validates StoryReminderPanel & InspectorDrawer options, handles ask, elaboration, cancel abort, rich rendering, and per-campaign isolation', async () => {
+    const suite = StoryReminderUiSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const panelEl = documentRef.createElement(suite.Selector.DivTag);
+    const drawerEl = documentRef.createElement(suite.Selector.DivTag);
+    const backdropEl = documentRef.createElement(suite.Selector.DivTag);
+    documentRef.body.append(panelEl, drawerEl, backdropEl);
+
+    assert.throws(() => new StoryReminderPanel(suite.Fixture.NonObjectValue), TypeError);
+    assert.throws(
+      () =>
+        new StoryReminderPanel({
+          container: panelEl,
+          documentRef,
+          onAsk: async () => null,
+          onJumpToTurn: () => {},
+          [suite.Fixture.UnknownOptionKey]: true,
+        }),
+      TypeError,
+    );
+    const symbolKey = Symbol(suite.Fixture.SymbolKeyName);
+    assert.throws(
+      () =>
+        new StoryReminderPanel({
+          container: panelEl,
+          documentRef,
+          onAsk: async () => null,
+          onJumpToTurn: () => {},
+          [symbolKey]: true,
+        }),
+      TypeError,
+    );
+    assert.throws(
+      () =>
+        new InspectorDrawer({
+          drawerElement: drawerEl,
+          backdropElement: backdropEl,
+          documentRef,
+          callbacks: { isOverlayAboveDrawerOpen: suite.Fixture.BadCallbackValue },
+        }),
+      TypeError,
+    );
+
+    const askCalls = [];
+    const jumpCalls = [];
+    const historyEvents = [];
+    let pendingResolver = null;
+    let pendingRejecter = null;
+
+    const panel = new StoryReminderPanel({
+      container: panelEl,
+      documentRef,
+      onAsk: (payload) => {
+        askCalls.push(payload);
+        return new Promise((resolve, reject) => {
+          pendingResolver = resolve;
+          pendingRejecter = reject;
+          payload.signal.addEventListener(suite.Event.Abort, () => {
+            const abortErr = new Error(suite.Fixture.AbortMessage);
+            abortErr.name = suite.Fixture.AbortErrorName;
+            reject(abortErr);
+          });
+        });
+      },
+      onJumpToTurn: (target) => {
+        jumpCalls.push(target);
+      },
+      onHistoryChange: (hasHistory) => {
+        historyEvents.push(hasHistory);
+      },
+    });
+
+    panel.setCampaign(suite.Fixture.CampaignOneId);
+    panel.openWithQuote({
+      text: suite.Fixture.FayeText,
+      turnId: suite.Fixture.TurnTwoId,
+      beatId: suite.Fixture.BeatFayeId,
+      turnSeq: suite.Two,
+      speakerName: suite.Fixture.FayeName,
+    });
+    assert.equal(panel.isOpen(), true);
+    assert.equal(panel.hasHistory(), true);
+    assert.equal(panelEl.querySelector(suite.Selector.PendingQuote).classList.contains(suite.ClassName.IsHidden), false);
+
+    const explainBtn = panelEl.querySelector(suite.Selector.ReminderExplainBtn);
+    const askBtn = panelEl.querySelector(suite.Selector.ReminderAskBtn);
+    const cancelBtn = panelEl.querySelector(suite.Selector.ReminderCancelBtn);
+    const inputEl = panelEl.querySelector(suite.Selector.ReminderInput);
+
+    const explainPromise = explainBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(explainBtn.textContent, suite.Label.LookingUp);
+    assert.equal(explainBtn.classList.contains(suite.ClassName.IsLoading), true);
+    assert.equal(cancelBtn.classList.contains(suite.ClassName.IsHidden), false);
+    assert.equal(cancelBtn.disabled, false);
+
+    await cancelBtn.dispatchEvent(suite.Event.Click);
+    await explainPromise;
+    assert.equal(askCalls.length, suite.One);
+    assert.equal(askCalls[suite.Zero].signal.aborted, true);
+    assert.equal(panelEl.querySelector(suite.Selector.InlineAlert).classList.contains(suite.ClassName.IsHidden), true);
+    assert.equal(panelEl.querySelectorAll(suite.Selector.ExchangeCard).length, suite.Zero);
+
+    inputEl.value = suite.Fixture.QuestionOne;
+    await inputEl.dispatchEvent(suite.Event.Input);
+    const askPromise = askBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(askBtn.textContent, suite.Label.LookingUp);
+    assert.equal(askCalls.length, suite.Two);
+    assert.equal(Object.hasOwn(askCalls[suite.One].quote, suite.Fixture.TurnSeqKey), false);
+    assert.deepEqual(askCalls[suite.One].quote, {
+      text: suite.Fixture.FayeText,
+      turnId: suite.Fixture.TurnTwoId,
+      beatId: suite.Fixture.BeatFayeId,
+      speakerName: suite.Fixture.FayeName,
+    });
+    assert.equal(askCalls[suite.One].includeSecrets, false);
+    assert.deepEqual(askCalls[suite.One].exchanges, []);
+
+    pendingResolver({
+      answer: suite.Fixture.BaseAnswerOne,
+      includedSecrets: false,
+      citations: [{ seq: suite.One, turnId: suite.Fixture.TurnOneId }],
+    });
+    await askPromise;
+
+    const exchangeCards = panelEl.querySelectorAll(suite.Selector.ExchangeCard);
+    assert.equal(exchangeCards.length, suite.One);
+    const citationBtn = exchangeCards[suite.Zero].querySelector(suite.Selector.CitationBtn);
+    assert.equal(citationBtn.textContent, suite.Fixture.CitationOneLabel);
+    await citationBtn.dispatchEvent(suite.Event.Click);
+    assert.deepEqual(jumpCalls, [{ turnId: suite.Fixture.TurnOneId, turnSeq: suite.One, beatId: null }]);
+
+    const elabBtnAbort = findButton(exchangeCards[suite.Zero], suite.Label.ElaborateWithSecrets);
+    assert.notEqual(elabBtnAbort, null);
+    const elabAbortPromise = elabBtnAbort.dispatchEvent(suite.Event.Click);
+    const loadingElabBtn = findButton(panelEl.querySelector(suite.Selector.ExchangeCard), suite.Label.Elaborating);
+    assert.notEqual(loadingElabBtn, null);
+    assert.equal(cancelBtn.disabled, false);
+    await cancelBtn.dispatchEvent(suite.Event.Click);
+    await elabAbortPromise;
+    assert.equal(panelEl.querySelector(suite.Selector.InlineAlert).classList.contains(suite.ClassName.IsHidden), true);
+    assert.equal(panelEl.querySelector(suite.Selector.SecretBlock), null);
+
+    const elabBtn = findButton(panelEl.querySelector(suite.Selector.ExchangeCard), suite.Label.ElaborateWithSecrets);
+    const elabPromise = elabBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(askCalls.length, suite.Four);
+    assert.equal(askCalls[suite.Three].includeSecrets, true);
+    assert.equal(askCalls[suite.Three].question, suite.Fixture.QuestionOne);
+    assert.deepEqual(askCalls[suite.Three].exchanges, [
+      {
+        question: suite.Fixture.QuestionOne,
+        quoteText: suite.Fixture.FayeText,
+        answer: suite.Fixture.BaseAnswerOne,
+        includedSecrets: false,
+      },
+    ]);
+    pendingResolver({
+      answer: suite.Fixture.SecretAnswerOne,
+      includedSecrets: true,
+      citations: [{ seq: suite.Two, turnId: suite.Fixture.TurnTwoId }],
+    });
+    await elabPromise;
+
+    const secretBlock = panelEl.querySelector(suite.Selector.SecretBlock);
+    assert.notEqual(secretBlock, null);
+    assert.ok(secretBlock.textContent.includes(suite.Label.WithSecrets));
+    const secretAnswer = secretBlock.querySelector(suite.Selector.SecretAnswer);
+    assert.notEqual(secretAnswer.querySelector(suite.Selector.StrongTag), null);
+    assert.notEqual(secretAnswer.querySelector(suite.Selector.BeatActionSpan), null);
+
+    inputEl.value = suite.Fixture.QuestionTwo;
+    await inputEl.dispatchEvent(suite.Event.Input);
+    const followUpPromise = inputEl.dispatchEvent(suite.Event.Keydown, {
+      key: suite.Key.Enter,
+      shiftKey: false,
+    });
+    assert.equal(askCalls.length, suite.Four + suite.One);
+    assert.deepEqual(askCalls[suite.Four].exchanges, [
+      {
+        question: suite.Fixture.QuestionOne,
+        quoteText: suite.Fixture.FayeText,
+        answer: suite.Fixture.BaseAnswerOne,
+        includedSecrets: false,
+      },
+      {
+        question: suite.Fixture.QuestionOne,
+        quoteText: suite.Fixture.FayeText,
+        answer: suite.Fixture.SecretAnswerOne,
+        includedSecrets: true,
+      },
+    ]);
+    pendingResolver({ answer: suite.Fixture.BaseAnswerTwo, includedSecrets: false, citations: [] });
+    await followUpPromise;
+
+    panel.openWithQuote({
+      text: suite.Fixture.FayeText,
+      turnId: suite.Fixture.TurnTwoId,
+      beatId: suite.Fixture.BeatFayeId,
+      turnSeq: suite.Two,
+      speakerName: suite.Fixture.FayeName,
+    });
+    const unelaboratedCard = panelEl.querySelectorAll(suite.Selector.ExchangeCard)[suite.One];
+    const secondElabBtnBeforeBusy = findButton(unelaboratedCard, suite.Label.ElaborateWithSecrets);
+    assert.equal(secondElabBtnBeforeBusy.disabled, false);
+
+    panel.setExternalBusy(true);
+    assert.equal(secondElabBtnBeforeBusy.disabled, true);
+    panel.invalidateTurnQuote(suite.Fixture.TurnTwoId);
+    const secondElabBtnAfterInvalidate = findButton(
+      panelEl.querySelectorAll(suite.Selector.ExchangeCard)[suite.One],
+      suite.Label.ElaborateWithSecrets,
+    );
+    assert.equal(secondElabBtnAfterInvalidate.disabled, true);
+
+    panel.setExternalBusy(false);
+    assert.equal(secondElabBtnAfterInvalidate.disabled, false);
+    const secondElabPromise = secondElabBtnAfterInvalidate.dispatchEvent(suite.Event.Click);
+    pendingResolver({
+      answer: suite.Fixture.SecretAnswerOne,
+      includedSecrets: true,
+      citations: [],
+    });
+    await secondElabPromise;
+    assert.notEqual(
+      panelEl.querySelectorAll(suite.Selector.ExchangeCard)[suite.One].querySelector(suite.Selector.SecretBlock),
+      null,
+    );
+
+    panel.openWithQuote({
+      text: suite.Fixture.FayeText,
+      turnId: suite.Fixture.TurnTwoId,
+      beatId: suite.Fixture.BeatFayeId,
+      turnSeq: suite.Two,
+      speakerName: suite.Fixture.FayeName,
+    });
+    inputEl.value = suite.Fixture.UnsentDraftText;
+    await inputEl.dispatchEvent(suite.Event.Input);
+    const explainKeepDraftPromise = explainBtn.dispatchEvent(suite.Event.Click);
+    panel.openWithQuote({
+      text: suite.Fixture.NarratorText,
+      turnId: suite.Fixture.TurnOneId,
+      beatId: suite.Fixture.BeatNarratorId,
+      turnSeq: suite.One,
+      speakerName: suite.Fixture.NarratorName,
+    });
+    pendingResolver({
+      answer: suite.Fixture.ExplainAnswer,
+      includedSecrets: false,
+      citations: [],
+    });
+    await explainKeepDraftPromise;
+    const preservedPendingQuote = panelEl.querySelector(suite.Selector.PendingQuote);
+    assert.equal(preservedPendingQuote.classList.contains(suite.ClassName.IsHidden), false);
+    assert.equal(preservedPendingQuote.textContent.includes(suite.Fixture.NarratorText), true);
+    assert.equal(inputEl.value, suite.Fixture.UnsentDraftText);
+
+    await panelEl.querySelector(suite.Selector.ReminderCloseBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(panel.isOpen(), false);
+    assert.equal(panel.hasHistory(suite.Fixture.CampaignOneId), true);
+    panel.open();
+    assert.equal(panelEl.querySelectorAll(suite.Selector.ExchangeCard).length, suite.Three);
+
+    panel.setCampaign(suite.Fixture.CampaignTwoId);
+    assert.equal(panel.isOpen(), false);
+    assert.equal(panel.hasHistory(suite.Fixture.CampaignTwoId), false);
+    panel.open();
+    assert.equal(panelEl.querySelectorAll(suite.Selector.ExchangeCard).length, suite.Zero);
+
+    inputEl.value = suite.Fixture.CampTwoQuestion;
+    await inputEl.dispatchEvent(suite.Event.Input);
+    const campTwoPromise = askBtn.dispatchEvent(suite.Event.Click);
+    pendingResolver({ answer: suite.Fixture.CampTwoAnswer, includedSecrets: false, citations: [] });
+    await campTwoPromise;
+    assert.equal(panelEl.querySelectorAll(suite.Selector.ExchangeCard).length, suite.One);
+
+    panel.setCampaign(suite.Fixture.CampaignOneId);
+    assert.equal(panel.hasHistory(suite.Fixture.CampaignOneId), true);
+    panel.open();
+    assert.equal(panelEl.querySelectorAll(suite.Selector.ExchangeCard).length, suite.Three);
+
+    await panelEl.querySelector(suite.Selector.ReminderClearBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(panel.hasHistory(suite.Fixture.CampaignOneId), false);
+    assert.equal(panelEl.querySelectorAll(suite.Selector.ExchangeCard).length, suite.Zero);
+    assert.equal(panel.hasHistory(suite.Fixture.CampaignTwoId), true);
+    assert.equal(historyEvents[historyEvents.length - suite.One], false);
+    assert.notEqual(pendingRejecter, null);
+    panel.destroy();
+  });
+
+  it('integrates WorldsApp Escape layering, mobile citation minimize, health refresh, view switch, and turn/campaign cleanup', async () => {
+    const suite = StoryReminderUiSuite;
+    let isMobileViewport = false;
+    const windowRef = {
+      innerWidth: suite.DesktopWidth,
+      /**
+       * @param {string} query
+       * @returns {{matches: boolean}}
+       */
+      matchMedia(query) {
+        return { matches: query === suite.MobileMediaQuery && isMobileViewport };
+      },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+
+    let currentSpendUsd = suite.Zero;
+    const remindRequests = [];
+    const baseTurns = [
+      {
+        id: suite.Fixture.TurnOneId,
+        seq: suite.One,
+        sceneNumber: suite.One,
+        role: TurnRole.User,
+        mode: TurnMode.Normal,
+        beats: [
+          {
+            id: suite.Fixture.BeatOneId,
+            speakerType: SpeakerType.Player,
+            characterId: suite.Fixture.PlayerId,
+            speakerName: suite.Fixture.PlayerName,
+            text: suite.Fixture.TurnOneText,
+          },
+        ],
+      },
+      {
+        id: suite.Fixture.TurnTwoId,
+        seq: suite.Two,
+        sceneNumber: suite.One,
+        role: TurnRole.Assistant,
+        mode: TurnMode.Normal,
+        beats: [
+          {
+            id: suite.Fixture.BeatNarratorId,
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: suite.Fixture.NarratorName,
+            text: suite.Fixture.NarratorText,
+          },
+          {
+            id: suite.Fixture.BeatFayeId,
+            speakerType: SpeakerType.Character,
+            characterId: suite.Fixture.FayeId,
+            speakerName: suite.Fixture.FayeName,
+            text: suite.Fixture.FayeText,
+          },
+        ],
+      },
+    ];
+
+    /**
+     * @param {Array<{event: string, data: object}>} events
+     * @returns {Response}
+     */
+    const sseResponse = (events) => {
+      const payload = events
+        .map((entry) => `event: ${entry.event}\ndata: ${JSON.stringify(entry.data)}\n\n`)
+        .join(suite.Fixture.Empty);
+      return new Response(payload, {
+        status: suite.StatusOk,
+        headers: { [suite.Route.ContentTypeHeader]: suite.Route.SseContentType },
+      });
+    };
+
+    const harness = createBrowserHarness({
+      windowRef,
+      secondCampaign: true,
+      castItems: [
+        { id: suite.Fixture.PlayerId, name: suite.Fixture.PlayerName, slug: suite.Fixture.PlayerSlug, tier: CharacterTier.Main, isPlayer: true, archived: false },
+        { id: suite.Fixture.FayeId, name: suite.Fixture.FayeName, slug: suite.Fixture.FayeSlug, tier: CharacterTier.Main, isPlayer: false, archived: false },
+      ],
+      turnsByCampaign: {
+        [suite.Fixture.CampaignOneId]: baseTurns,
+        [suite.Fixture.CampaignTwoId]: [],
+      },
+      routeOverride: (request) => {
+        if (request.method === suite.MethodGet && request.path === suite.Route.Health) {
+          return {
+            status: suite.StatusOk,
+            body: {
+              status: suite.Route.HealthOk,
+              sync: { status: suite.Route.SyncLocalOnly, mode: suite.Route.SyncLocalOnly },
+              dailySpend: { totalUsd: currentSpendUsd, unpricedCount: suite.Zero },
+            },
+          };
+        }
+        if (
+          request.method === suite.MethodPost &&
+          (request.path === suite.Route.RemindCampOne || request.path === suite.Route.RemindCampTwo)
+        ) {
+          remindRequests.push(request);
+          currentSpendUsd = suite.Fixture.SpendUpdatedUsd;
+          return {
+            status: suite.StatusOk,
+            body: {
+              answer: suite.Fixture.BaseAnswerOne,
+              includedSecrets: Boolean(request.body?.includeSecrets),
+              citations: [{ seq: suite.One, turnId: suite.Fixture.TurnOneId }],
+            },
+          };
+        }
+        if (request.method === suite.MethodPatch && request.path === suite.Route.EditTurnTwo) {
+          return {
+            status: suite.StatusOk,
+            body: {
+              turn: {
+                ...baseTurns[suite.One],
+                beats: [
+                  baseTurns[suite.One].beats[suite.Zero],
+                  { ...baseTurns[suite.One].beats[suite.One], text: suite.Fixture.EditedText },
+                ],
+              },
+              fixedFindings: [],
+            },
+          };
+        }
+        if (request.method === suite.MethodPost && request.path === suite.Route.RegenBeat) {
+          return sseResponse([
+            {
+              event: suite.Route.SseCommitted,
+              data: {
+                assistantTurn: {
+                  ...baseTurns[suite.One],
+                  beats: [
+                    baseTurns[suite.One].beats[suite.Zero],
+                    { ...baseTurns[suite.One].beats[suite.One], text: suite.Fixture.RegenFayeText },
+                  ],
+                },
+              },
+            },
+            { event: suite.Route.SseDone, data: { bookkeepingPending: false } },
+          ]);
+        }
+        if (request.method === suite.MethodPost && request.path === suite.Route.RegenTurn) {
+          return sseResponse([
+            {
+              event: suite.Route.SseCommitted,
+              data: {
+                userTurn: baseTurns[suite.Zero],
+                assistantTurn: {
+                  ...baseTurns[suite.One],
+                  id: suite.Fixture.TurnThreeId,
+                },
+              },
+            },
+            { event: suite.Route.SseDone, data: { bookkeepingPending: false } },
+          ]);
+        }
+        if (request.method === suite.MethodDelete && request.path === suite.Route.DeleteLastTurn) {
+          return {
+            status: suite.StatusOk,
+            body: {
+              deletedUserTurnId: suite.Fixture.TurnOneId,
+              deletedAssistantTurnId: suite.Fixture.TurnThreeId,
+              restoredSceneState: null,
+              restoredEncounterNpcs: [],
+              restoredHooks: [],
+            },
+          };
+        }
+        if (request.method === suite.MethodPost && request.path === suite.Route.ResetCampOne) {
+          return {
+            status: suite.StatusOk,
+            body: { removedTurnCount: suite.Two, rewrittenRelationshipCharacters: [] },
+          };
+        }
+        if (
+          request.method === suite.MethodDelete &&
+          (request.path === suite.Route.DeleteCampOne || request.path === suite.Route.DeleteCampTwo)
+        ) {
+          return { status: suite.StatusOk, body: { deleted: true } };
+        }
+        if (
+          request.method === suite.MethodGet &&
+          (request.path.startsWith(suite.Route.LibraryPrefix) || request.path.startsWith(suite.Route.BuilderPrefix))
+        ) {
+          return { status: suite.StatusOk, body: buildPage([]) };
+        }
+        return null;
+      },
+    });
+
+    await harness.app.init();
+
+    const chatEl = harness.shell.querySelector(suite.Selector.ChatView);
+    const panelEl = harness.shell.querySelector(suite.Selector.StoryReminderPanel);
+    const inspectorEl = harness.shell.querySelector(suite.Selector.InspectorDrawer);
+    const inspectorBtn = harness.shell.querySelector(suite.Selector.InspectorToggleBtn);
+    const remindBtn = harness.shell.querySelector(suite.Selector.ComposerRemindBtn);
+    const builderBtn = harness.shell.querySelector(suite.Selector.BuilderViewBtn);
+    const libraryBtn = harness.shell.querySelector(suite.Selector.LibraryViewBtn);
+    const spendBadge = harness.shell.querySelector(suite.Selector.SpendBadge);
+    const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+    const editCampaignBtn = harness.shell.querySelector(suite.Selector.EditCampaignBtn);
+    const campaignSelect = harness.shell.querySelector(suite.Selector.CampaignSelect);
+
+    assert.equal(harness.documentRef.getDocumentListenerCount(suite.Event.Keydown), suite.Zero);
+
+    const fayeCard = chatEl.querySelectorAll(suite.Selector.TurnCard)[suite.Two];
+    await findButton(fayeCard, suite.Label.Ask).dispatchEvent(suite.Event.Click);
+    assert.equal(panelEl.classList.contains(suite.ClassName.IsHidden), false);
+    assert.equal(harness.documentRef.getDocumentListenerCount(suite.Event.Keydown), suite.One);
+
+    await panelEl.querySelector(suite.Selector.ReminderExplainBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => panelEl.querySelector(suite.Selector.CitationBtn) !== null);
+    assert.equal(remindRequests.length, suite.One);
+    assert.equal(spendBadge.textContent, suite.Fixture.SpendUpdatedLabel);
+
+    const citationBtn = panelEl.querySelector(suite.Selector.CitationBtn);
+    await citationBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(panelEl.classList.contains(suite.ClassName.IsHidden), false);
+    assert.equal(
+      chatEl.querySelectorAll(suite.Selector.TurnCard)[suite.Zero].classList.contains(suite.ClassName.TurnCardHighlighted),
+      true,
+    );
+
+    isMobileViewport = true;
+    windowRef.innerWidth = suite.MobileWidth;
+    await citationBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(panelEl.classList.contains(suite.ClassName.IsHidden), true);
+    assert.equal(harness.documentRef.getDocumentListenerCount(suite.Event.Keydown), suite.Zero);
+    assert.equal(remindBtn.classList.contains(suite.ClassName.IsActive), true);
+
+    await inspectorBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(inspectorEl.classList.contains(suite.ClassName.IsOpen), true);
+    await remindBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(panelEl.classList.contains(suite.ClassName.IsHidden), false);
+    await harness.documentRef.dispatchKeydown(suite.Key.Escape);
+    assert.equal(panelEl.classList.contains(suite.ClassName.IsHidden), true);
+    assert.equal(inspectorEl.classList.contains(suite.ClassName.IsOpen), true);
+    await harness.documentRef.dispatchKeydown(suite.Key.Escape);
+    assert.equal(inspectorEl.classList.contains(suite.ClassName.IsOpen), false);
+    assert.equal(harness.documentRef.getDocumentListenerCount(suite.Event.Keydown), suite.Zero);
+
+    await remindBtn.dispatchEvent(suite.Event.Click);
+    await inspectorBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(panelEl.classList.contains(suite.ClassName.IsHidden), false);
+    assert.equal(inspectorEl.classList.contains(suite.ClassName.IsOpen), true);
+
+    const modalBackdrop = harness.documentRef.createElement(suite.Selector.DivTag);
+    modalBackdrop.className = suite.ClassName.ModalBackdrop;
+    inspectorEl.append(modalBackdrop);
+    await harness.documentRef.dispatchKeydown(suite.Key.Escape);
+    assert.equal(panelEl.classList.contains(suite.ClassName.IsHidden), false);
+    modalBackdrop.parentNode.replaceChildren(
+      ...modalBackdrop.parentNode.children.filter((child) => child !== modalBackdrop),
+    );
+
+    await inspectorBtn.dispatchEvent(suite.Event.Click);
+    await inspectorBtn.dispatchEvent(suite.Event.Click);
+    await harness.documentRef.dispatchKeydown(suite.Key.Escape);
+    assert.equal(panelEl.classList.contains(suite.ClassName.IsHidden), true);
+    assert.equal(inspectorEl.classList.contains(suite.ClassName.IsOpen), true);
+    await harness.documentRef.dispatchKeydown(suite.Key.Escape);
+    assert.equal(inspectorEl.classList.contains(suite.ClassName.IsOpen), false);
+    assert.equal(harness.documentRef.getDocumentListenerCount(suite.Event.Keydown), suite.Zero);
+
+    isMobileViewport = false;
+    windowRef.innerWidth = suite.DesktopWidth;
+    await remindBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(panelEl.classList.contains(suite.ClassName.IsHidden), false);
+    await libraryBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(panelEl.classList.contains(suite.ClassName.IsHidden), true);
+    await libraryBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(remindBtn.classList.contains(suite.ClassName.IsActive), true);
+
+    await remindBtn.dispatchEvent(suite.Event.Click);
+    await builderBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(panelEl.classList.contains(suite.ClassName.IsHidden), true);
+    await builderBtn.dispatchEvent(suite.Event.Click);
+    assert.equal(remindBtn.classList.contains(suite.ClassName.IsActive), true);
+
+    await findButton(chatEl.querySelectorAll(suite.Selector.TurnCard)[suite.Two], suite.Label.Ask).dispatchEvent(suite.Event.Click);
+    assert.equal(panelEl.querySelector(suite.Selector.PendingQuote).classList.contains(suite.ClassName.IsHidden), false);
+    const editBtn = findButton(chatEl.querySelectorAll(suite.Selector.TurnCard)[suite.Two], suite.Label.Edit);
+    await editBtn.dispatchEvent(suite.Event.Click);
+    const editForm = chatEl.querySelector(suite.Selector.Form);
+    editForm.querySelector(suite.Selector.Textarea).value = suite.Fixture.EditedText;
+    await editForm.querySelector(suite.Selector.Textarea).dispatchEvent(suite.Event.Input);
+    await editForm.dispatchEvent(suite.Event.Submit);
+    assert.equal(panelEl.querySelector(suite.Selector.PendingQuote).classList.contains(suite.ClassName.IsHidden), true);
+
+    await findButton(chatEl.querySelectorAll(suite.Selector.TurnCard)[suite.Two], suite.Label.Ask).dispatchEvent(suite.Event.Click);
+    assert.equal(panelEl.querySelector(suite.Selector.PendingQuote).classList.contains(suite.ClassName.IsHidden), false);
+    await findButton(chatEl.querySelectorAll(suite.Selector.TurnCard)[suite.Two], suite.Label.RegenerateReply).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => panelEl.querySelector(suite.Selector.PendingQuote).classList.contains(suite.ClassName.IsHidden));
+    assert.equal(panelEl.querySelector(suite.Selector.PendingQuote).classList.contains(suite.ClassName.IsHidden), true);
+
+    await findButton(chatEl.querySelectorAll(suite.Selector.TurnCard)[suite.Two], suite.Label.Ask).dispatchEvent(suite.Event.Click);
+    assert.equal(panelEl.querySelector(suite.Selector.PendingQuote).classList.contains(suite.ClassName.IsHidden), false);
+    await findButton(chatEl.querySelectorAll(suite.Selector.TurnCard)[suite.Two], suite.Label.Regenerate).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => panelEl.querySelector(suite.Selector.PendingQuote).classList.contains(suite.ClassName.IsHidden));
+    assert.equal(panelEl.querySelector(suite.Selector.PendingQuote).classList.contains(suite.ClassName.IsHidden), true);
+
+    await findButton(chatEl.querySelectorAll(suite.Selector.TurnCard)[suite.Two], suite.Label.Ask).dispatchEvent(suite.Event.Click);
+    assert.equal(panelEl.querySelector(suite.Selector.PendingQuote).classList.contains(suite.ClassName.IsHidden), false);
+    await findButton(chatEl.querySelectorAll(suite.Selector.TurnCard)[suite.Two], suite.Label.Delete).dispatchEvent(suite.Event.Click);
+    await findButton(modalRoot, suite.Label.DeleteTurn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => panelEl.querySelector(suite.Selector.PendingQuote).classList.contains(suite.ClassName.IsHidden));
+    assert.equal(panelEl.querySelector(suite.Selector.PendingQuote).classList.contains(suite.ClassName.IsHidden), true);
+
+    await editCampaignBtn.dispatchEvent(suite.Event.Click);
+    await findButton(modalRoot, suite.Label.ResetCampaign).dispatchEvent(suite.Event.Click);
+    await findButton(modalRoot.querySelector(suite.Selector.ConfirmModalCard), suite.Label.Reset).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => !remindBtn.classList.contains(suite.ClassName.IsActive));
+    await waitUntil(() => chatEl.querySelectorAll(suite.Selector.TurnCard).length > suite.Zero);
+    assert.equal(remindBtn.classList.contains(suite.ClassName.IsActive), false);
+
+    await remindBtn.dispatchEvent(suite.Event.Click);
+    const reminderInput = panelEl.querySelector(suite.Selector.ReminderInput);
+    reminderInput.value = suite.Fixture.QuestionOne;
+    await reminderInput.dispatchEvent(suite.Event.Input);
+    await panelEl.querySelector(suite.Selector.ReminderAskBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => remindBtn.classList.contains(suite.ClassName.IsActive));
+    assert.equal(remindBtn.classList.contains(suite.ClassName.IsActive), true);
+
+    await editCampaignBtn.dispatchEvent(suite.Event.Click);
+    await findButton(modalRoot, suite.Label.Delete).dispatchEvent(suite.Event.Click);
+    await findButton(modalRoot.querySelector(suite.Selector.ConfirmModalCard), suite.Label.DeleteCampaign).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => campaignSelect.value === suite.Fixture.CampaignTwoId);
+    assert.equal(campaignSelect.value, suite.Fixture.CampaignTwoId);
+    assert.equal(remindBtn.classList.contains(suite.ClassName.IsActive), false);
+
+    await editCampaignBtn.dispatchEvent(suite.Event.Click);
+    await findButton(modalRoot, suite.Label.Delete).dispatchEvent(suite.Event.Click);
+    await findButton(modalRoot.querySelector(suite.Selector.ConfirmModalCard), suite.Label.DeleteCampaign).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => remindBtn.disabled === true);
+    assert.equal(panelEl.classList.contains(suite.ClassName.IsHidden), true);
+    assert.equal(remindBtn.disabled, true);
+
+    harness.app.destroy();
+    assert.equal(harness.documentRef.getDocumentListenerCount(suite.Event.Keydown), suite.Zero);
+    assert.deepEqual(harness.unexpected, []);
+  });
+});
+
+const AmbiencePoolsCampaignModalSuite = Object.freeze({
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Five: 5,
+  Six: 6,
+  ModernSetKey: 'modern_day',
+  FantasySetKey: 'fantasy',
+  NoSetKey: '',
+  ExplicitOpenValue: 'explicit_open',
+  ExplicitOpenLabel: 'Explicit (world-driven)',
+  AmbienceValues: Object.freeze({
+    Off: 'off',
+    Occasional: 'occasional',
+    Steady: 'steady',
+  }),
+  AmbienceLabels: Object.freeze(['Off', 'Occasional', 'Steady']),
+  SettingIndoors: 'indoors',
+  SettingOutdoors: 'outdoors',
+  CreateTitle: 'Everyday Ecstasy Modal',
+  CustomPoolLabel: 'Skyway Atrium',
+  CustomPoolLines: 'Glass elevators humming between floors.\nCoffee cups clinking by the railing.',
+  CustomStrokeOne: 'Glass elevators humming between floors.',
+  CustomStrokeTwo: 'Coffee cups clinking by the railing.',
+  SecondPoolLabel: 'Parking Deck',
+  SecondPoolLines: 'Tires squealing up the concrete ramp.',
+  DuplicatePoolLabel: 'skyway atrium',
+  NoneLabel: 'none',
+  ForbiddenLabel: 'Bad <Pool>',
+  StreetLifePoolsKey: 'streetLifePools',
+  ResetConfirmLabel: 'Reset pools',
+  ResetBusyLabel: 'Resetting...',
+  CloseLabel: 'Close',
+  CopiedPoolsNotice: 'Copied place types: 6.',
+  CopiedHeadingsNotice: 'Copied headings: 2.',
+  StylesCssRelativePath: 'styles.css',
+  CssEncoding: 'utf8',
+  StreetLifeCssHeader: '.street-life-section',
+  RawColorPattern: /#[0-9a-fA-F]{3,8}\b|rgba?\s*\(|hsla?\s*\(/,
+  EscapeKey: 'Escape',
+  Event: Object.freeze({
+    Input: 'input',
+    Change: 'change',
+    Click: 'click',
+    Submit: 'submit',
+  }),
+  Route: Object.freeze({
+    Campaigns: 'GET /api/campaigns',
+    Copy: 'POST /api/campaigns/camp-1/world-defaults',
+  }),
+  Selector: Object.freeze({
+    ModalRoot: '#modal-root',
+    Form: 'form',
+    Option: 'option',
+    AllElements: '*',
+    StyleAttr: 'style',
+    TitleInput: '#campaign-title-input',
+    ContentCeiling: '#campaign-content-ceiling-select',
+    AmbienceCadence: '#campaign-ambience-cadence-select',
+    WorldDefault: '#campaign-world-default-select',
+    CopyButton: '#campaign-copy-defaults-btn',
+    StreetLifeSection: '#campaign-street-life-section',
+    AddPoolButton: '#campaign-street-life-add-btn',
+    ResetPoolsButton: '#campaign-street-life-reset-btn',
+    PoolCard: '.street-life-pool-card',
+    PoolLabelPrefix: '#campaign-street-life-label-',
+    PoolSettingPrefix: '#campaign-street-life-setting-',
+    PoolLinesPrefix: '#campaign-street-life-lines-',
+    PoolRemovePrefix: '#campaign-street-life-remove-',
+    DangerAlert: 'is-danger',
+    ConfirmCard: '.confirm-modal-card',
+    CampaignCard: '.campaign-modal-card',
+    EditCampaignBtn: '#edit-campaign-btn',
+  }),
+  ErrorText: Object.freeze({
+    BlankLabel: 'Each street life place type requires a place name.',
+    NoneLabel: 'Street life place name cannot be "none".',
+    DuplicatePrefix: 'Duplicate street life place name:',
+    ForbiddenLabel: 'Street life place name must not contain <, >, |, or control characters.',
+    BlankLines: 'Each street life place type requires at least one stroke.',
+  }),
+  OptionSymbol: Symbol('bogusOption'),
+  BogusOptionValue: 'unexpected',
+});
+
+describe('Ambience pools, Explicit (world-driven), ModalLayer stacking, and WorldsApp copy sync (CampaignModal)', () => {
+  it('supports 4th ceiling, Ambience select, Create-mode world default switching, poolsCustomized, validation, ModalLayer ConfirmModal Escape isolation, missing-pools safety, strict option keys, and zero inline styles/raw colors', async () => {
+    const suite = AmbiencePoolsCampaignModalSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const modalRoot = shell.querySelector(suite.Selector.ModalRoot);
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+    const stockSets = JSON.parse(JSON.stringify(new WorldDefaults().list()));
+    const savedCalls = [];
+
+    assert.throws(
+      () => new CampaignModal({
+        modalRoot,
+        documentRef,
+        onSave: async () => {},
+        onRequestDelete: () => {},
+        bogusKey: suite.BogusOptionValue,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => new CampaignModal({
+        modalRoot,
+        documentRef,
+        onSave: async () => {},
+        onRequestDelete: () => {},
+        [suite.OptionSymbol]: suite.BogusOptionValue,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => new CampaignModal({
+        modalRoot,
+        documentRef,
+        onSave: async () => {},
+        onRequestDelete: () => {},
+        onRequestConfirm: suite.BogusOptionValue,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => new CampaignModal({
+        modalRoot,
+        documentRef,
+        onSave: async () => {},
+        onRequestDelete: () => {},
+        isConfirmOpen: suite.BogusOptionValue,
+      }),
+      TypeError,
+    );
+
+    const campaignModal = new CampaignModal({
+      modalRoot,
+      documentRef,
+      /**
+       * @param {Record<string, unknown>} payload
+       * @param {object | null} existingCampaign
+       * @returns {Promise<void>}
+       */
+      onSave: async (payload, existingCampaign) => {
+        savedCalls.push({ payload, existingCampaign });
+      },
+      /**
+       * @returns {void}
+       */
+      onRequestDelete: () => {},
+      /**
+       * @param {object} confirmOptions
+       * @returns {void}
+       */
+      onRequestConfirm: (confirmOptions) => {
+        assert.equal(confirmOptions.confirmLabel, suite.ResetConfirmLabel);
+        assert.equal(confirmOptions.busyLabel, suite.ResetBusyLabel);
+        confirmModal.open(confirmOptions);
+      },
+      /**
+       * @returns {boolean}
+       */
+      isConfirmOpen: () => confirmModal.isOpen(),
+    });
+
+    /**
+     * @returns {Promise<{groups: Array<object>, sceneStyles: Record<string, string>}>}
+     */
+    const loadProtocol = async () => ({
+      groups: RuleGroups.group(new RuleDefaults().list()),
+      sceneStyles: { ...SceneStyle.Defaults },
+    });
+
+    assert.throws(
+      () => campaignModal.open({ loadProtocol, bogusKey: suite.BogusOptionValue }),
+      TypeError,
+    );
+    assert.throws(
+      () => campaignModal.open({ loadProtocol, [suite.OptionSymbol]: suite.BogusOptionValue }),
+      TypeError,
+    );
+
+    campaignModal.open({
+      campaign: null,
+      settings: buildBrowserSettings(),
+      loadProtocol,
+      /**
+       * @returns {Promise<{sets: Array<object>}>}
+       */
+      loadWorldDefaults: async () => ({ sets: stockSets }),
+    });
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.WorldDefault) !== null);
+
+    const ceilingSelect = modalRoot.querySelector(suite.Selector.ContentCeiling);
+    assert.equal(
+      ceilingSelect.querySelectorAll(suite.Selector.Option).some((opt) => opt.textContent === suite.ExplicitOpenLabel),
+      true,
+    );
+    const ambienceSelect = modalRoot.querySelector(suite.Selector.AmbienceCadence);
+    assert.notEqual(ambienceSelect, null);
+    assert.equal(ambienceSelect.value, suite.AmbienceValues.Occasional);
+    assert.deepEqual(
+      ambienceSelect.querySelectorAll(suite.Selector.Option).map((opt) => opt.textContent),
+      suite.AmbienceLabels,
+    );
+    assert.equal(modalRoot.querySelector(suite.Selector.ResetPoolsButton), null);
+
+    const worldDefaultSelect = modalRoot.querySelector(suite.Selector.WorldDefault);
+    worldDefaultSelect.value = suite.FantasySetKey;
+    await worldDefaultSelect.dispatchEvent(suite.Event.Change);
+    assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Five);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.ResetPoolsButton), null);
+
+    modalRoot.querySelector(suite.Selector.WorldDefault).value = suite.ModernSetKey;
+    await modalRoot.querySelector(suite.Selector.WorldDefault).dispatchEvent(suite.Event.Change);
+    assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Six);
+
+    modalRoot.querySelector(suite.Selector.WorldDefault).value = suite.NoSetKey;
+    await modalRoot.querySelector(suite.Selector.WorldDefault).dispatchEvent(suite.Event.Change);
+    assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Zero);
+
+    modalRoot.querySelector(suite.Selector.WorldDefault).value = suite.ModernSetKey;
+    await modalRoot.querySelector(suite.Selector.WorldDefault).dispatchEvent(suite.Event.Change);
+    assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Six);
+
+    modalRoot.querySelector(suite.Selector.TitleInput).value = suite.CreateTitle;
+    await modalRoot.querySelector(suite.Selector.TitleInput).dispatchEvent(suite.Event.Input);
+    modalRoot.querySelector(suite.Selector.ContentCeiling).value = suite.ExplicitOpenValue;
+    await modalRoot.querySelector(suite.Selector.ContentCeiling).dispatchEvent(suite.Event.Change);
+    modalRoot.querySelector(suite.Selector.AmbienceCadence).value = suite.AmbienceValues.Steady;
+    await modalRoot.querySelector(suite.Selector.AmbienceCadence).dispatchEvent(suite.Event.Change);
+
+    for (const element of modalRoot.querySelectorAll(suite.Selector.AllElements)) {
+      assert.equal(element.getAttribute(suite.Selector.StyleAttr), null);
+    }
+
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedCalls.length, suite.One);
+    assert.equal(savedCalls[suite.Zero].payload.contentCeiling, suite.ExplicitOpenValue);
+    assert.equal(savedCalls[suite.Zero].payload.ambienceCadence, suite.AmbienceValues.Steady);
+    assert.equal(savedCalls[suite.Zero].payload.streetLifePools.length, suite.Six);
+
+    const setsWithoutPools = stockSets.map(({ key, label, headings }) => ({ key, label, headings }));
+    campaignModal.open({
+      campaign: null,
+      settings: buildBrowserSettings(),
+      loadProtocol,
+      /**
+       * @returns {Promise<{sets: Array<object>}>}
+       */
+      loadWorldDefaults: async () => ({ sets: setsWithoutPools }),
+    });
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.WorldDefault) !== null);
+    modalRoot.querySelector(suite.Selector.WorldDefault).value = suite.ModernSetKey;
+    await modalRoot.querySelector(suite.Selector.WorldDefault).dispatchEvent(suite.Event.Change);
+    assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Zero);
+    assert.equal(modalRoot.querySelector(suite.Selector.ResetPoolsButton), null);
+    modalRoot.querySelector(suite.Selector.TitleInput).value = suite.CreateTitle;
+    await modalRoot.querySelector(suite.Selector.TitleInput).dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedCalls.length, suite.Two);
+    assert.equal(Object.hasOwn(savedCalls[suite.One].payload, suite.StreetLifePoolsKey), false);
+
+    campaignModal.open({
+      campaign: null,
+      settings: buildBrowserSettings(),
+      loadProtocol,
+      /**
+       * @returns {Promise<{sets: Array<object>}>}
+       */
+      loadWorldDefaults: async () => ({ sets: stockSets }),
+    });
+    await waitUntil(() => modalRoot.querySelector(suite.Selector.WorldDefault) !== null);
+    modalRoot.querySelector(suite.Selector.WorldDefault).value = suite.ModernSetKey;
+    await modalRoot.querySelector(suite.Selector.WorldDefault).dispatchEvent(suite.Event.Change);
+    assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Six);
+
+    await modalRoot.querySelector(`${suite.Selector.PoolRemovePrefix}${suite.Zero}`).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Five);
+
+    modalRoot.querySelector(suite.Selector.WorldDefault).value = suite.FantasySetKey;
+    await modalRoot.querySelector(suite.Selector.WorldDefault).dispatchEvent(suite.Event.Change);
+    assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Five);
+
+    await modalRoot.querySelector(suite.Selector.ResetPoolsButton).dispatchEvent(suite.Event.Click);
+    const confirmCard = modalRoot.querySelector(suite.Selector.ConfirmCard);
+    assert.notEqual(confirmCard, null);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.CampaignCard), null);
+    assert.equal(findButton(confirmCard, suite.ResetConfirmLabel).textContent, suite.ResetConfirmLabel);
+
+    await documentRef.dispatchKeydown(suite.EscapeKey);
+    assert.equal(confirmModal.isOpen(), false);
+    assert.equal(modalRoot.querySelector(suite.Selector.ConfirmCard), null);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.CampaignCard), null);
+    assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Five);
+
+    await modalRoot.querySelector(suite.Selector.ResetPoolsButton).dispatchEvent(suite.Event.Click);
+    await findButton(modalRoot.querySelector(suite.Selector.ConfirmCard), suite.ResetConfirmLabel).dispatchEvent(suite.Event.Click);
+    assert.equal(confirmModal.isOpen(), false);
+    assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Five);
+    modalRoot.querySelector(suite.Selector.WorldDefault).value = suite.ModernSetKey;
+    await modalRoot.querySelector(suite.Selector.WorldDefault).dispatchEvent(suite.Event.Change);
+    assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Six);
+    campaignModal.close();
+
+    const noConfirmModal = new CampaignModal({
+      modalRoot,
+      documentRef,
+      /**
+       * @param {Record<string, unknown>} payload
+       * @param {object | null} existingCampaign
+       * @returns {Promise<void>}
+       */
+      onSave: async (payload, existingCampaign) => {
+        savedCalls.push({ payload, existingCampaign });
+      },
+      /**
+       * @returns {void}
+       */
+      onRequestDelete: () => {},
+    });
+    noConfirmModal.open({
+      campaign: null,
+      settings: buildBrowserSettings(),
+      loadProtocol,
+    });
+    assert.notEqual(modalRoot.querySelector(suite.Selector.AmbienceCadence), null);
+    assert.notEqual(modalRoot.querySelector(suite.Selector.StreetLifeSection), null);
+    assert.equal(modalRoot.querySelector(suite.Selector.ResetPoolsButton), null);
+
+    modalRoot.querySelector(suite.Selector.TitleInput).value = suite.CreateTitle;
+    await modalRoot.querySelector(suite.Selector.TitleInput).dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.AddPoolButton).dispatchEvent(suite.Event.Click);
+
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.deepEqual(listAlertTexts(modalRoot, suite.Selector.DangerAlert), [suite.ErrorText.BlankLabel]);
+
+    modalRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.Zero}`).value = suite.NoneLabel;
+    await modalRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.Zero}`).dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.deepEqual(listAlertTexts(modalRoot, suite.Selector.DangerAlert), [suite.ErrorText.NoneLabel]);
+
+    modalRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.Zero}`).value = suite.ForbiddenLabel;
+    await modalRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.Zero}`).dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.deepEqual(listAlertTexts(modalRoot, suite.Selector.DangerAlert), [suite.ErrorText.ForbiddenLabel]);
+
+    modalRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.Zero}`).value = suite.CustomPoolLabel;
+    await modalRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.Zero}`).dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.deepEqual(listAlertTexts(modalRoot, suite.Selector.DangerAlert), [suite.ErrorText.BlankLines]);
+
+    modalRoot.querySelector(`${suite.Selector.PoolLinesPrefix}${suite.Zero}`).value = suite.CustomPoolLines;
+    await modalRoot.querySelector(`${suite.Selector.PoolLinesPrefix}${suite.Zero}`).dispatchEvent(suite.Event.Input);
+    modalRoot.querySelector(`${suite.Selector.PoolSettingPrefix}${suite.Zero}`).value = suite.SettingOutdoors;
+    await modalRoot.querySelector(`${suite.Selector.PoolSettingPrefix}${suite.Zero}`).dispatchEvent(suite.Event.Change);
+
+    await modalRoot.querySelector(suite.Selector.AddPoolButton).dispatchEvent(suite.Event.Click);
+    modalRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.One}`).value = suite.DuplicatePoolLabel;
+    await modalRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.One}`).dispatchEvent(suite.Event.Input);
+    modalRoot.querySelector(`${suite.Selector.PoolLinesPrefix}${suite.One}`).value = suite.SecondPoolLines;
+    await modalRoot.querySelector(`${suite.Selector.PoolLinesPrefix}${suite.One}`).dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(
+      listAlertTexts(modalRoot, suite.Selector.DangerAlert)[suite.Zero].startsWith(suite.ErrorText.DuplicatePrefix),
+      true,
+    );
+
+    modalRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.One}`).value = suite.SecondPoolLabel;
+    await modalRoot.querySelector(`${suite.Selector.PoolLabelPrefix}${suite.One}`).dispatchEvent(suite.Event.Input);
+    modalRoot.querySelector(suite.Selector.AmbienceCadence).value = suite.AmbienceValues.Off;
+    await modalRoot.querySelector(suite.Selector.AmbienceCadence).dispatchEvent(suite.Event.Change);
+    await modalRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedCalls.length, suite.Three);
+    assert.equal(savedCalls[suite.Two].payload.ambienceCadence, suite.AmbienceValues.Off);
+    assert.deepEqual(savedCalls[suite.Two].payload.streetLifePools, [
+      {
+        label: suite.CustomPoolLabel,
+        setting: suite.SettingOutdoors,
+        lines: [suite.CustomStrokeOne, suite.CustomStrokeTwo],
+      },
+      {
+        label: suite.SecondPoolLabel,
+        setting: suite.SettingIndoors,
+        lines: [suite.SecondPoolLines],
+      },
+    ]);
+
+    const cssSource = fs.readFileSync(path.join(PublicDirPath, suite.StylesCssRelativePath), suite.CssEncoding);
+    const streetLifeStart = cssSource.indexOf(suite.StreetLifeCssHeader);
+    assert.notEqual(streetLifeStart, -suite.One);
+    const streetLifeBlock = cssSource.slice(streetLifeStart, streetLifeStart + suite.Six * suite.Six * suite.Five * suite.Five);
+    assert.equal(suite.RawColorPattern.test(streetLifeBlock), false);
+  });
+
+  it('refreshes modal pools and WorldsApp cached campaign on Copy defaults even when closed without saving', async () => {
+    const suite = AmbiencePoolsCampaignModalSuite;
+    const stockSets = JSON.parse(JSON.stringify(new WorldDefaults().list()));
+    const modernPools = stockSets.find((setEntry) => setEntry.key === suite.ModernSetKey).pools;
+    const initialCampaign = {
+      ...BrowserCampaign,
+      worldDefault: suite.ModernSetKey,
+      ambienceCadence: suite.AmbienceValues.Steady,
+      streetLifePools: [],
+    };
+    const updatedCampaign = {
+      ...initialCampaign,
+      streetLifePools: modernPools,
+    };
+
+    const harness = createBrowserHarness({
+      /**
+       * @param {object} request
+       * @returns {{status: number, body: object} | null}
+       */
+      routeOverride: (request) => {
+        const routeKey = `${request.method} ${request.path}`;
+        if (routeKey === suite.Route.Campaigns) {
+          return { status: HarnessDefaults.OkStatus, body: buildPage([initialCampaign]) };
+        }
+        if (routeKey === suite.Route.Copy) {
+          return {
+            status: HarnessDefaults.OkStatus,
+            body: {
+              copied: suite.Two,
+              skippedWorldDefaultHeadings: [],
+              poolsCopied: suite.Six,
+              campaign: updatedCampaign,
+            },
+          };
+        }
+        return null;
+      },
+    });
+    try {
+      await harness.app.init();
+      const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
+      await harness.shell.querySelector(suite.Selector.EditCampaignBtn).dispatchEvent(suite.Event.Click);
+      await waitUntil(() => modalRoot.querySelector(suite.Selector.CopyButton)?.disabled === false);
+      assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Zero);
+
+      await modalRoot.querySelector(suite.Selector.CopyButton).dispatchEvent(suite.Event.Click);
+      assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Six);
+      assert.equal(modalRoot.textContent.includes(suite.CopiedHeadingsNotice), true);
+      assert.equal(modalRoot.textContent.includes(suite.CopiedPoolsNotice), true);
+
+      await findButton(modalRoot.querySelector(suite.Selector.CampaignCard), suite.CloseLabel).dispatchEvent(suite.Event.Click);
+      assert.equal(modalRoot.querySelector(suite.Selector.CampaignCard), null);
+
+      await harness.shell.querySelector(suite.Selector.EditCampaignBtn).dispatchEvent(suite.Event.Click);
+      await waitUntil(() => modalRoot.querySelector(suite.Selector.WorldDefault) !== null);
+      assert.equal(modalRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Six);
+      assert.deepEqual(harness.unexpected, []);
+    } finally {
+      harness.app.destroy();
+    }
   });
 });

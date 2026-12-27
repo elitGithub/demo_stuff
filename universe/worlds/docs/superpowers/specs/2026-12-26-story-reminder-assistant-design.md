@@ -2,7 +2,7 @@
 
 Date: 2026-12-26
 Scope: `universe/worlds` (2-step Muse-powered lore/story reminder assistant, beat & text-selection quote triggers, floating desktop / full-screen mobile Q&A panel, on-demand secrets elaboration, clickable `#turn` citations)
-Status: Approved (2026-12-26; builder-check by `Gemini Carbon (High)` complete: 5 High / 5 Medium / 2 Low / 1 Nit all cured; implementation plan drafted)
+Status: Implemented (2026-12-27; Tasks 1–2 committed in `fc08a3f`/`311f599`; Task 3 commit-ready after `Gemini Carbon (High)` scoped re-review `0H/0M/0L/0N`)
 
 ---
 

@@ -3,6 +3,7 @@ import { CollapsibleSection } from './CollapsibleSection.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
 import { GlossaryTab } from './GlossaryTab.mjs';
+import { ModalLayer } from './ModalLayer.mjs';
 import { SceneStyleOptions } from './SceneStyleOptions.mjs';
 import { VisualStylePresets } from './VisualStylePresets.mjs';
 import { WorldDefaultChoices } from './WorldDefaultChoices.mjs';
@@ -86,17 +87,74 @@ export class CampaignModal {
     FadeToBlack: 'fade_to_black',
     Sensual: 'sensual',
     Explicit: 'explicit',
+    ExplicitOpen: 'explicit_open',
   });
 
   static #ContentCeilingOptions = Object.freeze([
     Object.freeze({ value: CampaignModal.#ContentCeiling.FadeToBlack, label: 'Fade to black' }),
     Object.freeze({ value: CampaignModal.#ContentCeiling.Sensual, label: 'Sensual (non-graphic)' }),
     Object.freeze({ value: CampaignModal.#ContentCeiling.Explicit, label: 'Explicit (player-led)' }),
+    Object.freeze({ value: CampaignModal.#ContentCeiling.ExplicitOpen, label: 'Explicit (world-driven)' }),
   ]);
 
   static #ContentCeilingSet = Object.freeze(
     new Set(CampaignModal.#ContentCeilingOptions.map((optionDef) => optionDef.value)),
   );
+
+  static #AmbienceCadence = Object.freeze({
+    Off: 'off',
+    Occasional: 'occasional',
+    Steady: 'steady',
+  });
+
+  static #AmbienceCadenceOptions = Object.freeze([
+    Object.freeze({ value: CampaignModal.#AmbienceCadence.Off, label: 'Off' }),
+    Object.freeze({ value: CampaignModal.#AmbienceCadence.Occasional, label: 'Occasional' }),
+    Object.freeze({ value: CampaignModal.#AmbienceCadence.Steady, label: 'Steady' }),
+  ]);
+
+  static #AmbienceCadenceSet = Object.freeze(
+    new Set(CampaignModal.#AmbienceCadenceOptions.map((optionDef) => optionDef.value)),
+  );
+
+  static #PoolSetting = Object.freeze({
+    Indoors: 'indoors',
+    Outdoors: 'outdoors',
+  });
+
+  static #PoolSettingOptions = Object.freeze([
+    Object.freeze({ value: CampaignModal.#PoolSetting.Indoors, label: 'Indoors' }),
+    Object.freeze({ value: CampaignModal.#PoolSetting.Outdoors, label: 'Outdoors' }),
+  ]);
+
+  static #PoolSettingSet = Object.freeze(
+    new Set(CampaignModal.#PoolSettingOptions.map((optionDef) => optionDef.value)),
+  );
+
+  static #AllowedConstructorOptionKeys = Object.freeze(new Set([
+    'modalRoot',
+    'documentRef',
+    'onSave',
+    'onRequestDelete',
+    'onRequestReset',
+    'onOpenBuilder',
+    'loadHooks',
+    'onCreateHook',
+    'onUpdateHook',
+    'onDeleteHook',
+    'onCopyWorldDefaults',
+    'onRequestConfirm',
+    'isConfirmOpen',
+  ]));
+
+  static #AllowedOpenOptionKeys = Object.freeze(new Set([
+    'campaign',
+    'settings',
+    'characters',
+    'loadProtocol',
+    'loadDefaultProtocol',
+    'loadWorldDefaults',
+  ]));
 
   static #RefusalPolicy = Object.freeze({
     NonExplicitThenFallback: 'non_explicit_then_fallback',
@@ -188,10 +246,15 @@ export class CampaignModal {
     MaxForcedRelationLength: 200,
     MaxProseSampleLength: 2000,
     MaxVisualCustomStyleLength: VisualStylePresets.MaxCustomStyleChars,
+    MaxPoolsPerCampaign: 32,
+    MaxPoolLabelLength: 60,
+    MaxLinesPerPool: 50,
+    MaxLineLength: 240,
     TitleRows: 3,
     StyleRows: 2,
     RuleTextRows: 4,
     SceneStyleRows: 3,
+    PoolLinesRows: 4,
   });
 
   static #Ids = Object.freeze({
@@ -233,6 +296,14 @@ export class CampaignModal {
     WorldDefaultSelect: 'campaign-world-default-select',
     WorldVariantPrefix: 'campaign-world-variant-',
     CopyDefaultsButton: 'campaign-copy-defaults-btn',
+    AmbienceCadenceSelect: 'campaign-ambience-cadence-select',
+    StreetLifeSection: 'campaign-street-life-section',
+    StreetLifeAddButton: 'campaign-street-life-add-btn',
+    StreetLifeResetButton: 'campaign-street-life-reset-btn',
+    StreetLifeLabelPrefix: 'campaign-street-life-label-',
+    StreetLifeSettingPrefix: 'campaign-street-life-setting-',
+    StreetLifeLinesPrefix: 'campaign-street-life-lines-',
+    StreetLifeRemovePrefix: 'campaign-street-life-remove-',
   });
 
   static #Aria = Object.freeze({
@@ -273,6 +344,11 @@ export class CampaignModal {
     ButtonSecondaryCompactLoading: 'btn btn-secondary btn-compact is-loading',
     ButtonGhostCompact: 'btn btn-ghost btn-compact',
     ButtonDanger: 'btn is-danger',
+    ButtonDangerCompact: 'btn is-danger btn-compact',
+    StreetLifeSection: 'street-life-section',
+    StreetLifeActions: 'street-life-actions',
+    StreetLifePoolCard: 'street-life-pool-card',
+    StreetLifePoolHeader: 'street-life-pool-header',
   });
 
   static #Text = Object.freeze({
@@ -338,15 +414,38 @@ export class CampaignModal {
     CopyDefaultsHint: 'Save a world default first to copy it.',
     CopiedPrefix: 'Copied headings: ',
     CopiedSuffix: '.',
+    CopiedPoolsPrefix: 'Copied place types: ',
+    CopiedPoolsSuffix: '.',
     CopiedSeparator: ' ',
+    AmbienceCadenceLabel: 'Ambience',
+    AmbienceCadenceHint: 'Steady keeps background life moving on every beat/scene turn.',
+    StreetLifeHeading: 'Street life',
+    StreetLifeEmptyHint: 'No place types yet. Add one or pick a world default.',
+    AddPlaceType: '+ Add place type',
+    ResetToDefault: 'Reset to default',
+    PlaceNameLabel: 'Place name',
+    PlaceNamePlaceholder: 'e.g. Office, Tavern / Inn, City',
+    PoolSettingLabel: 'Setting',
+    PoolStrokesLabel: 'Strokes (one per line)',
+    PoolStrokesPlaceholder: 'One ambient background detail per line',
+    RemovePool: 'Remove',
+    ResetPoolsTitle: 'Reset street life pools',
+    ResetPoolsMessage: 'Replace this campaign\'s place types and strokes with the selected world default pools?',
+    ResetPoolsConfirm: 'Reset pools',
+    ResetPoolsBusy: 'Resetting...',
   });
 
   static #Errors = Object.freeze({
     Options: 'CampaignModal options must be a plain object.',
+    UnknownOptionPrefix: 'Unexpected CampaignModal option key: ',
+    OpenOptions: 'CampaignModal.open options must be a plain object.',
+    UnknownOpenOptionPrefix: 'Unexpected CampaignModal.open option key: ',
     ModalRoot: 'modalRoot element is required.',
     Callbacks: 'onSave and onRequestDelete callbacks are required.',
     OpenBuilder: 'onOpenBuilder must be null or a function.',
     ResetCallback: 'onRequestReset must be null or a function.',
+    ConfirmCallback: 'onRequestConfirm must be null or a function.',
+    IsConfirmOpen: 'isConfirmOpen must be null or a function.',
     HookCallbacks: 'Hook callbacks must be null or functions.',
     LoadProtocol: 'loadProtocol must be a function.',
     LoadDefaultProtocol: 'loadDefaultProtocol must be null or a function.',
@@ -363,15 +462,30 @@ export class CampaignModal {
     ProseSampleChars: 'Prose sample must not contain NUL or control characters.',
     VisualStyleCustomLength: `Custom visual style notes must be at most ${VisualStylePresets.MaxCustomStyleChars} characters.`,
     VisualStyleCustomNul: 'Custom visual style notes must not contain NUL characters.',
+    PoolsTooMany: `At most ${CampaignModal.#Defaults.MaxPoolsPerCampaign} street life place types are allowed.`,
+    PoolLabelRequired: 'Each street life place type requires a place name.',
+    PoolLabelLength: `Street life place name must be at most ${CampaignModal.#Defaults.MaxPoolLabelLength} characters.`,
+    PoolLabelChars: 'Street life place name must not contain <, >, |, or control characters.',
+    PoolLabelNone: 'Street life place name cannot be "none".',
+    PoolLabelDuplicatePrefix: 'Duplicate street life place name: ',
+    PoolLinesRequired: 'Each street life place type requires at least one stroke.',
+    PoolLinesTooMany: `Each street life place type may contain at most ${CampaignModal.#Defaults.MaxLinesPerPool} strokes.`,
+    PoolLineLength: `Each street life stroke must be at most ${CampaignModal.#Defaults.MaxLineLength} characters.`,
+    PoolLineChars: 'Street life strokes must not contain <, >, or control characters.',
   });
 
   static #DigitsPattern = /^\d+$/;
   static #ForbiddenPattern = /[\p{Cc}<>]/u;
+  static #PoolLabelForbiddenPattern = /[\p{Cc}<>|]/u;
+  static #LineBreakPattern = /\r?\n/;
   static #ProseSampleForbiddenPattern = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
   static #NulCharPattern = /\0/;
   static #ScrollSelector = '.modal-card';
   static #Empty = '';
+  static #Newline = '\n';
+  static #NonePoolLabel = 'none';
   static #ZeroLength = 0;
+  static #One = 1;
   static #FirstIndex = 0;
   static #DecimalRadix = 10;
   static #StateKey = Object.freeze({
@@ -410,7 +524,9 @@ export class CampaignModal {
   static #ValueType = Object.freeze({
     Boolean: 'boolean',
     Function: 'function',
+    Object: 'object',
     String: 'string',
+    Symbol: 'symbol',
   });
   static #NumberInput = Object.freeze({
     Tag: 'input',
@@ -431,17 +547,23 @@ export class CampaignModal {
   #onUpdateHook;
   #onDeleteHook;
   #onCopyWorldDefaults;
+  #onRequestConfirm;
+  #isConfirmOpen;
   #state = null;
   #keyHandler = null;
+  #backdropElement = null;
 
   /**
-   * @param {{modalRoot: HTMLElement, documentRef?: Document | null, onSave: (payload: Record<string, unknown>, existingCampaign: object | null) => Promise<void>, onRequestDelete: (campaign: object) => void, onRequestReset?: ((campaign: object) => void) | null, onOpenBuilder?: (() => void) | null, loadHooks?: ((campaignId: string) => Promise<Array<object>>) | null, onCreateHook?: ((campaignId: string, payload: {text: string}) => Promise<object | null | void>) | null, onUpdateHook?: ((campaignId: string, hookId: string, patch: Record<string, unknown>) => Promise<object | null | void>) | null, onDeleteHook?: ((campaignId: string, hookId: string) => Promise<void>) | null, onCopyWorldDefaults?: ((campaignId: string) => Promise<{copied: number, skippedWorldDefaultHeadings: string[]}>) | null}} options
+   * @param {{modalRoot: HTMLElement, documentRef?: Document | null, onSave: (payload: Record<string, unknown>, existingCampaign: object | null) => Promise<void>, onRequestDelete: (campaign: object) => void, onRequestReset?: ((campaign: object) => void) | null, onOpenBuilder?: (() => void) | null, loadHooks?: ((campaignId: string) => Promise<Array<object>>) | null, onCreateHook?: ((campaignId: string, payload: {text: string}) => Promise<object | null | void>) | null, onUpdateHook?: ((campaignId: string, hookId: string, patch: Record<string, unknown>) => Promise<object | null | void>) | null, onDeleteHook?: ((campaignId: string, hookId: string) => Promise<void>) | null, onCopyWorldDefaults?: ((campaignId: string) => Promise<{copied: number, skippedWorldDefaultHeadings: string[], poolsCopied?: number, campaign?: object}>) | null, onRequestConfirm?: ((config: {title: string, message: string, confirmLabel?: string, busyLabel?: string, onConfirm: () => Promise<void> | void}) => void) | null, isConfirmOpen?: (() => boolean) | null}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
-    if (options === null || typeof options !== 'object' || Array.isArray(options)) {
-      throw new TypeError(CampaignModal.#Errors.Options);
-    }
+    CampaignModal.#assertPlainOptions(
+      options,
+      CampaignModal.#AllowedConstructorOptionKeys,
+      CampaignModal.#Errors.Options,
+      CampaignModal.#Errors.UnknownOptionPrefix,
+    );
     const {
       modalRoot,
       documentRef = null,
@@ -454,21 +576,29 @@ export class CampaignModal {
       onUpdateHook = null,
       onDeleteHook = null,
       onCopyWorldDefaults = null,
+      onRequestConfirm = null,
+      isConfirmOpen = null,
     } = options;
-    if (modalRoot === null || typeof modalRoot !== 'object') {
+    if (modalRoot === null || typeof modalRoot !== CampaignModal.#ValueType.Object) {
       throw new TypeError(CampaignModal.#Errors.ModalRoot);
     }
-    if (typeof onSave !== 'function' || typeof onRequestDelete !== 'function') {
+    if (typeof onSave !== CampaignModal.#ValueType.Function || typeof onRequestDelete !== CampaignModal.#ValueType.Function) {
       throw new TypeError(CampaignModal.#Errors.Callbacks);
     }
-    if (onOpenBuilder !== null && typeof onOpenBuilder !== 'function') {
+    if (onOpenBuilder !== null && typeof onOpenBuilder !== CampaignModal.#ValueType.Function) {
       throw new TypeError(CampaignModal.#Errors.OpenBuilder);
     }
     if (onRequestReset !== null && typeof onRequestReset !== CampaignModal.#ValueType.Function) {
       throw new TypeError(CampaignModal.#Errors.ResetCallback);
     }
+    if (onRequestConfirm !== null && typeof onRequestConfirm !== CampaignModal.#ValueType.Function) {
+      throw new TypeError(CampaignModal.#Errors.ConfirmCallback);
+    }
+    if (isConfirmOpen !== null && typeof isConfirmOpen !== CampaignModal.#ValueType.Function) {
+      throw new TypeError(CampaignModal.#Errors.IsConfirmOpen);
+    }
     for (const hookFn of [loadHooks, onCreateHook, onUpdateHook, onDeleteHook]) {
-      if (hookFn !== null && typeof hookFn !== 'function') {
+      if (hookFn !== null && typeof hookFn !== CampaignModal.#ValueType.Function) {
         throw new TypeError(CampaignModal.#Errors.HookCallbacks);
       }
     }
@@ -486,14 +616,30 @@ export class CampaignModal {
     this.#onUpdateHook = onUpdateHook;
     this.#onDeleteHook = onDeleteHook;
     this.#onCopyWorldDefaults = onCopyWorldDefaults;
+    this.#onRequestConfirm = onRequestConfirm;
+    this.#isConfirmOpen = isConfirmOpen;
   }
 
   /**
-   * @param {{campaign?: object | null, settings?: object | null, characters?: Array<object>, loadProtocol: () => Promise<{groups: Array<object>, sceneStyles: Record<string, string>, timeRollOdds?: number}>, loadDefaultProtocol?: (() => Promise<{groups: Array<object>, sceneStyles: Record<string, string>, timeRollOdds?: number}>) | null, loadWorldDefaults?: (() => Promise<{sets: Array<object>}>) | null}} options
+   * @param {{campaign?: object | null, settings?: object | null, characters?: Array<object>, loadProtocol: () => Promise<{groups: Array<object>, sceneStyles: Record<string, string>, timeRollOdds?: number}>, loadDefaultProtocol?: (() => Promise<{groups: Array<object>, sceneStyles: Record<string, string>, timeRollOdds?: number}>) | null, loadWorldDefaults?: (() => Promise<{sets: Array<object>}>) | null}} [options]
    * @returns {void}
    * @throws {TypeError}
    */
-  open({ campaign = null, settings = null, characters = [], loadProtocol, loadDefaultProtocol = null, loadWorldDefaults = null } = {}) {
+  open(options = {}) {
+    CampaignModal.#assertPlainOptions(
+      options,
+      CampaignModal.#AllowedOpenOptionKeys,
+      CampaignModal.#Errors.OpenOptions,
+      CampaignModal.#Errors.UnknownOpenOptionPrefix,
+    );
+    const {
+      campaign = null,
+      settings = null,
+      characters = [],
+      loadProtocol,
+      loadDefaultProtocol = null,
+      loadWorldDefaults = null,
+    } = options;
     if (typeof loadProtocol !== CampaignModal.#ValueType.Function) {
       throw new TypeError(CampaignModal.#Errors.LoadProtocol);
     }
@@ -546,6 +692,9 @@ export class CampaignModal {
         contentCeiling: isEdit && CampaignModal.#ContentCeilingSet.has(campaign.contentCeiling)
           ? campaign.contentCeiling
           : CampaignModal.#ContentCeiling.Sensual,
+        ambienceCadence: isEdit && CampaignModal.#AmbienceCadenceSet.has(campaign.ambienceCadence)
+          ? campaign.ambienceCadence
+          : CampaignModal.#AmbienceCadence.Occasional,
         refusalPolicy: isEdit && CampaignModal.#RefusalPolicySet.has(campaign.refusalPolicy)
           ? campaign.refusalPolicy
           : CampaignModal.#RefusalPolicy.NonExplicitThenFallback,
@@ -579,6 +728,8 @@ export class CampaignModal {
         worldDefault: storedWorldDefault,
         worldDefaultVariants: {},
       },
+      streetLifePools: isEdit ? CampaignModal.#poolsToDraft(campaign.streetLifePools) : [],
+      poolsCustomized: false,
       storedWorldDefault,
       loadWorldDefaults,
       worldDefaultPhase: CampaignModal.#ProtocolPhase.Loading,
@@ -609,7 +760,12 @@ export class CampaignModal {
 
     if (this.#documentRef !== null && typeof this.#documentRef.addEventListener === CampaignModal.#ValueType.Function) {
       this.#keyHandler = (event) => {
-        if (event.key === CampaignModal.#Key.Escape && this.#state !== null && !this.#isBusy(this.#state)) {
+        if (
+          event.key === CampaignModal.#Key.Escape &&
+          this.#state !== null &&
+          !this.#isBusy(this.#state) &&
+          !this.#isConfirmOpen?.()
+        ) {
           event.preventDefault();
           this.close();
         }
@@ -716,7 +872,8 @@ export class CampaignModal {
     }
     this.#keyHandler = null;
     this.#state = null;
-    this.#modalRoot.replaceChildren();
+    ModalLayer.unmount(this.#modalRoot, this.#backdropElement);
+    this.#backdropElement = null;
   }
 
   /**
@@ -768,12 +925,13 @@ export class CampaignModal {
       && typeof state.loadDefaultProtocol === CampaignModal.#ValueType.Function;
     const isSolo = state.values.campaignType === CampaignModal.#CampaignType.Solo;
 
-    const backdrop = this.#documentRef.createElement('div');
+    const backdrop = this.#documentRef.createElement(CampaignModal.#Tag.Div);
     backdrop.className = CampaignModal.#Css.Backdrop;
-    backdrop.addEventListener('click', (event) => {
-      if (event.target === backdrop && !this.#isBusy(state)) {
+    ModalLayer.bindBackdropDismiss(backdrop, {
+      shouldDismiss: () => !this.#isBusy(state) && !this.#isConfirmOpen?.(),
+      onDismiss: () => {
         this.close();
-      }
+      },
     });
 
     const card = this.#documentRef.createElement('form');
@@ -937,6 +1095,10 @@ export class CampaignModal {
               state.values.worldDefaultVariants = {};
               state.copyNotice = CampaignModal.#Empty;
               state.copyError = CampaignModal.#Empty;
+              if (!isEdit && !state.poolsCustomized) {
+                const defaultPools = CampaignModal.#findWorldDefaultPools(state.worldDefaultSets, nextValue);
+                state.streetLifePools = CampaignModal.#poolsToDraft(defaultPools);
+              }
               this.#renderKeepingFocus({ returnFocusId: CampaignModal.#Ids.WorldDefaultSelect });
             },
           }),
@@ -983,9 +1145,23 @@ export class CampaignModal {
             state.copyError = CampaignModal.#Empty;
             this.#renderKeepingFocus();
             try {
-              const { copied, skippedWorldDefaultHeadings } = await this.#onCopyWorldDefaults(state.campaign.id);
+              const copyResult = await this.#onCopyWorldDefaults(state.campaign.id);
+              const { copied, skippedWorldDefaultHeadings } = copyResult;
+              const poolsCopied = Number.isInteger(copyResult.poolsCopied)
+                ? copyResult.poolsCopied
+                : CampaignModal.#ZeroLength;
+              if (poolsCopied > CampaignModal.#ZeroLength) {
+                const copiedPools = Array.isArray(copyResult.campaign?.streetLifePools)
+                  ? copyResult.campaign.streetLifePools
+                  : CampaignModal.#findWorldDefaultPools(state.worldDefaultSets, state.values.worldDefault);
+                state.streetLifePools = CampaignModal.#poolsToDraft(copiedPools);
+                state.poolsCustomized = false;
+              }
               state.copyNotice = [
                 `${CampaignModal.#Text.CopiedPrefix}${copied}${CampaignModal.#Text.CopiedSuffix}`,
+                poolsCopied > CampaignModal.#ZeroLength
+                  ? `${CampaignModal.#Text.CopiedPoolsPrefix}${poolsCopied}${CampaignModal.#Text.CopiedPoolsSuffix}`
+                  : CampaignModal.#Empty,
                 WorldDefaultChoices.skippedNotice(skippedWorldDefaultHeadings),
               ].filter(Boolean).join(CampaignModal.#Text.CopiedSeparator);
             } catch (copyFailure) {
@@ -1141,6 +1317,187 @@ export class CampaignModal {
       state.values.proseSample = proseSampleInput.value;
     });
     body.append(this.#createField(CampaignModal.#Text.ProseSampleLabel, proseSampleInput));
+
+    const ambienceField = this.#createField(
+      CampaignModal.#Text.AmbienceCadenceLabel,
+      this.#createSelect({
+        id: CampaignModal.#Ids.AmbienceCadenceSelect,
+        options: CampaignModal.#AmbienceCadenceOptions,
+        value: state.values.ambienceCadence,
+        disabled: isBusy,
+        /**
+         * @param {string} nextValue
+         * @returns {void}
+         */
+        onChange: (nextValue) => {
+          state.values.ambienceCadence = nextValue;
+        },
+      }),
+    );
+    ambienceField.append(this.#createHintLine(CampaignModal.#Text.AmbienceCadenceHint));
+    body.append(ambienceField);
+
+    const streetLifeSection = this.#documentRef.createElement(CampaignModal.#Tag.Div);
+    streetLifeSection.id = CampaignModal.#Ids.StreetLifeSection;
+    streetLifeSection.className = CampaignModal.#Css.StreetLifeSection;
+
+    const streetLifeHeader = this.#documentRef.createElement(CampaignModal.#Tag.Div);
+    streetLifeHeader.className = CampaignModal.#Css.ProtocolSectionHeader;
+    const streetLifeHeading = this.#documentRef.createElement(CampaignModal.#Tag.HeadingThree);
+    streetLifeHeading.className = CampaignModal.#Css.SectionTitle;
+    streetLifeHeading.textContent = CampaignModal.#Text.StreetLifeHeading;
+
+    const streetLifeActions = this.#documentRef.createElement(CampaignModal.#Tag.Div);
+    streetLifeActions.className = CampaignModal.#Css.StreetLifeActions;
+
+    const addPoolButton = this.#documentRef.createElement(CampaignModal.#Tag.Button);
+    addPoolButton.id = CampaignModal.#Ids.StreetLifeAddButton;
+    addPoolButton.type = CampaignModal.#ButtonType.Button;
+    addPoolButton.className = CampaignModal.#Css.ButtonSecondaryCompact;
+    addPoolButton.textContent = CampaignModal.#Text.AddPlaceType;
+    addPoolButton.disabled = isBusy || state.streetLifePools.length >= CampaignModal.#Defaults.MaxPoolsPerCampaign;
+    addPoolButton.addEventListener(CampaignModal.#Event.Click, () => {
+      if (this.#isBusy(state) || state.streetLifePools.length >= CampaignModal.#Defaults.MaxPoolsPerCampaign) {
+        return;
+      }
+      const nextIndex = state.streetLifePools.length;
+      state.streetLifePools.push({
+        label: CampaignModal.#Empty,
+        setting: CampaignModal.#PoolSetting.Indoors,
+        linesText: CampaignModal.#Empty,
+      });
+      state.poolsCustomized = true;
+      this.#renderKeepingFocus({ returnFocusId: `${CampaignModal.#Ids.StreetLifeLabelPrefix}${nextIndex}` });
+    });
+    streetLifeActions.append(addPoolButton);
+
+    const selectedDefaultPools = CampaignModal.#findWorldDefaultPools(
+      state.worldDefaultSets,
+      state.values.worldDefault,
+    );
+    if (selectedDefaultPools.length > CampaignModal.#ZeroLength && this.#onRequestConfirm !== null) {
+      const resetPoolsButton = this.#documentRef.createElement(CampaignModal.#Tag.Button);
+      resetPoolsButton.id = CampaignModal.#Ids.StreetLifeResetButton;
+      resetPoolsButton.type = CampaignModal.#ButtonType.Button;
+      resetPoolsButton.className = CampaignModal.#Css.ButtonSecondaryCompact;
+      resetPoolsButton.textContent = CampaignModal.#Text.ResetToDefault;
+      resetPoolsButton.disabled = isBusy;
+      resetPoolsButton.addEventListener(CampaignModal.#Event.Click, () => {
+        if (this.#isBusy(state)) {
+          return;
+        }
+        this.#onRequestConfirm({
+          title: CampaignModal.#Text.ResetPoolsTitle,
+          message: CampaignModal.#Text.ResetPoolsMessage,
+          confirmLabel: CampaignModal.#Text.ResetPoolsConfirm,
+          busyLabel: CampaignModal.#Text.ResetPoolsBusy,
+          /**
+           * @returns {void}
+           */
+          onConfirm: () => {
+            if (this.#state !== state) {
+              return;
+            }
+            const freshDefaultPools = CampaignModal.#findWorldDefaultPools(
+              state.worldDefaultSets,
+              state.values.worldDefault,
+            );
+            state.streetLifePools = CampaignModal.#poolsToDraft(freshDefaultPools);
+            state.poolsCustomized = false;
+            this.#renderKeepingFocus({ returnFocusId: CampaignModal.#Ids.StreetLifeResetButton });
+          },
+        });
+      });
+      streetLifeActions.append(resetPoolsButton);
+    }
+
+    streetLifeHeader.append(streetLifeHeading, streetLifeActions);
+    streetLifeSection.append(streetLifeHeader);
+
+    if (state.streetLifePools.length === CampaignModal.#ZeroLength) {
+      streetLifeSection.append(this.#createHintLine(CampaignModal.#Text.StreetLifeEmptyHint));
+    } else {
+      for (let poolIndex = CampaignModal.#ZeroLength; poolIndex < state.streetLifePools.length; poolIndex += CampaignModal.#One) {
+        const poolDraft = state.streetLifePools[poolIndex];
+        const poolCard = this.#documentRef.createElement(CampaignModal.#Tag.Div);
+        poolCard.className = CampaignModal.#Css.StreetLifePoolCard;
+
+        const poolHeader = this.#documentRef.createElement(CampaignModal.#Tag.Div);
+        poolHeader.className = CampaignModal.#Css.StreetLifePoolHeader;
+
+        const labelInput = this.#documentRef.createElement(CampaignModal.#Tag.Input);
+        labelInput.id = `${CampaignModal.#Ids.StreetLifeLabelPrefix}${poolIndex}`;
+        labelInput.type = CampaignModal.#InputType.Text;
+        labelInput.className = CampaignModal.#Css.FieldControl;
+        labelInput.required = true;
+        labelInput.setAttribute(CampaignModal.#Aria.Required, CampaignModal.#Aria.True);
+        labelInput.maxLength = CampaignModal.#Defaults.MaxPoolLabelLength;
+        labelInput.value = poolDraft.label;
+        labelInput.disabled = isBusy;
+        labelInput.placeholder = CampaignModal.#Text.PlaceNamePlaceholder;
+        labelInput.addEventListener(CampaignModal.#Event.Input, () => {
+          poolDraft.label = labelInput.value;
+          state.poolsCustomized = true;
+        });
+
+        const settingSelect = this.#createSelect({
+          id: `${CampaignModal.#Ids.StreetLifeSettingPrefix}${poolIndex}`,
+          options: CampaignModal.#PoolSettingOptions,
+          value: poolDraft.setting,
+          disabled: isBusy,
+          /**
+           * @param {string} nextSetting
+           * @returns {void}
+           */
+          onChange: (nextSetting) => {
+            poolDraft.setting = nextSetting;
+            state.poolsCustomized = true;
+          },
+        });
+
+        const removePoolButton = this.#documentRef.createElement(CampaignModal.#Tag.Button);
+        removePoolButton.id = `${CampaignModal.#Ids.StreetLifeRemovePrefix}${poolIndex}`;
+        removePoolButton.type = CampaignModal.#ButtonType.Button;
+        removePoolButton.className = CampaignModal.#Css.ButtonDangerCompact;
+        removePoolButton.textContent = CampaignModal.#Text.RemovePool;
+        removePoolButton.disabled = isBusy;
+        removePoolButton.addEventListener(CampaignModal.#Event.Click, () => {
+          if (this.#isBusy(state)) {
+            return;
+          }
+          state.streetLifePools.splice(poolIndex, CampaignModal.#One);
+          state.poolsCustomized = true;
+          this.#renderKeepingFocus({ returnFocusId: CampaignModal.#Ids.StreetLifeAddButton });
+        });
+
+        poolHeader.append(
+          this.#createField(CampaignModal.#Text.PlaceNameLabel, labelInput, { required: true }),
+          this.#createField(CampaignModal.#Text.PoolSettingLabel, settingSelect),
+          removePoolButton,
+        );
+
+        const linesInput = this.#documentRef.createElement(CampaignModal.#Tag.Textarea);
+        linesInput.id = `${CampaignModal.#Ids.StreetLifeLinesPrefix}${poolIndex}`;
+        linesInput.className = CampaignModal.#Css.FieldControl;
+        linesInput.rows = CampaignModal.#Defaults.PoolLinesRows;
+        linesInput.required = true;
+        linesInput.setAttribute(CampaignModal.#Aria.Required, CampaignModal.#Aria.True);
+        linesInput.value = poolDraft.linesText;
+        linesInput.disabled = isBusy;
+        linesInput.placeholder = CampaignModal.#Text.PoolStrokesPlaceholder;
+        linesInput.addEventListener(CampaignModal.#Event.Input, () => {
+          poolDraft.linesText = linesInput.value;
+          state.poolsCustomized = true;
+        });
+
+        poolCard.append(
+          poolHeader,
+          this.#createField(CampaignModal.#Text.PoolStrokesLabel, linesInput, { required: true }),
+        );
+        streetLifeSection.append(poolCard);
+      }
+    }
+    body.append(streetLifeSection);
 
     const visualStyleRow = this.#documentRef.createElement(CampaignModal.#Tag.Div);
     visualStyleRow.className = CampaignModal.#Css.FieldPair;
@@ -1700,6 +2057,87 @@ export class CampaignModal {
         }
       }
 
+      if (state.streetLifePools.length > CampaignModal.#Defaults.MaxPoolsPerCampaign) {
+        state.errorMessage = CampaignModal.#Errors.PoolsTooMany;
+        this.#renderKeepingFocus();
+        return;
+      }
+      const parsedPools = [];
+      const seenPoolLabels = new Set();
+      for (const poolDraft of state.streetLifePools) {
+        if (CampaignModal.#PoolLabelForbiddenPattern.test(poolDraft.label)) {
+          state.errorMessage = CampaignModal.#Errors.PoolLabelChars;
+          this.#renderKeepingFocus();
+          return;
+        }
+        const trimmedLabel = poolDraft.label.trim();
+        if (trimmedLabel.length === CampaignModal.#ZeroLength) {
+          state.errorMessage = CampaignModal.#Errors.PoolLabelRequired;
+          this.#renderKeepingFocus();
+          return;
+        }
+        if (Array.from(trimmedLabel).length > CampaignModal.#Defaults.MaxPoolLabelLength) {
+          state.errorMessage = CampaignModal.#Errors.PoolLabelLength;
+          this.#renderKeepingFocus();
+          return;
+        }
+        const foldedLabel = trimmedLabel.toLowerCase();
+        if (foldedLabel === CampaignModal.#NonePoolLabel) {
+          state.errorMessage = CampaignModal.#Errors.PoolLabelNone;
+          this.#renderKeepingFocus();
+          return;
+        }
+        if (seenPoolLabels.has(foldedLabel)) {
+          state.errorMessage = `${CampaignModal.#Errors.PoolLabelDuplicatePrefix}${trimmedLabel}`;
+          this.#renderKeepingFocus();
+          return;
+        }
+        seenPoolLabels.add(foldedLabel);
+
+        const rawLines = poolDraft.linesText.split(CampaignModal.#LineBreakPattern);
+        const parsedLines = [];
+        const seenPoolLines = new Set();
+        for (const rawLine of rawLines) {
+          const trimmedLine = rawLine.trim();
+          if (trimmedLine.length === CampaignModal.#ZeroLength) {
+            continue;
+          }
+          if (CampaignModal.#ForbiddenPattern.test(rawLine)) {
+            state.errorMessage = CampaignModal.#Errors.PoolLineChars;
+            this.#renderKeepingFocus();
+            return;
+          }
+          if (Array.from(trimmedLine).length > CampaignModal.#Defaults.MaxLineLength) {
+            state.errorMessage = CampaignModal.#Errors.PoolLineLength;
+            this.#renderKeepingFocus();
+            return;
+          }
+          const foldedLine = trimmedLine.toLowerCase();
+          if (seenPoolLines.has(foldedLine)) {
+            continue;
+          }
+          seenPoolLines.add(foldedLine);
+          parsedLines.push(trimmedLine);
+        }
+        if (parsedLines.length === CampaignModal.#ZeroLength) {
+          state.errorMessage = CampaignModal.#Errors.PoolLinesRequired;
+          this.#renderKeepingFocus();
+          return;
+        }
+        if (parsedLines.length > CampaignModal.#Defaults.MaxLinesPerPool) {
+          state.errorMessage = CampaignModal.#Errors.PoolLinesTooMany;
+          this.#renderKeepingFocus();
+          return;
+        }
+        parsedPools.push({
+          label: trimmedLabel,
+          setting: CampaignModal.#PoolSettingSet.has(poolDraft.setting)
+            ? poolDraft.setting
+            : CampaignModal.#PoolSetting.Outdoors,
+          lines: parsedLines,
+        });
+      }
+
       const payload = {
         title: trimmedTitle,
         premise: state.values.premise,
@@ -1714,6 +2152,7 @@ export class CampaignModal {
         prosePov: state.values.prosePov,
         proseTense: state.values.proseTense,
         contentCeiling: state.values.contentCeiling,
+        ambienceCadence: state.values.ambienceCadence,
         refusalPolicy: state.values.refusalPolicy,
         directorInitiative: state.values.directorInitiative,
         proseSample: state.values.proseSample,
@@ -1722,6 +2161,9 @@ export class CampaignModal {
         autoAdvanceClock: state.values.autoAdvanceClock,
         scribeInterval,
       };
+      if (isEdit || state.poolsCustomized || parsedPools.length > CampaignModal.#ZeroLength) {
+        payload.streetLifePools = parsedPools;
+      }
       if (!isSolo) {
         if (state.values.brainAutoApply === CampaignModal.#BrainAutoApplyMode.Auto) {
           payload.brainAutoApply = true;
@@ -1813,11 +2255,85 @@ export class CampaignModal {
 
     card.append(header, body, footer);
     backdrop.append(card);
-    this.#modalRoot.replaceChildren(backdrop);
+    this.#backdropElement = ModalLayer.mount(this.#modalRoot, this.#backdropElement, backdrop);
 
     if (initialFocus && !isBusy && typeof titleInput.focus === CampaignModal.#ValueType.Function) {
       titleInput.focus();
     }
+  }
+
+  /**
+   * @param {unknown} options
+   * @param {ReadonlySet<string>} allowedKeys
+   * @param {string} invalidObjectMessage
+   * @param {string} unknownKeyPrefix
+   * @returns {void}
+   * @throws {TypeError}
+   */
+  static #assertPlainOptions(options, allowedKeys, invalidObjectMessage, unknownKeyPrefix) {
+    if (options === null || typeof options !== CampaignModal.#ValueType.Object || Array.isArray(options)) {
+      throw new TypeError(invalidObjectMessage);
+    }
+    const prototype = Object.getPrototypeOf(options);
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw new TypeError(invalidObjectMessage);
+    }
+    for (const key of Reflect.ownKeys(options)) {
+      if (typeof key === CampaignModal.#ValueType.Symbol || !allowedKeys.has(key)) {
+        throw new TypeError(`${unknownKeyPrefix}${String(key)}`);
+      }
+    }
+  }
+
+  /**
+   * @param {unknown} rawPools
+   * @returns {Array<{label: string, setting: string, linesText: string}>}
+   */
+  static #poolsToDraft(rawPools) {
+    if (!Array.isArray(rawPools)) {
+      return [];
+    }
+    const mapped = [];
+    for (const pool of rawPools) {
+      if (pool === null || typeof pool !== CampaignModal.#ValueType.Object) {
+        continue;
+      }
+      const label = typeof pool.label === CampaignModal.#ValueType.String
+        ? pool.label
+        : CampaignModal.#Empty;
+      const setting = CampaignModal.#PoolSettingSet.has(pool.setting)
+        ? pool.setting
+        : CampaignModal.#PoolSetting.Outdoors;
+      const linesText = Array.isArray(pool.lines)
+        ? pool.lines
+          .filter((line) => typeof line === CampaignModal.#ValueType.String)
+          .join(CampaignModal.#Newline)
+        : CampaignModal.#Empty;
+      mapped.push({ label, setting, linesText });
+    }
+    return mapped;
+  }
+
+  /**
+   * @param {unknown} sets
+   * @param {string} setKey
+   * @returns {ReadonlyArray<object>}
+   */
+  static #findWorldDefaultPools(sets, setKey) {
+    if (
+      !Array.isArray(sets) ||
+      typeof setKey !== CampaignModal.#ValueType.String ||
+      setKey === CampaignModal.#Empty
+    ) {
+      return [];
+    }
+    const matched = sets.find(
+      (candidate) => candidate !== null && typeof candidate === CampaignModal.#ValueType.Object && candidate.key === setKey,
+    );
+    if (matched === undefined || !Array.isArray(matched.pools)) {
+      return [];
+    }
+    return matched.pools;
   }
 
   /**

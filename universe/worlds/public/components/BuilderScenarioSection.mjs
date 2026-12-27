@@ -92,6 +92,7 @@ export class BuilderScenarioSection {
       ModelSlotPrefix: 'builder-model-slot-',
       WorldDefault: 'builder-world-default',
       WorldVariantPrefix: 'builder-world-variant-',
+      AmbienceCadence: 'builder-scenario-ambience-cadence',
     }),
     CadenceFields: Object.freeze([
       Object.freeze({ key: 'scribeInterval', label: 'Scribe interval (turns, 0 = off)', placeholder: 'Default from settings' }),
@@ -167,6 +168,8 @@ export class BuilderScenarioSection {
       ScenarioGeneratedSuccess: 'Generated scenario and story hooks.',
       WorldDefaultLabel: 'World default',
       LoadingWorldDefaults: 'Loading world defaults...',
+      AmbienceCadenceLabel: 'Ambience',
+      AmbienceCadenceHint: 'Steady keeps background life moving on every beat/scene turn.',
     }),
     Errors: Object.freeze({
       Options: 'BuilderScenarioSection options must be a plain object.',
@@ -317,6 +320,9 @@ export class BuilderScenarioSection {
     );
     coreCard.append(coreTopGrid);
 
+    const worldGrid = this.#documentRef.createElement(cfg.Tag.Div);
+    worldGrid.className = cfg.Css.GridTwo;
+
     if (typeof this.#api.getWorldDefaultSets === cfg.ValueType.Function) {
       if (this.#worldSets === null && !this.#worldSetsLoading && !this.#worldSetsFailed) {
         const controller = new AbortController();
@@ -351,8 +357,6 @@ export class BuilderScenarioSection {
         })();
       }
 
-      const worldGrid = this.#documentRef.createElement(cfg.Tag.Div);
-      worldGrid.className = cfg.Css.GridTwo;
       if (this.#worldSetsLoading) {
         worldGrid.append(
           this.#createField(cfg.Text.WorldDefaultLabel, this.#createHint(cfg.Text.LoadingWorldDefaults)),
@@ -389,8 +393,28 @@ export class BuilderScenarioSection {
           worldGrid.append(this.#createField(heading.label, variantSelect));
         }
       }
-      coreCard.append(worldGrid);
     }
+
+    const ambienceCadenceField = this.#createField(
+      cfg.Text.AmbienceCadenceLabel,
+      this.#createSelect({
+        id: cfg.Ids.AmbienceCadence,
+        value: draft.scenario.ambienceCadence ?? BuilderDraftState.AmbienceCadence.Occasional,
+        options: BuilderDraftState.AmbienceCadenceOptions,
+        disabled: isBusy,
+        /**
+         * @param {string} nextVal
+         * @returns {void}
+         */
+        onChange: (nextVal) => {
+          draft.scenario.ambienceCadence = nextVal;
+          this.#onDraftMutated();
+        },
+      }),
+    );
+    ambienceCadenceField.append(this.#createHint(cfg.Text.AmbienceCadenceHint));
+    worldGrid.append(ambienceCadenceField);
+    coreCard.append(worldGrid);
 
     const premiseInput = this.#createTextControl({
       id: cfg.Ids.Premise,

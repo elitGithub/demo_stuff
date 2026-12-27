@@ -25,6 +25,8 @@ export class InspectorDrawer {
   static #BrainStopId = 'brain-stop';
   static #SettingsTabId = 'settings';
   static #SoloCampaignType = 'solo';
+  static #EscapeKey = 'Escape';
+  static #OverlayCallbackTypeError = 'callbacks.isOverlayAboveDrawerOpen must be null or a function.';
   static #BrainNoCampaignMessage = 'Select or create a campaign to see its brain.';
   static #GlossaryNoCampaignMessage = 'Select or create a campaign to manage world lore and story hooks.';
   static #EncountersNoCampaignMessage = 'Select or create a campaign to manage encounters.';
@@ -1339,6 +1341,13 @@ export class InspectorDrawer {
     if (callbacks === null || typeof callbacks !== 'object') {
       throw new TypeError('InspectorDrawer callbacks object is required.');
     }
+    if (
+      callbacks.isOverlayAboveDrawerOpen !== undefined &&
+      callbacks.isOverlayAboveDrawerOpen !== null &&
+      typeof callbacks.isOverlayAboveDrawerOpen !== InspectorDrawer.#WorldStateUi.FunctionType
+    ) {
+      throw new TypeError(InspectorDrawer.#OverlayCallbackTypeError);
+    }
     this.#drawerElement = drawerElement;
     this.#backdropElement = backdropElement;
     this.#modalRoot = modalRoot !== null && typeof modalRoot === InspectorDrawer.#WorldStateUi.ObjectType
@@ -1476,7 +1485,10 @@ export class InspectorDrawer {
       }
       if (this.#escapeHandler === null && this.#documentRef !== null && typeof this.#documentRef.addEventListener === 'function') {
         this.#escapeHandler = (event) => {
-          if (event.key === 'Escape' && this.#isOpen) {
+          if (event.defaultPrevented) {
+            return;
+          }
+          if (event.key === InspectorDrawer.#EscapeKey && this.#isOpen) {
             if (
               typeof this.#callbacks.isConfirmOpen === InspectorDrawer.#WorldStateUi.FunctionType &&
               this.#callbacks.isConfirmOpen()
@@ -1493,13 +1505,22 @@ export class InspectorDrawer {
               if (this.#migrationState.applying) {
                 return;
               }
+              event.preventDefault();
               this.#closeMigrationModal();
               this.render();
               return;
             }
             if (this.#relationsSubTab.handleEscape()) {
+              event.preventDefault();
               return;
             }
+            if (
+              typeof this.#callbacks.isOverlayAboveDrawerOpen === InspectorDrawer.#WorldStateUi.FunctionType &&
+              this.#callbacks.isOverlayAboveDrawerOpen()
+            ) {
+              return;
+            }
+            event.preventDefault();
             this.setOpen(false);
           }
         };

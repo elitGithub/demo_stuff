@@ -334,6 +334,8 @@ export class Router {
       CampaignModelSettings.Settings.SamplingKey,
       SqliteStore.Settings.WorldDefaultKey,
       SqliteStore.Settings.WorldDefaultVariantsKey,
+      SqliteStore.Settings.AmbienceCadenceKey,
+      SqliteStore.Settings.StreetLifePoolsKey,
     ]),
     Status: Object.freeze({
       Ok: 200,
@@ -1965,6 +1967,8 @@ export class Router {
         }
         this.#sendJson(response, Router.#Solo.Status.Ok, {
           sets: this.#worldDefaults.list(),
+          openingDealCount: this.#worldDefaults.openingDealCount,
+          turnDealCount: this.#worldDefaults.turnDealCount,
         });
         return;
       }
@@ -2398,7 +2402,9 @@ export class Router {
                 body.sceneState !== undefined ||
                 body.playerCharacterId !== undefined ||
                 body[Router.#Solo.Field.EncounterConfig] !== undefined ||
-                body[Router.#Solo.Field.EncounterNpcPresence] !== undefined
+                body[Router.#Solo.Field.EncounterNpcPresence] !== undefined ||
+                body[SqliteStore.Settings.StreetLifePoolsKey] !== undefined ||
+                body[SqliteStore.Settings.AmbienceCadenceKey] !== undefined
               ) {
                 this.#requireIdleCampaign(campaignId);
               }
@@ -4973,6 +4979,7 @@ export class Router {
         ) {
           if (method === Router.#Solo.Method.Post) {
             this.#requireCampaign(campaignId);
+            this.#requireIdleCampaign(campaignId);
             const body = await Security.readJsonBody(request);
             this.#assertAllowedKeys(body, Router.#Solo.CopyWorldDefaultsKeys, Router.#Solo.Label.CopyWorldDefaults);
             this.#sendJson(

@@ -586,7 +586,7 @@ export class WorldsApi {
   }
 
   /**
-   * @param {Record<string, unknown> & {worldDefault?: string | null, worldDefaultVariants?: Record<string, string>}} payload
+   * @param {Record<string, unknown> & {contentCeiling?: string, worldDefault?: string | null, worldDefaultVariants?: Record<string, string>, ambienceCadence?: string, streetLifePools?: Array<{label: string, setting: string, lines: string[]}>}} payload
    * @param {{signal?: AbortSignal | null}} [options]
    * @returns {Promise<object>}
    * @throws {Error}
@@ -596,7 +596,7 @@ export class WorldsApi {
   }
 
   /**
-   * @param {Record<string, unknown>} payload
+   * @param {Record<string, unknown> & {contentCeiling?: string, ambienceCadence?: string, streetLifePools?: Array<{label: string, setting: string, lines: string[]}>}} payload
    * @param {{signal?: AbortSignal | null}} [options]
    * @returns {Promise<{campaign: object, characters: Array<object>, glossaryCount: number, hookCount?: number, encounterNpcCount: number, openingTurnCount: number, hasOpeningTurn: boolean, skippedWorldDefaultHeadings: string[]}>}
    * @throws {Error}
@@ -610,7 +610,7 @@ export class WorldsApi {
 
   /**
    * @param {string} campaignId
-   * @param {Record<string, unknown> & {worldDefault?: string | null}} patch
+   * @param {Record<string, unknown> & {contentCeiling?: string, worldDefault?: string | null, ambienceCadence?: string, streetLifePools?: Array<{label: string, setting: string, lines: string[]}>}} patch
    * @param {{signal?: AbortSignal | null}} [options]
    * @returns {Promise<object>}
    * @throws {Error}
@@ -637,7 +637,7 @@ export class WorldsApi {
 
   /**
    * @param {{signal?: AbortSignal | null}} [options]
-   * @returns {Promise<{sets: Array<object>}>}
+   * @returns {Promise<{sets: Array<object>, openingDealCount: number, turnDealCount: number}>}
    * @throws {Error}
    */
   async getWorldDefaultSets({ signal = null } = {}) {
@@ -1724,7 +1724,7 @@ export class WorldsApi {
   /**
    * @param {string} campaignId
    * @param {{signal?: AbortSignal | null}} [options]
-   * @returns {Promise<{copied: number, skippedWorldDefaultHeadings: string[]}>}
+   * @returns {Promise<{copied: number, skippedWorldDefaultHeadings: string[], poolsCopied: number, campaign: object}>}
    * @throws {Error}
    */
   async copyWorldDefaults(campaignId, { signal = null } = {}) {

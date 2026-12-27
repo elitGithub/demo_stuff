@@ -5011,3 +5011,144 @@ describe('Director initiative UI (Builder)', () => {
     }
   });
 });
+
+const AmbienceAndExplicitBuilderSuite = Object.freeze({
+  Zero: 0,
+  One: 1,
+  Six: 6,
+  BogusCadence: 'always',
+  ExplicitOpenLabel: 'Explicit (world-driven)',
+  AmbienceLabels: Object.freeze(['Off', 'Occasional', 'Steady']),
+  AmbienceHint: 'Steady keeps background life moving on every beat/scene turn.',
+  DraftTitle: 'Everyday Ecstasy Builder',
+  DraftPremise: 'An open-plan downtown office where ambient life never stalls.',
+  DraftLocation: 'Softward Inc., Frost\'s office',
+  ModernSetKey: 'modern_day',
+  Selector: Object.freeze({
+    ContentCeiling: '#builder-scenario-content-ceiling',
+    AmbienceCadence: '#builder-scenario-ambience-cadence',
+    WorldDefault: '#builder-world-default',
+    OptionTag: 'option',
+    Hint: '.field-hint',
+  }),
+});
+
+describe('Ambience cadence & Explicit (world-driven) UI (Builder)', () => {
+  it('exposes 4th ceiling and Ambience select (including bare mount without getWorldDefaultSets), round-trips draft persistence, and launches wizard payload', async () => {
+    const suite = AmbienceAndExplicitBuilderSuite;
+
+    const emptyDraft = BuilderDraftState.createEmptyDraft();
+    assert.equal(emptyDraft.scenario.ambienceCadence, BuilderDraftState.AmbienceCadence.Occasional);
+
+    const bogusNormalized = BuilderDraftState.normalizeDraft({
+      scenario: { ambienceCadence: suite.BogusCadence },
+    });
+    assert.equal(bogusNormalized.scenario.ambienceCadence, BuilderDraftState.AmbienceCadence.Occasional);
+
+    const legacyMapped = BuilderDraftState.fromLegacyDraft({
+      step: suite.One,
+      scenario: {
+        contentCeiling: BuilderDraftState.ContentCeiling.ExplicitOpen,
+        ambienceCadence: BuilderDraftState.AmbienceCadence.Steady,
+      },
+    });
+    assert.equal(legacyMapped.draft.scenario.contentCeiling, BuilderDraftState.ContentCeiling.ExplicitOpen);
+    assert.equal(legacyMapped.draft.scenario.ambienceCadence, BuilderDraftState.AmbienceCadence.Steady);
+
+    let bareMutations = suite.Zero;
+    const bareEnv = createFakeDom();
+    const bareContainer = bareEnv.documentRef.createElement(WorldDefaultSuite.DivTag);
+    bareEnv.documentRef.body.append(bareContainer);
+    const bareDraft = BuilderDraftState.createEmptyDraft();
+    const bareSection = new BuilderScenarioSection({
+      documentRef: bareEnv.documentRef,
+      api: {},
+      /**
+       * @returns {void}
+       */
+      onDraftMutated: () => {
+        bareMutations += suite.One;
+      },
+      /**
+       * @returns {void}
+       */
+      onRerender: () => {
+        bareSection.render(bareContainer, bareDraft);
+      },
+    });
+    try {
+      bareSection.render(bareContainer, bareDraft);
+      assert.equal(bareContainer.querySelector(suite.Selector.WorldDefault), null);
+      const ceilingSelect = bareContainer.querySelector(suite.Selector.ContentCeiling);
+      const ambienceSelect = bareContainer.querySelector(suite.Selector.AmbienceCadence);
+      assert.notEqual(ceilingSelect, null);
+      assert.notEqual(ambienceSelect, null);
+      const ceilingLabels = ceilingSelect
+        .querySelectorAll(suite.Selector.OptionTag)
+        .map((optionEl) => optionEl.textContent);
+      assert.equal(ceilingLabels.includes(suite.ExplicitOpenLabel), true);
+      assert.deepEqual(
+        ambienceSelect.querySelectorAll(suite.Selector.OptionTag).map((optionEl) => optionEl.textContent),
+        suite.AmbienceLabels,
+      );
+      assert.equal(ambienceSelect.value, BuilderDraftState.AmbienceCadence.Occasional);
+      assert.equal(ambienceSelect.parentNode.querySelector(suite.Selector.Hint).textContent, suite.AmbienceHint);
+
+      chooseOption(ceilingSelect, BuilderDraftState.ContentCeiling.ExplicitOpen);
+      chooseOption(ambienceSelect, BuilderDraftState.AmbienceCadence.Steady);
+      assert.equal(bareDraft.scenario.contentCeiling, BuilderDraftState.ContentCeiling.ExplicitOpen);
+      assert.equal(bareDraft.scenario.ambienceCadence, BuilderDraftState.AmbienceCadence.Steady);
+      assert.equal(bareMutations, suite.One + suite.One);
+
+      bareSection.render(bareContainer, bareDraft, { disabled: true });
+      assert.equal(bareContainer.querySelector(suite.Selector.AmbienceCadence).disabled, true);
+    } finally {
+      bareSection.destroy();
+    }
+
+    const sets = JSON.parse(JSON.stringify(new WorldDefaults().list()));
+    const withDefaults = mountScenarioSection({ getWorldDefaultSets: async () => ({ sets }) }, () => {});
+    try {
+      withDefaults.render();
+      await waitUntil(() => withDefaults.container.querySelector(suite.Selector.WorldDefault) !== null);
+      assert.notEqual(withDefaults.container.querySelector(suite.Selector.AmbienceCadence), null);
+    } finally {
+      withDefaults.section.destroy();
+    }
+
+    const store = new SqliteStore(Fixtures.MemoryDbPath);
+    try {
+      const draft = BuilderDraftState.createEmptyDraft({
+        campaignType: BuilderDraftState.CampaignType.Solo,
+      });
+      draft.scenario.title = suite.DraftTitle;
+      draft.scenario.premise = suite.DraftPremise;
+      draft.scenario.contentCeiling = BuilderDraftState.ContentCeiling.ExplicitOpen;
+      draft.scenario.ambienceCadence = BuilderDraftState.AmbienceCadence.Steady;
+      draft.worldDefault = suite.ModernSetKey;
+      draft.opening.location = suite.DraftLocation;
+
+      const savedDraft = store.createBuilderDraft({
+        title: draft.scenario.title,
+        campaignType: draft.campaignType,
+        activeSection: BuilderDraftState.Section.Scenario,
+        draft,
+      });
+      const reloadedDraft = BuilderDraftState.normalizeDraft(store.getBuilderDraft(savedDraft.id).draft);
+      assert.equal(reloadedDraft.scenario.contentCeiling, BuilderDraftState.ContentCeiling.ExplicitOpen);
+      assert.equal(reloadedDraft.scenario.ambienceCadence, BuilderDraftState.AmbienceCadence.Steady);
+
+      const payload = BuilderDraftState.toWizardPayload(reloadedDraft);
+      assert.equal(payload.contentCeiling, BuilderDraftState.ContentCeiling.ExplicitOpen);
+      assert.equal(payload.ambienceCadence, BuilderDraftState.AmbienceCadence.Steady);
+
+      const created = store.createCampaignFromWizard(payload);
+      const persisted = store.getCampaign(created.campaign.id);
+      assert.equal(persisted.contentCeiling, BuilderDraftState.ContentCeiling.ExplicitOpen);
+      assert.equal(persisted.ambienceCadence, BuilderDraftState.AmbienceCadence.Steady);
+      assert.equal(persisted.streetLifePools.length, suite.Six);
+    } finally {
+      store.close();
+    }
+  });
+});

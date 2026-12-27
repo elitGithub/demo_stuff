@@ -83,12 +83,26 @@ export class BuilderDraftState {
     FadeToBlack: 'fade_to_black',
     Sensual: 'sensual',
     Explicit: 'explicit',
+    ExplicitOpen: 'explicit_open',
   });
 
   static ContentCeilingOptions = Object.freeze([
     Object.freeze({ value: BuilderDraftState.ContentCeiling.FadeToBlack, label: 'Fade to black' }),
     Object.freeze({ value: BuilderDraftState.ContentCeiling.Sensual, label: 'Sensual (non-graphic)' }),
     Object.freeze({ value: BuilderDraftState.ContentCeiling.Explicit, label: 'Explicit (player-led)' }),
+    Object.freeze({ value: BuilderDraftState.ContentCeiling.ExplicitOpen, label: 'Explicit (world-driven)' }),
+  ]);
+
+  static AmbienceCadence = Object.freeze({
+    Off: 'off',
+    Occasional: 'occasional',
+    Steady: 'steady',
+  });
+
+  static AmbienceCadenceOptions = Object.freeze([
+    Object.freeze({ value: BuilderDraftState.AmbienceCadence.Off, label: 'Off' }),
+    Object.freeze({ value: BuilderDraftState.AmbienceCadence.Occasional, label: 'Occasional' }),
+    Object.freeze({ value: BuilderDraftState.AmbienceCadence.Steady, label: 'Steady' }),
   ]);
 
   static RefusalPolicy = Object.freeze({
@@ -519,6 +533,7 @@ export class BuilderDraftState {
     ProsePov: new Set(Object.values(BuilderDraftState.ProsePov)),
     ProseTense: new Set(Object.values(BuilderDraftState.ProseTense)),
     ContentCeiling: new Set(Object.values(BuilderDraftState.ContentCeiling)),
+    AmbienceCadence: new Set(Object.values(BuilderDraftState.AmbienceCadence)),
     RefusalPolicy: new Set(Object.values(BuilderDraftState.RefusalPolicy)),
     DirectorInitiative: new Set(Object.values(BuilderDraftState.DirectorInitiative)),
     OpeningMode: new Set(Object.values(BuilderDraftState.OpeningMode)),
@@ -725,6 +740,7 @@ export class BuilderDraftState {
         proseTense: BuilderDraftState.ProseTense.Past,
         proseSample: cfg.Empty,
         contentCeiling: BuilderDraftState.ContentCeiling.Sensual,
+        ambienceCadence: BuilderDraftState.AmbienceCadence.Occasional,
         refusalPolicy: BuilderDraftState.RefusalPolicy.NonExplicitThenFallback,
         directorInitiative: BuilderDraftState.DirectorInitiative.Balanced,
         hooks: [],
@@ -884,6 +900,9 @@ export class BuilderDraftState {
         contentCeiling: sets.ContentCeiling.has(src.contentCeiling)
           ? src.contentCeiling
           : BuilderDraftState.ContentCeiling.Sensual,
+        ambienceCadence: sets.AmbienceCadence.has(src.ambienceCadence)
+          ? src.ambienceCadence
+          : BuilderDraftState.AmbienceCadence.Occasional,
         refusalPolicy: sets.RefusalPolicy.has(src.refusalPolicy)
           ? src.refusalPolicy
           : BuilderDraftState.RefusalPolicy.NonExplicitThenFallback,
@@ -2058,6 +2077,9 @@ export class BuilderDraftState {
       proseTense: draft.scenario.proseTense,
       proseSample: draft.scenario.proseSample,
       contentCeiling: draft.scenario.contentCeiling,
+      ambienceCadence: sets.AmbienceCadence.has(draft.scenario.ambienceCadence)
+        ? draft.scenario.ambienceCadence
+        : BuilderDraftState.AmbienceCadence.Occasional,
       refusalPolicy: draft.scenario.refusalPolicy,
       directorInitiative: draft.scenario.directorInitiative,
       encounterConfig: encounterPayload,

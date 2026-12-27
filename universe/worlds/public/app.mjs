@@ -14,6 +14,7 @@ import { InspectorDrawer } from './components/InspectorDrawer.mjs';
 import { LibraryView } from './components/LibraryView.mjs';
 import { SceneImageModal } from './components/SceneImageModal.mjs';
 import { SceneRibbon } from './components/SceneRibbon.mjs';
+import { StoryReminderPanel } from './components/StoryReminderPanel.mjs';
 import { WorldDefaultChoices } from './components/WorldDefaultChoices.mjs';
 
 export class WorldsApp {
@@ -374,6 +375,12 @@ export class WorldsApp {
     NoCampaignError: 'No active campaign selected.',
   });
   static #ChatScrollBottomSelector = '#chat-scroll-bottom-btn';
+  static #Reminder = Object.freeze({
+    PanelSelector: '#story-reminder-panel',
+    SelectionBarSelector: '#chat-selection-bar',
+    ModalBackdropSelector: '.modal-backdrop',
+    MobileMediaQuery: '(max-width: 639px)',
+  });
   static #MobileMenu = Object.freeze({
     TopBarSelector: '#top-bar',
     MenuButtonSelector: '#top-bar-menu-btn',
@@ -431,6 +438,7 @@ export class WorldsApp {
   #chatView;
   #sceneRibbon;
   #composerBar;
+  #storyReminderPanel = null;
   #inspectorDrawer;
   #builderView = null;
   #libraryView = null;
@@ -501,6 +509,7 @@ export class WorldsApp {
   #resizeListener = null;
   #mobileMenuOpen = false;
   #mobileMenuKeydownListener = null;
+  #reminderKeydownListener = null;
 
   /**
    * @param {{api: WorldsApi, rootElement: HTMLElement, documentRef?: Document | null, windowRef?: Window | object | null, brainRefreshDebounceMs?: number, bookkeepingPollIntervalMs?: number, healthPollIntervalMs?: number, successAutoDismissMs?: number}} [options]
@@ -576,8 +585,10 @@ export class WorldsApp {
 
     const sceneRibbonContainer = this.#rootElement.querySelector('#scene-ribbon');
     const chatContainer = this.#rootElement.querySelector('#chat-view');
+    const chatSelectionBar = this.#rootElement.querySelector(WorldsApp.#Reminder.SelectionBarSelector);
     const chatScrollBottomBtn = this.#rootElement.querySelector(WorldsApp.#ChatScrollBottomSelector);
     const composerContainer = this.#rootElement.querySelector('#composer-bar');
+    const reminderPanelContainer = this.#rootElement.querySelector(WorldsApp.#Reminder.PanelSelector);
     const drawerElement = this.#rootElement.querySelector('#inspector-drawer');
     const backdropElement = this.#rootElement.querySelector('#drawer-backdrop');
     const modalRoot = this.#rootElement.querySelector('#modal-root');
@@ -873,14 +884,21 @@ export class WorldsApp {
       },
       /**
        * @param {string} campaignId
-       * @returns {Promise<{copied: number, skippedWorldDefaultHeadings: string[]}>}
+       * @returns {Promise<{copied: number, skippedWorldDefaultHeadings: string[], poolsCopied?: number, campaign?: object}>}
        * @throws {Error}
        */
       onCopyWorldDefaults: async (campaignId) => {
         const result = await this.#api.copyWorldDefaults(campaignId);
+        if (result && result.campaign) {
+          this.#applyUpdatedCampaign(result.campaign);
+        }
         await this.#refreshAfterGlossaryChange(campaignId);
         return result;
       },
+      onRequestConfirm: (confirmOptions) => {
+        this.#confirmModal.open(confirmOptions);
+      },
+      isConfirmOpen: () => this.#confirmModal.isOpen(),
       onSave: async (payload, existingCampaign) => {
         if (existingCampaign === null) {
           const created = await this.#api.createCampaign(payload);
@@ -911,6 +929,7 @@ export class WorldsApp {
            */
           onConfirm: async () => {
             const result = await this.#api.resetCampaign(targetCampaign.id);
+            this.#storyReminderPanel?.clearCampaign(targetCampaign.id);
             const doneText = `${copy.DonePrefix}${result.removedTurnCount}${copy.DoneSuffix}`;
             const names = result.rewrittenRelationshipCharacters;
             this.#setGlobalBanner(
@@ -940,6 +959,7 @@ export class WorldsApp {
           busyLabel: 'Deleting...',
           onConfirm: async () => {
             await this.#api.deleteCampaign(targetCampaign.id);
+            this.#storyReminderPanel?.clearCampaign(targetCampaign.id);
             this.#campaigns = this.#campaigns.filter((entry) => entry.id !== targetCampaign.id);
             this.#campaignsTotal = Math.max(0, this.#campaignsTotal - 1);
             if (this.#activeCampaignId === targetCampaign.id) {
@@ -962,6 +982,7 @@ export class WorldsApp {
                 this.#composerBar.clearEventSuggestion();
                 this.#composerBar.resetContinueOptions();
                 this.#syncComposerSuggestions();
+                this.#storyReminderPanel?.setCampaign(null);
                 this.#inspectorDrawer.setCampaign(null);
                 this.#renderTopBar();
               }
@@ -1131,10 +1152,56 @@ export class WorldsApp {
       },
     });
 
+    this.#storyReminderPanel = reminderPanelContainer !== null
+      ? new StoryReminderPanel({
+          container: reminderPanelContainer,
+          documentRef: this.#documentRef,
+          onAsk: async ({ question, quote, includeSecrets, exchanges, signal }) => {
+            const campaignId = this.#activeCampaignId;
+            if (campaignId === null) {
+              return null;
+            }
+            const loadSeq = this.#campaignLoadSeq;
+            const result = await this.#api.museRemind(campaignId, {
+              question,
+              quote,
+              includeSecrets,
+              exchanges,
+              signal,
+            });
+            if (this.#activeCampaignId !== campaignId || this.#campaignLoadSeq !== loadSeq) {
+              return null;
+            }
+            await this.#refreshHealth();
+            return result;
+          },
+          onJumpToTurn: async ({ turnId, turnSeq, beatId }) => {
+            await this.#jumpToTurn({
+              turnId,
+              turnSeq,
+              beatId,
+              closeReminderOnMobile: true,
+            });
+          },
+          onOpenChange: (isOpen) => {
+            this.#syncReminderKeydownListener(isOpen);
+          },
+          onHistoryChange: (hasHistory) => {
+            this.#composerBar?.setReminderHasHistory(hasHistory);
+          },
+        })
+      : null;
+
     this.#chatView = new ChatView({
       container: chatContainer,
       documentRef: this.#documentRef,
       scrollBottomButton: chatScrollBottomBtn,
+      selectionBarElement: chatSelectionBar,
+      onAskReminder: this.#storyReminderPanel !== null
+        ? (quote) => {
+            this.#storyReminderPanel.openWithQuote(quote);
+          }
+        : null,
       windowRef: this.#windowRef,
       avatarUrlBuilder,
       sceneImageUrlBuilder,
@@ -1205,6 +1272,7 @@ export class WorldsApp {
         }
         const editResult = await this.#api.editTurn(campaignId, turnId, { text, beatId });
         this.#chatView.replaceTurn(editResult.turn);
+        this.#storyReminderPanel?.invalidateTurnQuote(turnId);
         if (this.#activeCampaignId === campaignId) {
           this.#composerBar.clearDiscussion();
         }
@@ -1273,6 +1341,12 @@ export class WorldsApp {
               this.#chatView.removeLastTurns(
                 result.deletedUserTurnId === null ? WorldsApp.#One : WorldsApp.#Two,
               );
+              if (typeof result.deletedUserTurnId === WorldsApp.#ValueType.String) {
+                this.#storyReminderPanel?.invalidateTurnQuote(result.deletedUserTurnId);
+              }
+              if (typeof result.deletedAssistantTurnId === WorldsApp.#ValueType.String) {
+                this.#storyReminderPanel?.invalidateTurnQuote(result.deletedAssistantTurnId);
+              }
               if (this.#activeCampaignId === campaignId) {
                 this.#composerBar.clearDiscussion();
               }
@@ -1375,6 +1449,11 @@ export class WorldsApp {
         await this.#refreshHealth();
         return result;
       },
+      onOpenReminder: this.#storyReminderPanel !== null
+        ? () => {
+            this.#storyReminderPanel.open();
+          }
+        : null,
       onSuggestEvent: async (excludeThreadIds, { signal } = {}) => {
         const campaignId = this.#activeCampaignId;
         if (campaignId === null) {
@@ -1444,6 +1523,7 @@ export class WorldsApp {
           this.#avatarEditorModal.isOpen() ||
           this.#sceneImageModal.isOpen()
         ),
+        isOverlayAboveDrawerOpen: () => this.#storyReminderPanel?.isOpen() === true,
         onShowScene: (triggerElement = null) => {
           this.#openSceneImageModal({ triggerElement });
         },
@@ -2038,42 +2118,12 @@ export class WorldsApp {
          * @throws {Error}
          */
         onJumpToTurn: async ({ turnId, turnSeq, beatId }) => {
-          const campaignId = this.#activeCampaignId;
-          const loadSeq = this.#campaignLoadSeq;
-          if (campaignId === null) {
-            return;
-          }
-          if (!this.#chatView.hasTurn(turnId)) {
-            for (
-              let loadedPages = WorldsApp.#FindingJump.Zero;
-              loadedPages < WorldsApp.#FindingJump.MaxLoadPages &&
-              this.#turnsNextCursor !== null &&
-              !this.#chatView.hasTurn(turnId);
-              loadedPages += WorldsApp.#FindingJump.One
-            ) {
-              if (turnSeq !== null && this.#oldestTurnSeq !== null && this.#oldestTurnSeq <= turnSeq) {
-                break;
-              }
-              const loadedCount = await this.#loadEarlierTurnsPage();
-              if (this.#activeCampaignId !== campaignId || this.#campaignLoadSeq !== loadSeq) {
-                return;
-              }
-              if (loadedCount === WorldsApp.#FindingJump.Zero) {
-                break;
-              }
-            }
-          }
-          const jumped = this.#chatView.scrollToTurn(turnId, { beatId });
-          if (jumped) {
-            this.#inspectorDrawer.setOpen(false);
-          } else {
-            this.#setGlobalBanner(
-              turnSeq !== null
-                ? `${WorldsApp.#FindingJump.EarlierNoticePrefix}${turnSeq}${WorldsApp.#FindingJump.EarlierNoticeSuffix}`
-                : WorldsApp.#FindingJump.MissingTurnNotice,
-              WorldsApp.#FindingJump.InfoLevel,
-            );
-          }
+          await this.#jumpToTurn({
+            turnId,
+            turnSeq,
+            beatId,
+            closeInspector: true,
+          });
         },
         /**
          * @param {number} openTotal
@@ -2754,6 +2804,8 @@ export class WorldsApp {
   destroy() {
     this.#destroyed = true;
     this.#setMobileMenuOpen(false);
+    this.#syncReminderKeydownListener(false);
+    this.#storyReminderPanel?.destroy();
     this.#cancelGlobalBannerAutoDismiss();
     this.#composerBar.destroy();
     this.#inspectorDrawer.destroy();
@@ -2818,6 +2870,7 @@ export class WorldsApp {
           event.key !== WorldsApp.#MobileMenu.EscapeKey ||
           event.defaultPrevented ||
           (this.#modalRoot?.children.length ?? WorldsApp.#Zero) > WorldsApp.#Zero ||
+          this.#storyReminderPanel?.isOpen() === true ||
           this.#inspectorDrawer.isOpen() ||
           this.#chatView.isLightboxOpen()
         ) {
@@ -2848,6 +2901,103 @@ export class WorldsApp {
     }
     if (restoreFocus) {
       this.#topBarMenuBtn?.focus?.();
+    }
+  }
+
+  /**
+   * @param {boolean} isOpen
+   * @returns {void}
+   */
+  #syncReminderKeydownListener(isOpen) {
+    if (
+      isOpen &&
+      this.#reminderKeydownListener === null &&
+      typeof this.#documentRef?.addEventListener === WorldsApp.#ValueType.Function
+    ) {
+      this.#reminderKeydownListener = (event) => {
+        if (
+          event.key !== WorldsApp.#MobileMenu.EscapeKey ||
+          event.defaultPrevented ||
+          this.#storyReminderPanel?.isOpen() !== true ||
+          (this.#modalRoot?.children.length ?? WorldsApp.#Zero) > WorldsApp.#Zero ||
+          this.#chatView.isLightboxOpen() ||
+          this.#documentRef?.querySelector?.(WorldsApp.#Reminder.ModalBackdropSelector) !== null
+        ) {
+          return;
+        }
+        event.preventDefault();
+        this.#storyReminderPanel.setOpen(false);
+      };
+      this.#documentRef.addEventListener(
+        WorldsApp.#MobileMenu.KeydownEvent,
+        this.#reminderKeydownListener,
+      );
+    } else if (!isOpen && this.#reminderKeydownListener !== null) {
+      if (typeof this.#documentRef?.removeEventListener === WorldsApp.#ValueType.Function) {
+        this.#documentRef.removeEventListener(
+          WorldsApp.#MobileMenu.KeydownEvent,
+          this.#reminderKeydownListener,
+        );
+      }
+      this.#reminderKeydownListener = null;
+    }
+  }
+
+  /**
+   * @param {{turnId: string, turnSeq: number | null, beatId: string | null, closeInspector?: boolean, closeReminderOnMobile?: boolean}} target
+   * @returns {Promise<void>}
+   * @throws {Error}
+   */
+  async #jumpToTurn({
+    turnId,
+    turnSeq,
+    beatId,
+    closeInspector = false,
+    closeReminderOnMobile = false,
+  }) {
+    const campaignId = this.#activeCampaignId;
+    const loadSeq = this.#campaignLoadSeq;
+    if (campaignId === null) {
+      return;
+    }
+    if (!this.#chatView.hasTurn(turnId)) {
+      for (
+        let loadedPages = WorldsApp.#FindingJump.Zero;
+        loadedPages < WorldsApp.#FindingJump.MaxLoadPages &&
+        this.#turnsNextCursor !== null &&
+        !this.#chatView.hasTurn(turnId);
+        loadedPages += WorldsApp.#FindingJump.One
+      ) {
+        if (turnSeq !== null && this.#oldestTurnSeq !== null && this.#oldestTurnSeq <= turnSeq) {
+          break;
+        }
+        const loadedCount = await this.#loadEarlierTurnsPage();
+        if (this.#activeCampaignId !== campaignId || this.#campaignLoadSeq !== loadSeq) {
+          return;
+        }
+        if (loadedCount === WorldsApp.#FindingJump.Zero) {
+          break;
+        }
+      }
+    }
+    const jumped = this.#chatView.scrollToTurn(turnId, { beatId });
+    if (jumped) {
+      if (closeInspector) {
+        this.#inspectorDrawer.setOpen(false);
+      }
+      if (
+        closeReminderOnMobile &&
+        this.#windowRef?.matchMedia?.(WorldsApp.#Reminder.MobileMediaQuery)?.matches === true
+      ) {
+        this.#storyReminderPanel?.setOpen(false);
+      }
+    } else {
+      this.#setGlobalBanner(
+        turnSeq !== null
+          ? `${WorldsApp.#FindingJump.EarlierNoticePrefix}${turnSeq}${WorldsApp.#FindingJump.EarlierNoticeSuffix}`
+          : WorldsApp.#FindingJump.MissingTurnNotice,
+        WorldsApp.#FindingJump.InfoLevel,
+      );
     }
   }
 
@@ -3169,6 +3319,7 @@ export class WorldsApp {
         this.#writePinnedCampaignId(null);
         this.#chatView.setCampaignActive(false);
         this.#composerBar.setCampaignActive(false);
+        this.#storyReminderPanel?.setCampaign(null);
         this.#inspectorDrawer.setCampaign(null);
       }
     } catch (bootError) {
@@ -3242,6 +3393,7 @@ export class WorldsApp {
     this.#composerBar.resetContinueOptions();
     this.#composerBar.setAlert(null);
     this.#syncComposerSuggestions();
+    this.#storyReminderPanel?.setCampaign(activeCampaign?.id ?? null);
     this.#inspectorDrawer.setCampaign(activeCampaign, { resetDraft: true, skipEncounterLoad: true });
     this.#renderTopBar();
 
@@ -3696,6 +3848,7 @@ export class WorldsApp {
     if (targetView === viewSpec.Library) {
       this.#activeWorkspaceView = viewSpec.Library;
       this.#sceneImageModal.close({ restoreFocus: false });
+      this.#storyReminderPanel?.setOpen(false);
       this.#inspectorDrawer.setOpen(false);
       this.#workspaceGrid?.classList.add(viewSpec.HiddenClass);
       this.#builderViewContainer?.classList.add(viewSpec.HiddenClass);
@@ -3708,6 +3861,7 @@ export class WorldsApp {
     if (targetView === viewSpec.Builder && this.#builderView !== null) {
       this.#activeWorkspaceView = viewSpec.Builder;
       this.#sceneImageModal.close({ restoreFocus: false });
+      this.#storyReminderPanel?.setOpen(false);
       this.#inspectorDrawer.setOpen(false);
       this.#workspaceGrid?.classList.add(viewSpec.HiddenClass);
       this.#libraryViewContainer?.classList.add(viewSpec.HiddenClass);
@@ -5266,6 +5420,7 @@ export class WorldsApp {
         this.#chatView.resetBeatRegenerating();
       },
       onCommitted: (data) => {
+        this.#storyReminderPanel?.invalidateTurnQuote(target.turnId);
         if (data?.assistantTurn) {
           this.#chatView.commitBeatRegenerating(data.assistantTurn);
         } else {
@@ -5309,6 +5464,7 @@ export class WorldsApp {
       ? this.#activeCharacters.find((character) => character.id === campaign.playerCharacterId && !character.archived) ?? null
       : null;
     const previewBeats = regenerating || continueScene ? null : this.#composerBar.getPreviewForText(text);
+    const previousLastTurnId = regenerating ? this.#chatView.getLastTurnId() : null;
 
     await this.#runSseStreamLifecycle({
       campaignId,
@@ -5344,6 +5500,9 @@ export class WorldsApp {
         this.#chatView.resetStreamFromBeat(data?.beatIndex);
       },
       onCommitted: (data) => {
+        if (regenerating && previousLastTurnId !== null) {
+          this.#storyReminderPanel?.invalidateTurnQuote(previousLastTurnId);
+        }
         if (data?.assistantTurn) {
           this.#chatView.commitStream({
             userTurn: data.userTurn ?? null,
@@ -5391,6 +5550,7 @@ export class WorldsApp {
     this.#composerBar.clearPlayerSuggestions();
     this.#composerBar.clearEventSuggestion();
     this.#composerBar.setStreaming(true);
+    this.#storyReminderPanel?.setExternalBusy(true);
     this.#composerBar.setAlert(null);
     this.#composerBar.setPhase(initialPhase);
     this.#renderTopBar();
@@ -5519,6 +5679,7 @@ export class WorldsApp {
       this.#activeTurnController = null;
       if (this.#activeCampaignId === campaignId && turnLoadSeq === this.#campaignLoadSeq) {
         this.#composerBar.setStreaming(false);
+        this.#storyReminderPanel?.setExternalBusy(false);
         this.#composerBar.setPhase(null);
       }
       this.#renderTopBar();

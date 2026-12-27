@@ -3,7 +3,7 @@
 Date: 2026-12-26
 Design spec: `docs/superpowers/specs/2026-12-26-story-reminder-assistant-design.md` (Draft 2, Approved 2026-12-26)
 Scope: `universe/worlds`
-Status: Approved (2026-12-27); Task 1 Done (`fc08a3f` + Fix Rounds 1–2 ready); Task 2 In Progress; Task 3 Pending
+Status: Done (2026-12-27) — Task 1 Done (`fc08a3f`, `311f599`); Task 2 Done (`311f599`); Task 3 Done / Commit-ready (`0H/0M/0L/0N` on `Gemini Carbon (High)` scoped re-review after Fix Round 1; `0` audit hits; `ui` 650/650, `flashback-ui` 13/13, `beat-regenerate-ui` 4/4, `library-ui` 15/15, `builder-ui` 27/27, `http` 169/169; live scratch-server browser smoke check skipped because `src/config.mjs` has no DB-path env override without banned inline bootstrap)
 
 ---
 

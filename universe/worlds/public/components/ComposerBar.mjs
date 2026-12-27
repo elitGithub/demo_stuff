@@ -60,6 +60,7 @@ export class ComposerBar {
     EventDismissButton: 'composer-event-dismiss-btn',
     EventUseButton: 'composer-event-use-btn',
     DiscussButton: 'composer-discuss-btn',
+    RemindButton: 'composer-remind-btn',
     DiscussPanel: 'composer-discuss',
     DiscussInput: 'composer-discuss-input',
     DiscussMoveButton: 'composer-discuss-move-btn',
@@ -83,6 +84,8 @@ export class ComposerBar {
     BtnSecondary: 'btn btn-secondary',
     BtnSecondaryCompact: 'btn btn-secondary btn-compact',
     BtnSecondaryCompactLoading: 'btn btn-secondary btn-compact is-loading',
+    RemindButton: 'btn btn-secondary btn-compact composer-remind-btn',
+    RemindButtonActive: 'btn btn-secondary btn-compact composer-remind-btn is-active',
     BtnPrimary: 'btn btn-primary',
     BtnPrimaryLoading: 'btn btn-primary is-loading',
     BtnPrimaryCompact: 'btn btn-primary btn-compact',
@@ -185,6 +188,7 @@ export class ComposerBar {
     EventEmptyInitial: 'No open hooks or story threads to suggest yet.',
     EventEmptyExhausted: 'No more open hooks or story threads to suggest.',
     Discuss: 'Talk it over',
+    Remind: 'Remind me',
     DiscussMoveAlong: 'Move this along',
     DiscussAsk: 'Ask',
     DiscussPlaceholder: 'Ask about the scene, or leave empty',
@@ -240,6 +244,7 @@ export class ComposerBar {
     SuggestRepliesCallbackType: 'onSuggestReplies must be null or a function.',
     SuggestEventCallbackType: 'onSuggestEvent must be null or a function.',
     DiscussCallbackType: 'onDiscuss must be null or a function.',
+    OpenReminderCallbackType: 'onOpenReminder must be null or a function.',
     StartFlashbackCallbackType: 'onStartFlashback must be null or a function.',
     MobileToolsCallbackType: 'onMobileToolsOpenChange must be null or a function.',
     FlashbackLocationRequired: 'Location is required to start a flashback.',
@@ -261,6 +266,7 @@ export class ComposerBar {
       'onSuggestReplies',
       'onSuggestEvent',
       'onDiscuss',
+      'onOpenReminder',
       'onStartFlashback',
       'onMobileToolsOpenChange',
       'successAutoDismissMs',
@@ -354,6 +360,7 @@ export class ComposerBar {
   #onSuggestReplies;
   #onSuggestEvent;
   #onDiscuss;
+  #onOpenReminder;
   #onStartFlashback;
   #onMobileToolsOpenChange;
   #successAutoDismissMs;
@@ -361,6 +368,7 @@ export class ComposerBar {
   #campaignActive = false;
   #streaming = false;
   #mobileToolsOpen = false;
+  #reminderHasHistory = false;
   #previewVisible = false;
   #oocExpanded = false;
   #suggestions = [];
@@ -422,6 +430,7 @@ export class ComposerBar {
   #suggestRepliesButton;
   #suggestEventButton;
   #discussButton;
+  #remindButton;
   #oocWrapper;
   #oocInput;
   #flashbackPanelEl;
@@ -446,7 +455,7 @@ export class ComposerBar {
   #previewEl;
 
   /**
-   * @param {{container: HTMLElement, documentRef?: Document | null, onSend: (payload: {text: string, mode: 'normal' | 'encounter', oocNudge: string | null, continueScene?: boolean, includePlayer?: boolean}) => Promise<void> | void, onStop: () => void, onPreview?: ((text: string, options: {signal: AbortSignal, flashbackDraft?: object | null}) => Promise<{mode?: string, beats: Array<object>} | null>) | null, onSuggestReplies?: ((options: {signal: AbortSignal, flashbackDraft?: object | null}) => Promise<{options?: Array<{label: string, text: string}>} | null>) | null, onSuggestEvent?: ((excludeThreadIds: ReadonlyArray<string>, options?: {signal?: AbortSignal}) => Promise<{sourceKind?: string, threadId?: string | null, threadTitle?: string, text: string} | null>) | null, onDiscuss?: ((request: {question: string, exchanges: ReadonlyArray<{question: string, say: string, draft: string | null}>, currentDraft: string | null, flashbackDraft: object | null, signal: AbortSignal}) => Promise<{say: string, draft: string | null} | null>) | null, onStartFlashback?: ((payload: {mode: string, povCharacterId: string | null, eraLabel: string, location: string, castIds: Array<string>}) => Promise<boolean | void> | boolean | void) | null, onMobileToolsOpenChange?: ((open: boolean) => void) | null, successAutoDismissMs?: number}} [options]
+   * @param {{container: HTMLElement, documentRef?: Document | null, onSend: (payload: {text: string, mode: 'normal' | 'encounter', oocNudge: string | null, continueScene?: boolean, includePlayer?: boolean}) => Promise<void> | void, onStop: () => void, onPreview?: ((text: string, options: {signal: AbortSignal, flashbackDraft?: object | null}) => Promise<{mode?: string, beats: Array<object>} | null>) | null, onSuggestReplies?: ((options: {signal: AbortSignal, flashbackDraft?: object | null}) => Promise<{options?: Array<{label: string, text: string}>} | null>) | null, onSuggestEvent?: ((excludeThreadIds: ReadonlyArray<string>, options?: {signal?: AbortSignal}) => Promise<{sourceKind?: string, threadId?: string | null, threadTitle?: string, text: string} | null>) | null, onDiscuss?: ((request: {question: string, exchanges: ReadonlyArray<{question: string, say: string, draft: string | null}>, currentDraft: string | null, flashbackDraft: object | null, signal: AbortSignal}) => Promise<{say: string, draft: string | null} | null>) | null, onOpenReminder?: (() => void) | null, onStartFlashback?: ((payload: {mode: string, povCharacterId: string | null, eraLabel: string, location: string, castIds: Array<string>}) => Promise<boolean | void> | boolean | void) | null, onMobileToolsOpenChange?: ((open: boolean) => void) | null, successAutoDismissMs?: number}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -481,6 +490,7 @@ export class ComposerBar {
       onSuggestReplies = null,
       onSuggestEvent = null,
       onDiscuss = null,
+      onOpenReminder = null,
       onStartFlashback = null,
       onMobileToolsOpenChange = null,
       successAutoDismissMs = AlertBanner.DefaultSuccessAutoDismissMs,
@@ -506,6 +516,9 @@ export class ComposerBar {
     if (onDiscuss !== null && typeof onDiscuss !== ComposerBar.#OptionValidation.FunctionType) {
       throw new TypeError(ComposerBar.#Error.DiscussCallbackType);
     }
+    if (onOpenReminder !== null && typeof onOpenReminder !== ComposerBar.#OptionValidation.FunctionType) {
+      throw new TypeError(ComposerBar.#Error.OpenReminderCallbackType);
+    }
     if (onStartFlashback !== null && typeof onStartFlashback !== ComposerBar.#OptionValidation.FunctionType) {
       throw new TypeError(ComposerBar.#Error.StartFlashbackCallbackType);
     }
@@ -520,6 +533,7 @@ export class ComposerBar {
     this.#onSuggestReplies = onSuggestReplies;
     this.#onSuggestEvent = onSuggestEvent;
     this.#onDiscuss = onDiscuss;
+    this.#onOpenReminder = onOpenReminder;
     this.#onStartFlashback = onStartFlashback;
     this.#onMobileToolsOpenChange = onMobileToolsOpenChange;
     this.#successAutoDismissMs = successAutoDismissMs;
@@ -809,6 +823,19 @@ export class ComposerBar {
       }
     });
 
+    this.#remindButton = this.#documentRef.createElement(ComposerBar.#Tag.Button);
+    this.#remindButton.id = ComposerBar.#Id.RemindButton;
+    this.#remindButton.type = ComposerBar.#ControlType.Button;
+    this.#remindButton.className = ComposerBar.#Class.RemindButton;
+    this.#remindButton.textContent = ComposerBar.#Label.Remind;
+    this.#remindButton.addEventListener(ComposerBar.#Event.Click, () => {
+      if (this.#isInputBlocked() || this.#onOpenReminder === null) {
+        return;
+      }
+      this.#collapseMobileTools();
+      this.#onOpenReminder();
+    });
+
     this.#flashbackToggleButton = this.#documentRef.createElement(ComposerBar.#Tag.Button);
     this.#flashbackToggleButton.id = ComposerBar.#Id.FlashbackToggle;
     this.#flashbackToggleButton.type = ComposerBar.#ControlType.Button;
@@ -851,6 +878,7 @@ export class ComposerBar {
       this.#suggestRepliesButton,
       this.#suggestEventButton,
       this.#discussButton,
+      this.#remindButton,
     );
 
     this.#oocWrapper = this.#documentRef.createElement(ComposerBar.#Tag.Div);
@@ -1105,6 +1133,19 @@ export class ComposerBar {
   }
 
   /**
+   * @param {boolean} hasHistory
+   * @returns {void}
+   */
+  setReminderHasHistory(hasHistory) {
+    const nextHasHistory = Boolean(hasHistory);
+    if (nextHasHistory === this.#reminderHasHistory) {
+      return;
+    }
+    this.#reminderHasHistory = nextHasHistory;
+    this.#updateControls();
+  }
+
+  /**
    * @param {boolean} active
    * @returns {void}
    */
@@ -1112,6 +1153,7 @@ export class ComposerBar {
     this.#campaignActive = Boolean(active);
     if (!this.#campaignActive) {
       this.#mobileToolsOpen = false;
+      this.#reminderHasHistory = false;
       this.#flashbackCampaignEpoch += ComposerBar.#Numbers.One;
       this.#preservingFlashbackSendPreview = false;
       this.#flashbackOpen = false;
@@ -3098,6 +3140,7 @@ export class ComposerBar {
           this.#eventSuggestionLoading ||
           this.#eventSuggestion !== null ||
           this.#discussOpen ||
+          this.#reminderHasHistory ||
           this.#previewVisible);
       this.#toolsToggleButton.disabled = inputDisabled;
       this.#toolsToggleButton.setAttribute(
@@ -3124,6 +3167,12 @@ export class ComposerBar {
         ComposerBar.#Attr.AriaExpanded,
         this.#discussOpen ? ComposerBar.#Attr.True : ComposerBar.#Attr.False,
       );
+    }
+    if (this.#remindButton !== undefined) {
+      this.#remindButton.disabled = inputDisabled || this.#onOpenReminder === null;
+      this.#remindButton.className = this.#reminderHasHistory && this.#campaignActive
+        ? ComposerBar.#Class.RemindButtonActive
+        : ComposerBar.#Class.RemindButton;
     }
     if (this.#discussPanelEl !== undefined) {
       this.#discussPanelEl.className = this.#discussOpen

@@ -37,6 +37,7 @@ import { WorldsServer } from '../src/server.mjs';
 import { AbortError } from '../src/store/AbortError.mjs';
 import { CampaignModelSettings } from '../src/store/CampaignModelSettings.mjs';
 import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
+import { AmbienceCadence } from '../src/store/enums/AmbienceCadence.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
@@ -22619,6 +22620,314 @@ describe(STORY_REMINDER_HTTP_SUITE.SuiteTitle, () => {
       if (store !== null) {
         store.close();
       }
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    }
+  });
+});
+
+const AMBIENCE_POOLS_HTTP_SUITE = Object.freeze({
+  SuiteName: 'HTTP ambience pools, ambienceCadence, explicit_open, and idle-campaign locks',
+  ApiKey: 'test-key-ambience-http',
+  ModelDirector: 'openrouter/ambience-director',
+  ModelComposer: 'openrouter/ambience-composer',
+  MethodGet: 'GET',
+  MethodPost: 'POST',
+  MethodPatch: 'PATCH',
+  OriginHeader: 'Origin',
+  CsrfHeader: 'X-Worlds-CSRF',
+  ContentTypeHeader: 'Content-Type',
+  JsonMime: 'application/json',
+  WorldDefaultsPath: '/api/protocol/world-defaults',
+  CampaignsPath: '/api/campaigns',
+  WizardPath: '/api/campaigns/from-wizard',
+  CampaignsPrefix: '/api/campaigns/',
+  WorldDefaultsSuffix: '/world-defaults',
+  TurnsSuffix: '/turns',
+  ModernSetKey: 'modern_day',
+  FantasySetKey: 'fantasy',
+  SciFiSetKey: 'science_fiction',
+  StatusOk: 200,
+  StatusCreated: 201,
+  StatusBadRequest: 400,
+  StatusConflict: 409,
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Five: 5,
+  Six: 6,
+  Fourteen: 14,
+  CreateTitle: 'Everyday Ecstasy HTTP',
+  WizardTitle: 'Wizard Ecstasy HTTP',
+  CopyTitle: 'Copy Pools HTTP',
+  BusyTurnPrompt: 'Frost steps across the office floor.',
+  TurnAbortError: 'aborted busy turn',
+  LocationOffice: 'Softward Inc., Frost\'s office',
+  CustomPoolLabel: 'Office Floor',
+  CustomPoolSetting: 'indoors',
+  CustomStrokeOne: 'Keyboards clacking past frosted glass.',
+  CustomStrokeTwo: 'An espresso machine hisses by the kitchenette.',
+  UpdatedPoolLabel: 'Break Room',
+  UpdatedStroke: 'Ceramic mugs clinking near the counter.',
+  InvalidCadence: 'always',
+  NoneLabel: 'none',
+  DuplicateLabelUpper: 'OFFICE FLOOR',
+  ForbiddenLabel: 'Office <bad>',
+  ForbiddenStroke: 'Line with <tag>',
+  InvalidSetting: 'underground',
+  UnknownKeyPoolValue: 'extra',
+  BogusNumericCadence: 42,
+});
+
+describe(AMBIENCE_POOLS_HTTP_SUITE.SuiteName, () => {
+  it('exposes openingDealCount, turnDealCount, and 14 stock pools on GET /api/protocol/world-defaults, persists explicit_open/ambienceCadence/streetLifePools, rejects invalid payloads (400), and enforces 409 idle lock', async () => {
+    const suite = AMBIENCE_POOLS_HTTP_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    const directorStarted = createGate();
+    const releaseTurn = createGate();
+    store.updateSettings({
+      models: {
+        director: suite.ModelDirector,
+        composer: suite.ModelComposer,
+        main: suite.ModelComposer,
+        recurring: suite.ModelComposer,
+        scribe: suite.ModelComposer,
+        brainRound: suite.ModelComposer,
+      },
+      pedantEnabled: false,
+    });
+    const { client } = createScriptedOpenRouterClient(
+      [
+        async () => {
+          directorStarted.open();
+          await releaseTurn.promise;
+          return new Response(
+            JSON.stringify({ error: { message: suite.TurnAbortError } }),
+            { status: suite.StatusBadRequest },
+          );
+        },
+      ],
+      { store },
+    );
+    const fakeCatalog = createFakeModelCatalog({
+      modelIds: [suite.ModelDirector, suite.ModelComposer],
+    });
+    const server = await WorldsServer.create({
+      config: env.config,
+      store,
+      client,
+      publicDir: env.publicDir,
+      modelCatalog: fakeCatalog.catalog,
+    });
+    const started = await server.start();
+    try {
+      const headers = {
+        [suite.OriginHeader]: started.url,
+        [suite.CsrfHeader]: started.csrfToken,
+        [suite.ContentTypeHeader]: suite.JsonMime,
+      };
+      const api = new WorldsApi({
+        baseUrl: started.url,
+        csrfToken: started.csrfToken,
+        /**
+         * @param {string} url
+         * @param {RequestInit} [init]
+         * @returns {Promise<Response>}
+         */
+        fetchImpl: (url, init = {}) => fetch(url, {
+          ...init,
+          headers: {
+            ...(init.headers ?? {}),
+            [suite.OriginHeader]: started.url,
+          },
+        }),
+      });
+
+      const defaultsRes = await fetch(`${started.url}${suite.WorldDefaultsPath}`, {
+        method: suite.MethodGet,
+      });
+      assert.equal(defaultsRes.status, suite.StatusOk);
+      const defaultsJson = await defaultsRes.json();
+      assert.equal(defaultsJson.openingDealCount, suite.Five);
+      assert.equal(defaultsJson.turnDealCount, suite.Two);
+      assert.equal(defaultsJson.sets.length, suite.Three);
+      const totalPools = defaultsJson.sets.reduce((sum, setEntry) => sum + setEntry.pools.length, suite.Zero);
+      assert.equal(totalPools, suite.Fourteen);
+      assert.equal(
+        defaultsJson.sets.find((setEntry) => setEntry.key === suite.ModernSetKey).pools.length,
+        suite.Six,
+      );
+      assert.equal(
+        defaultsJson.sets.find((setEntry) => setEntry.key === suite.FantasySetKey).pools.length,
+        suite.Five,
+      );
+      assert.equal(
+        defaultsJson.sets.find((setEntry) => setEntry.key === suite.SciFiSetKey).pools.length,
+        suite.Three,
+      );
+      const apiDefaults = await api.getWorldDefaultSets();
+      assert.equal(apiDefaults.openingDealCount, suite.Five);
+      assert.equal(apiDefaults.turnDealCount, suite.Two);
+
+      const customPool = {
+        label: suite.CustomPoolLabel,
+        setting: suite.CustomPoolSetting,
+        lines: [suite.CustomStrokeOne, suite.CustomStrokeTwo],
+      };
+      const createRes = await fetch(`${started.url}${suite.CampaignsPath}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          title: suite.CreateTitle,
+          campaignType: CampaignType.Solo,
+          contentCeiling: ContentCeiling.ExplicitOpen,
+          ambienceCadence: AmbienceCadence.Steady,
+          streetLifePools: [customPool],
+        }),
+      });
+      assert.equal(createRes.status, suite.StatusCreated);
+      const createdCampaign = await createRes.json();
+      assert.equal(createdCampaign.contentCeiling, ContentCeiling.ExplicitOpen);
+      assert.equal(createdCampaign.ambienceCadence, AmbienceCadence.Steady);
+      assert.deepEqual(createdCampaign.streetLifePools, [customPool]);
+
+      const wizardRes = await fetch(`${started.url}${suite.WizardPath}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          title: suite.WizardTitle,
+          campaignType: CampaignType.Solo,
+          contentCeiling: ContentCeiling.ExplicitOpen,
+          ambienceCadence: AmbienceCadence.Off,
+          worldDefault: suite.ModernSetKey,
+          sceneState: { location: suite.LocationOffice },
+        }),
+      });
+      assert.equal(wizardRes.status, suite.StatusCreated);
+      const wizardJson = await wizardRes.json();
+      assert.equal(wizardJson.campaign.contentCeiling, ContentCeiling.ExplicitOpen);
+      assert.equal(wizardJson.campaign.ambienceCadence, AmbienceCadence.Off);
+      assert.equal(wizardJson.campaign.streetLifePools.length, suite.Six);
+
+      const updatedPool = {
+        label: suite.UpdatedPoolLabel,
+        setting: suite.CustomPoolSetting,
+        lines: [suite.UpdatedStroke],
+      };
+      const campaignUrl = `${started.url}${suite.CampaignsPrefix}${createdCampaign.id}`;
+      const patchRes = await fetch(campaignUrl, {
+        method: suite.MethodPatch,
+        headers,
+        body: JSON.stringify({
+          contentCeiling: ContentCeiling.ExplicitOpen,
+          ambienceCadence: AmbienceCadence.Occasional,
+          streetLifePools: [updatedPool],
+        }),
+      });
+      assert.equal(patchRes.status, suite.StatusOk);
+      const patchedCampaign = await patchRes.json();
+      assert.equal(patchedCampaign.ambienceCadence, AmbienceCadence.Occasional);
+      assert.deepEqual(patchedCampaign.streetLifePools, [updatedPool]);
+
+      const invalidPayloads = [
+        { ambienceCadence: suite.InvalidCadence },
+        { ambienceCadence: suite.BogusNumericCadence },
+        { streetLifePools: [{ label: suite.NoneLabel, setting: suite.CustomPoolSetting, lines: [suite.CustomStrokeOne] }] },
+        {
+          streetLifePools: [
+            customPool,
+            { label: suite.DuplicateLabelUpper, setting: suite.CustomPoolSetting, lines: [suite.UpdatedStroke] },
+          ],
+        },
+        { streetLifePools: [{ label: suite.ForbiddenLabel, setting: suite.CustomPoolSetting, lines: [suite.CustomStrokeOne] }] },
+        { streetLifePools: [{ label: suite.CustomPoolLabel, setting: suite.CustomPoolSetting, lines: [suite.ForbiddenStroke] }] },
+        { streetLifePools: [{ label: suite.CustomPoolLabel, setting: suite.InvalidSetting, lines: [suite.CustomStrokeOne] }] },
+        { streetLifePools: [{ label: suite.CustomPoolLabel, setting: suite.CustomPoolSetting, lines: [] }] },
+        {
+          streetLifePools: [{
+            label: suite.CustomPoolLabel,
+            setting: suite.CustomPoolSetting,
+            lines: [suite.CustomStrokeOne],
+            extraKey: suite.UnknownKeyPoolValue,
+          }],
+        },
+      ];
+      for (const badPatch of invalidPayloads) {
+        const badCreateRes = await fetch(`${started.url}${suite.CampaignsPath}`, {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({ title: suite.CreateTitle, ...badPatch }),
+        });
+        assert.equal(badCreateRes.status, suite.StatusBadRequest);
+
+        const badPatchRes = await fetch(campaignUrl, {
+          method: suite.MethodPatch,
+          headers,
+          body: JSON.stringify(badPatch),
+        });
+        assert.equal(badPatchRes.status, suite.StatusBadRequest);
+      }
+
+      const emptyPoolsCampaign = store.createCampaign(
+        {
+          title: suite.CopyTitle,
+          campaignType: CampaignType.Solo,
+          worldDefault: suite.ModernSetKey,
+        },
+        { copyWorldDefaults: false },
+      );
+      assert.equal(emptyPoolsCampaign.streetLifePools.length, suite.Zero);
+
+      const copyUrl = `${started.url}${suite.CampaignsPrefix}${emptyPoolsCampaign.id}${suite.WorldDefaultsSuffix}`;
+      const firstCopyRes = await fetch(copyUrl, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({}),
+      });
+      assert.equal(firstCopyRes.status, suite.StatusOk);
+      const firstCopyJson = await firstCopyRes.json();
+      assert.equal(firstCopyJson.poolsCopied, suite.Six);
+      assert.equal(firstCopyJson.campaign.streetLifePools.length, suite.Six);
+
+      const secondCopyRes = await api.copyWorldDefaults(emptyPoolsCampaign.id);
+      assert.equal(secondCopyRes.poolsCopied, suite.Zero);
+      assert.equal(secondCopyRes.campaign.streetLifePools.length, suite.Six);
+
+      const inFlightTurn = fetch(`${started.url}${suite.CampaignsPrefix}${emptyPoolsCampaign.id}${suite.TurnsSuffix}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({ text: suite.BusyTurnPrompt }),
+      });
+      await directorStarted.promise;
+
+      const busyPoolsPatch = await fetch(`${started.url}${suite.CampaignsPrefix}${emptyPoolsCampaign.id}`, {
+        method: suite.MethodPatch,
+        headers,
+        body: JSON.stringify({ streetLifePools: [updatedPool] }),
+      });
+      assert.equal(busyPoolsPatch.status, suite.StatusConflict);
+
+      const busyCadencePatch = await fetch(`${started.url}${suite.CampaignsPrefix}${emptyPoolsCampaign.id}`, {
+        method: suite.MethodPatch,
+        headers,
+        body: JSON.stringify({ ambienceCadence: AmbienceCadence.Off }),
+      });
+      assert.equal(busyCadencePatch.status, suite.StatusConflict);
+
+      const busyCopyRes = await fetch(copyUrl, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({}),
+      });
+      assert.equal(busyCopyRes.status, suite.StatusConflict);
+
+      releaseTurn.open();
+      const finishedTurn = await inFlightTurn;
+      await finishedTurn.text();
+    } finally {
+      await server.stop();
+      store.close();
       fs.rmSync(env.tempRoot, { recursive: true, force: true });
     }
   });

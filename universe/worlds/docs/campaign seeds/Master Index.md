@@ -110,6 +110,44 @@ Master Index
 * **Authority:** Keep royal vs. ritual legitimacy actively contested rather than settled.
 * **Cover Stories:** Separate public village narratives from actual household arrangements.
 18. The Princess at Dawn
+# Locked Hooks: The Princess at Dawn
+
+* **The Monolith & Demon King Debt:** Frost's longevity (238 years old, halted at 38 after a monolith in Sa'athan) is tied to the Demon King, and he leaves his regrets unanswered.
+* **Dynastic Ghost & Court Exposure:** Frost fought alongside King Haarledan the Just during the founding era, giving the crown and court a reason to collide with a quiet farmstead once Sylvara's new footwork and wounds surface.
+* **Corath & the Flight:** Sylvara ran from Corath, keeping an active political/personal pursuit threat hanging over the homestead past the tournament.
+* **Fistandantilus & Deep Lore:** An ancient elven sage who knew Frost directly, anchoring off-screen history that can reframe both elven authority and Frost's restraint.
+* **Thessi's Five-Rule Pact:** Explicit boundaries (right to refuse, no gossip, equal attention with Sylvara, no third-party sharing, walk out with Sylvara if breached) that immediately invite pressure tests and fallout.
+* **Status & Shadow Resentment:** Thessi's "Thess the Second" complex and ungranted promotion create long-term friction inside the household even when everyone agrees on the truce.
+* **Escalation Tiers & Weapon Doctrine:** Katana (sheathed/reversed), rapier, ceremonial kulathan daggers, and the figure-eight starlight-blue longsword set up clear power-ceiling stakes—and a risk of combat inflation if every arc demands a higher tier.
+* **The Griffon & Unspoken Temper:** A near-death past that taught Frost deliberate calm, paired with the threat of what happens if that calm actually fails.
 19. The Unchained Princess
+# Locked Hooks: The Unchained Princess
+
+* **Acnologia & the Party Mandate:** The Dragon of Calamity is awake and gathering power; Frost cannot solo him, turning recruitment and survival into a long-horizon clock.
+* **Mirra's Untapped Six:** Frost has spotted six powerful skills Mirra could learn (still at zero spells/skills), giving progression weight beyond raw gear.
+* **Galahan & Silver Skin Heat:** An S-rank hunter (tied to Dale and Co / formerly Sereine's party) survived the decoy and saw Silver Skin, keeping pursuit active.
+* **Sereine's Vanishing:** Frost killed Sereine and left no body—an unanswered loose end that can detonate guild or hunter politics later.
+* **The Elven King's Delayed Search:** Three years of inaction followed by misdirected (not erased) A-rank spies leaves royal intervention on a fuse.
+* **SSS-Rank Cover & Gluttony Past:** Frost's disguise as B-rank, reincarnation/Quel-Atho history, and his guarded century with the elves' goddess create constant reveal/betrayal leverage.
+* **The Seven Serpents & Escort Test:** Dropping the Seven Serpents shook the room while Mirra takes strategic lead on the Badlands escort—a clean pressure test for competence and dread.
+* **Contested / Bot-Seeded Escalations:** Treat the hooded conspirator, Mirra's SSS-rank father claim, Aethon's dead wives, and Tarin's 3,000-troop father as *unverified/quarantined hooks* until reconciled.
 20. The Wolf I Freed
+# Locked Hooks: The Wolf I Freed
+
+* **Unpayable Debt & Imprint:** Freeing Veyra without a price creates an oath-bound protector—complicated by an imprint/refusal conflict and Frost's shifting awareness of it.
+* **False-Flag Cartel War:** Turning Medala and Kabalan against each other via copied insignias, print codes, and staged raids to free 300–400 wolves across a 14-route network.
+* **Dorvane's Ledger & Institutional Reach:** A $300M valuation, a "Death has come to your door" warning via Greg Anderson, and alleged political/judicial/military cover.
+* **Augment Cost & Origin:** Frost's rebuilt body, hidden combat tier with post-fight tax, and parents who freed 50,000+ slaves before slavers killed them.
+* **Shared-Command Pack Politics:** Thresh's conditional mobilization, non-combatant/pup survival stakes, and Frost's refusal to abandon the weak.
+* **Network Callbacks:** Safe houses, couriers, and regional allies (Juan, Johnny, Marcus, Michael Rourke, Mrs. Chen, covert helpers) as fallback rails when overt fronts burn.
+* **Quarantined / Contested Canon:** Flag Kael's resurrection, Gray/livestream name splits, Medala group vs. brothers, Veyra's age/captivity span, Kundalar/chip claims, and pups-taken-last-month as unverified until reconciled.
 21. Last Mage on the List
+# Locked Hooks: Last Mage on the List
+
+* **Contested Relic Custody:** The Staff of Elders sits between Guild authorization (Garren), Elven Council demand, Mavan/Magera history, and conflicting "seal vs. strip magic" lore.
+* **Tiered Truth Bargain:** Frost stays F-rank on paper while trading victories for pieces of his past—risking mutiny or paranoia if the gap between cover and reality widens.
+* **Living Dragon Liability:** Magera bound as a housecat carries ancient war-breed/pre-world scent hooks that can blow Frost's cover in any room.
+* **Power Vacuum After Mavan:** Erasing a centuries-old lich in one word shifts regional predators and forces answers about who—or what—Frost has commanded.
+* **Unpaid Debts & Promises:** Groknar's singing stones, the unkept dungeon camp "one look," and the three elves' climb toward A+ keep side-arcs active during travel.
+* **Escalating Rift Pressure:** A six-month archdemon horizon and shifting threat tiers (imps/shades vs. B/A-border monsters) turn sealing into a strategic trade-off.
+* **Quarantined / Contested Canon:** Reconcile Staff state (destroyed/hoard vs. Thessaly carrying it), cubes visibility (Selene saw them), outfit state (black coat vs. pajamas), party-loss counts, and Groknar/Gronkar before next run.

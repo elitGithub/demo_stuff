@@ -87,6 +87,8 @@ export class CampaignGeneratorService {
     SecretPremisePrefix: 'Secret premise (GM / player-only — do NOT reveal through NPCs unless revealed in play): ',
     ProseTargetPrefix: 'PROSE TARGET: ',
     ProseSampleHeader: 'PROSE STYLE SAMPLE (match this narrative voice, cadence, and diction — do not copy its events or characters):',
+    ExplicitNsfwStyleNotesGuidance:
+      'When CONTENT CEILING is Explicit / NSFW, describe a candid, concrete, un-euphemistic adult-fiction prose voice in <style_notes> (no softening words like "sensuality" or fade-past cues) while keeping all characters strictly consenting adults.',
     Tag: Object.freeze({
       Title: 'title',
       Premise: 'premise',
@@ -292,7 +294,7 @@ export class CampaignGeneratorService {
     }
     const ceilingLabel = ContentCeiling.label(contentCeiling);
 
-    const systemPrompt = [
+    let systemPrompt = [
       'You are designing an interactive roleplay campaign premise.',
       'Return ONLY structured XML tags without extra commentary:',
       '<title>Concise campaign title</title>',
@@ -301,6 +303,9 @@ export class CampaignGeneratorService {
       '<style_notes>Tone, prose style, narrative voice, and pacing only—fit the premise mood and NEVER write content-boundary or explicitness-limit rules (explicitness is governed separately by CONTENT CEILING)</style_notes>',
       `Emit ${hooksCount} <hook>...</hook> tags with distinct plot hooks.`,
     ].join(settings.Newline);
+    if (contentCeiling === ContentCeiling.ExplicitNsfw) {
+      systemPrompt = `${systemPrompt}${settings.Newline}${settings.ExplicitNsfwStyleNotesGuidance}`;
+    }
 
     const userSections = [
       `CAMPAIGN TYPE: ${CampaignType.label(campaignType)} (${campaignType})`,

@@ -1644,4 +1644,67 @@ describe('CampaignGeneratorService', () => {
       RangeError,
     );
   });
+
+  it('appends active Explicit / NSFW <style_notes> guidance with consenting-adults guardrail only for explicit_nsfw', async () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      ExplicitNsfwCeilingLine: 'CONTENT CEILING: Explicit / NSFW (explicit_nsfw)',
+      ExplicitOpenCeilingLine: 'CONTENT CEILING: Explicit (world-driven) (explicit_open)',
+      SensualCeilingLine: 'CONTENT CEILING: Sensual (non-graphic) (sensual)',
+      ExpectedNsfwCue: 'When CONTENT CEILING is Explicit / NSFW',
+      ExpectedUnEuphemisticCue: 'un-euphemistic adult-fiction prose voice',
+      ExpectedConsentingAdultsCue: 'strictly consenting adults',
+    });
+
+    const { calls, service } = createHarness([
+      GeneratorFixture.ScenarioXml,
+      GeneratorFixture.ScenarioXml,
+      GeneratorFixture.ScenarioXml,
+    ]);
+
+    await service.generateScenario({
+      plotIdea: GeneratorFixture.PlotIdea,
+      contentCeiling: ContentCeiling.ExplicitNsfw,
+    });
+    const nsfwSystem = calls[suite.Zero].payload.messages.find(
+      (msg) => msg.role === GeneratorFixture.RoleSystem,
+    ).content;
+    const nsfwUser = calls[suite.Zero].payload.messages.find(
+      (msg) => msg.role === GeneratorFixture.RoleUser,
+    ).content;
+    assert.equal(nsfwUser.includes(suite.ExplicitNsfwCeilingLine), true);
+    assert.equal(nsfwSystem.includes(suite.ExpectedNsfwCue), true);
+    assert.equal(nsfwSystem.includes(suite.ExpectedUnEuphemisticCue), true);
+    assert.equal(nsfwSystem.includes(suite.ExpectedConsentingAdultsCue), true);
+
+    await service.generateScenario({
+      plotIdea: GeneratorFixture.PlotIdea,
+      contentCeiling: ContentCeiling.ExplicitOpen,
+    });
+    const openSystem = calls[suite.One].payload.messages.find(
+      (msg) => msg.role === GeneratorFixture.RoleSystem,
+    ).content;
+    const openUser = calls[suite.One].payload.messages.find(
+      (msg) => msg.role === GeneratorFixture.RoleUser,
+    ).content;
+    assert.equal(openUser.includes(suite.ExplicitOpenCeilingLine), true);
+    assert.equal(openSystem.includes(suite.ExpectedNsfwCue), false);
+    assert.equal(openSystem.includes(suite.ExpectedUnEuphemisticCue), false);
+
+    await service.generateScenario({
+      plotIdea: GeneratorFixture.PlotIdea,
+      contentCeiling: ContentCeiling.Sensual,
+    });
+    const sensualSystem = calls[suite.Two].payload.messages.find(
+      (msg) => msg.role === GeneratorFixture.RoleSystem,
+    ).content;
+    const sensualUser = calls[suite.Two].payload.messages.find(
+      (msg) => msg.role === GeneratorFixture.RoleUser,
+    ).content;
+    assert.equal(sensualUser.includes(suite.SensualCeilingLine), true);
+    assert.equal(sensualSystem.includes(suite.ExpectedNsfwCue), false);
+    assert.equal(sensualSystem.includes(suite.ExpectedUnEuphemisticCue), false);
+  });
 });

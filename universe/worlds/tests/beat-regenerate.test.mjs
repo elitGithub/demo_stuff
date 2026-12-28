@@ -23,6 +23,7 @@ import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
+import { ContentCeiling } from '../src/store/enums/ContentCeiling.mjs';
 import { EntityRefKind } from '../src/store/enums/EntityRefKind.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
@@ -2027,6 +2028,335 @@ describe('TurnEngine.regenerateBeat', () => {
       assert.equal(nullPlanPrompts[SUITE.Zero].includes(TurnEngine.Settings.OpeningAmbienceHeading), false);
     } finally {
       openingFixture.store.close();
+    }
+  });
+
+  it('promotes unpinned none style to explicit on explicit_nsfw during single-beat regenerate while preserving pinnedStyle none as PlainText', async () => {
+    const nsfwRegenSuite = Object.freeze({
+      ExpectedExplicitStyleMarker: 'written explicitly and plainly, in the words these people would use',
+      ExpectedProseNsfwMarker:
+        'Content ceiling (Explicit / NSFW, active): Write frank, un-euphemistic adult erotica exclusively among consenting adult characters',
+      ExpectedPlainTextMarker: 'Rhythm: plain, ordinary sentences.',
+      NarratorRewrittenText: 'Warm lantern light spills across the stone arch as the storm eases outside.',
+    });
+
+    const fixture = createEnsembleStoreFixture();
+    try {
+      const { store, campaign, player, taryn } = fixture;
+      store.updateCampaign(campaign.id, {
+        contentCeiling: ContentCeiling.ExplicitNsfw,
+      });
+
+      const unpinnedScene = {
+        ...campaign.sceneState,
+        style: SceneStyle.None,
+        pinnedStyle: null,
+      };
+      const unpinnedCommit = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: SUITE.UserTurnOneText,
+          sceneNumber: SUITE.One,
+          witnessIds: [player.id, taryn.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: player.id,
+          speakerName: player.name,
+          text: SUITE.UserTurnOneText,
+          witnessIds: [player.id, taryn.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: SUITE.NarratorTextOne,
+          sceneNumber: SUITE.One,
+          witnessIds: [player.id, taryn.id],
+          directorPlan: {
+            sceneChanged: false,
+            narratorDirective: SUITE.NarratorTextOne,
+            narratorSize: TurnSize.Beat,
+            situation: SUITE.Premise,
+            responders: [],
+          },
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: SpeakerType.label(SpeakerType.Narrator),
+            text: SUITE.NarratorTextOne,
+            witnessIds: [player.id, taryn.id],
+          },
+        ],
+        nextSceneState: unpinnedScene,
+        sceneStateBefore: unpinnedScene,
+      });
+
+      const unpinnedPrompts = [];
+      const unpinnedClient = createMindReplyClient(nsfwRegenSuite.NarratorRewrittenText, unpinnedPrompts);
+      const unpinnedEngine = buildScribedEngine(store, unpinnedClient);
+      await unpinnedEngine.regenerateBeat({
+        campaignId: campaign.id,
+        beatId: unpinnedCommit.assistantTurn.beats[SUITE.Zero].id,
+      });
+
+      assert.equal(unpinnedPrompts.length, SUITE.One);
+      assert.equal(unpinnedPrompts[SUITE.Zero].includes(nsfwRegenSuite.ExpectedProseNsfwMarker), true);
+      assert.equal(unpinnedPrompts[SUITE.Zero].includes(nsfwRegenSuite.ExpectedExplicitStyleMarker), true);
+      assert.equal(unpinnedPrompts[SUITE.Zero].includes(nsfwRegenSuite.ExpectedPlainTextMarker), false);
+
+      const pinnedScene = {
+        ...campaign.sceneState,
+        style: SceneStyle.None,
+        pinnedStyle: SceneStyle.None,
+      };
+      const pinnedCommit = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: SUITE.UserTurnTwoText,
+          sceneNumber: SUITE.One,
+          witnessIds: [player.id, taryn.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: player.id,
+          speakerName: player.name,
+          text: SUITE.UserTurnTwoText,
+          witnessIds: [player.id, taryn.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: SUITE.NarratorTextOne,
+          sceneNumber: SUITE.One,
+          witnessIds: [player.id, taryn.id],
+          directorPlan: {
+            sceneChanged: false,
+            narratorDirective: SUITE.NarratorTextOne,
+            narratorSize: TurnSize.Beat,
+            situation: SUITE.Premise,
+            responders: [],
+          },
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: SpeakerType.label(SpeakerType.Narrator),
+            text: SUITE.NarratorTextOne,
+            witnessIds: [player.id, taryn.id],
+          },
+        ],
+        nextSceneState: pinnedScene,
+        sceneStateBefore: pinnedScene,
+      });
+
+      const pinnedPrompts = [];
+      const pinnedClient = createMindReplyClient(nsfwRegenSuite.NarratorRewrittenText, pinnedPrompts);
+      const pinnedEngine = buildScribedEngine(store, pinnedClient);
+      await pinnedEngine.regenerateBeat({
+        campaignId: campaign.id,
+        beatId: pinnedCommit.assistantTurn.beats[SUITE.Zero].id,
+      });
+
+      assert.equal(pinnedPrompts.length, SUITE.One);
+      assert.equal(pinnedPrompts[SUITE.Zero].includes(nsfwRegenSuite.ExpectedPlainTextMarker), true);
+      assert.equal(pinnedPrompts[SUITE.Zero].includes(nsfwRegenSuite.ExpectedExplicitStyleMarker), false);
+      const savedAfterPinned = store.getCampaign(campaign.id);
+      assert.equal(savedAfterPinned.sceneState.pinnedStyle, SceneStyle.None);
+      assert.equal(savedAfterPinned.sceneState.style, SceneStyle.None);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('honors live Inspector pinnedStyle edits during regenerateBeat on explicit_nsfw (both pinning none and unpinning to promote explicit) and logs effectiveStyle', async () => {
+    const livePinSuite = Object.freeze({
+      Utf8Encoding: 'utf8',
+      ExpectedExplicitStyleMarker: 'written explicitly and plainly, in the words these people would use',
+      ExpectedPlainTextMarker: 'Rhythm: plain, ordinary sentences.',
+      NarratorRewrittenText: 'Lantern glow settles over the stone arch as rain drums outside.',
+      DirectorOmittedStyleSameSceneXml: [
+        '<scene changed="no">Bell Tower | day 1 | Morning | public</scene>',
+        '<duration>short</duration>',
+        '<busy>sparse</busy>',
+        '<setting>indoors</setting>',
+        '<situation>Storm rain hits the bell tower arch.</situation>',
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        '<pacing>narrator_only</pacing>',
+        '<narrator size="beat">Rain drums on the slate roof above the bell tower.</narrator>',
+      ].join('\n'),
+    });
+
+    /**
+     * @param {string} directorXml
+     * @param {string} narratorText
+     * @param {Array<string>} streamPrompts
+     * @returns {{complete: () => Promise<object>, stream: (request: object) => Promise<object>}}
+     */
+    const createTurnAndRegenClient = (directorXml, narratorText, streamPrompts) => {
+      return {
+        /**
+         * @returns {Promise<object>}
+         */
+        async complete() {
+          return { ...EmptyCompletion, text: directorXml };
+        },
+        /**
+         * @param {object} request
+         * @returns {Promise<object>}
+         */
+        async stream(request) {
+          streamPrompts.push(flattenPromptMessages(request.messages));
+          return { ...EmptyCompletion, text: narratorText };
+        },
+      };
+    };
+
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), SUITE.TempPrefix));
+    let pinFixture = null;
+    let unpinFixture = null;
+    try {
+      const pinLogDir = path.join(tempRoot, SUITE.PlayerSlug);
+      const unpinLogDir = path.join(tempRoot, SUITE.TarynSlug);
+      fs.mkdirSync(pinLogDir, { recursive: true });
+      fs.mkdirSync(unpinLogDir, { recursive: true });
+
+      pinFixture = createEnsembleStoreFixture();
+      unpinFixture = createEnsembleStoreFixture();
+
+      pinFixture.store.updateCampaign(pinFixture.campaign.id, {
+        contentCeiling: ContentCeiling.ExplicitNsfw,
+      });
+      const pinPrompts = [];
+      const pinClient = createTurnAndRegenClient(
+        livePinSuite.DirectorOmittedStyleSameSceneXml,
+        livePinSuite.NarratorRewrittenText,
+        pinPrompts,
+      );
+      const pinCatalog = createFakeModelCatalog().catalog;
+      const pinEngine = new TurnEngine({
+        store: pinFixture.store,
+        client: pinClient,
+        scribeService: new ScribeService({ store: pinFixture.store, client: pinClient, modelCatalog: pinCatalog }),
+        modelCatalog: pinCatalog,
+        replyLog: new ReplyLog({ logDir: pinLogDir }),
+      });
+
+      const playedUnpinned = await pinEngine.runTurn({
+        campaignId: pinFixture.campaign.id,
+        text: SUITE.UserTurnOneText,
+      });
+      assert.equal(playedUnpinned.sceneState.style, SceneStyle.Explicit);
+      assert.equal(playedUnpinned.sceneState.pinnedStyle, null);
+
+      pinFixture.store.updateCampaign(pinFixture.campaign.id, {
+        sceneState: {
+          ...playedUnpinned.sceneState,
+          pinnedStyle: SceneStyle.None,
+        },
+      });
+      const pinEvents = [];
+      const pinRegenResult = await pinEngine.regenerateBeat({
+        campaignId: pinFixture.campaign.id,
+        beatId: playedUnpinned.assistantTurn.beats[SUITE.Zero].id,
+        emit: (event) => {
+          pinEvents.push(event);
+        },
+      });
+
+      assert.equal(pinPrompts.length, SUITE.Two);
+      assert.equal(pinPrompts[SUITE.One].includes(livePinSuite.ExpectedPlainTextMarker), true);
+      assert.equal(pinPrompts[SUITE.One].includes(livePinSuite.ExpectedExplicitStyleMarker), false);
+      assert.equal(pinRegenResult.sceneState.pinnedStyle, SceneStyle.None);
+      assert.equal(pinRegenResult.sceneState.style, SceneStyle.None);
+      const pinCommittedEvent = pinEvents.find((entry) => entry.event === SUITE.EventCommitted);
+      assert.ok(pinCommittedEvent);
+      assert.equal(pinCommittedEvent.data.sceneState.pinnedStyle, SceneStyle.None);
+      assert.equal(pinCommittedEvent.data.sceneState.style, SceneStyle.None);
+
+      const pinLogFiles = fs.readdirSync(pinLogDir).filter((name) => name.endsWith(SUITE.JsonLMode));
+      const pinRecords = fs
+        .readFileSync(path.join(pinLogDir, pinLogFiles[SUITE.Zero]), livePinSuite.Utf8Encoding)
+        .trim()
+        .split(SUITE.LineSeparator)
+        .map((line) => JSON.parse(line));
+      const pinRegenSummary = pinRecords.find(
+        (record) => record.type === ReplyLogRecordType.Turn && record.action === ReplyLogAction.RegenerateBeat,
+      );
+      assert.equal(pinRegenSummary.scene.style, SceneStyle.None);
+
+      unpinFixture.store.updateCampaign(unpinFixture.campaign.id, {
+        contentCeiling: ContentCeiling.ExplicitNsfw,
+        sceneState: {
+          ...unpinFixture.campaign.sceneState,
+          style: SceneStyle.None,
+          pinnedStyle: SceneStyle.None,
+        },
+      });
+      const unpinPrompts = [];
+      const unpinClient = createTurnAndRegenClient(
+        livePinSuite.DirectorOmittedStyleSameSceneXml,
+        livePinSuite.NarratorRewrittenText,
+        unpinPrompts,
+      );
+      const unpinCatalog = createFakeModelCatalog().catalog;
+      const unpinEngine = new TurnEngine({
+        store: unpinFixture.store,
+        client: unpinClient,
+        scribeService: new ScribeService({ store: unpinFixture.store, client: unpinClient, modelCatalog: unpinCatalog }),
+        modelCatalog: unpinCatalog,
+        replyLog: new ReplyLog({ logDir: unpinLogDir }),
+      });
+
+      const playedPinned = await unpinEngine.runTurn({
+        campaignId: unpinFixture.campaign.id,
+        text: SUITE.UserTurnOneText,
+      });
+      assert.equal(playedPinned.sceneState.style, SceneStyle.None);
+      assert.equal(playedPinned.sceneState.pinnedStyle, SceneStyle.None);
+
+      unpinFixture.store.updateCampaign(unpinFixture.campaign.id, {
+        sceneState: {
+          ...playedPinned.sceneState,
+          pinnedStyle: null,
+        },
+      });
+      const unpinEvents = [];
+      const unpinRegenResult = await unpinEngine.regenerateBeat({
+        campaignId: unpinFixture.campaign.id,
+        beatId: playedPinned.assistantTurn.beats[SUITE.Zero].id,
+        emit: (event) => {
+          unpinEvents.push(event);
+        },
+      });
+
+      assert.equal(unpinPrompts.length, SUITE.Two);
+      assert.equal(unpinPrompts[SUITE.One].includes(livePinSuite.ExpectedExplicitStyleMarker), true);
+      assert.equal(unpinPrompts[SUITE.One].includes(livePinSuite.ExpectedPlainTextMarker), false);
+      assert.equal(unpinRegenResult.sceneState.pinnedStyle, null);
+      assert.equal(unpinRegenResult.sceneState.style, SceneStyle.Explicit);
+      const unpinCommittedEvent = unpinEvents.find((entry) => entry.event === SUITE.EventCommitted);
+      assert.ok(unpinCommittedEvent);
+      assert.equal(unpinCommittedEvent.data.sceneState.pinnedStyle, null);
+      assert.equal(unpinCommittedEvent.data.sceneState.style, SceneStyle.Explicit);
+
+      const unpinLogFiles = fs.readdirSync(unpinLogDir).filter((name) => name.endsWith(SUITE.JsonLMode));
+      const unpinRecords = fs
+        .readFileSync(path.join(unpinLogDir, unpinLogFiles[SUITE.Zero]), livePinSuite.Utf8Encoding)
+        .trim()
+        .split(SUITE.LineSeparator)
+        .map((line) => JSON.parse(line));
+      const unpinRegenSummary = unpinRecords.find(
+        (record) => record.type === ReplyLogRecordType.Turn && record.action === ReplyLogAction.RegenerateBeat,
+      );
+      assert.equal(unpinRegenSummary.scene.style, SceneStyle.Explicit);
+    } finally {
+      pinFixture?.store.close();
+      unpinFixture?.store.close();
+      fs.rmSync(tempRoot, { recursive: true, force: true });
     }
   });
 });

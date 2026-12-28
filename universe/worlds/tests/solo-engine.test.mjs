@@ -8828,3 +8828,560 @@ describe('uncapped solo encounter group size and bounded profiled slots', () => 
     }
   });
 });
+
+describe('Explicit / NSFW active prompting and omitted <style> promotion (Freeuse World V2 Turn #2 fixture)', () => {
+  const nsfwSuite = Object.freeze({
+    CampaignTitle: 'Freeuse World V2',
+    Premise:
+      'In a vibrant, free-use world where sexual expression is openly embraced and integrated into daily life, mundane activities unfold amidst a backdrop of uninhibited intimacy.',
+    StyleNotes: 'Playful and candid modern adult prose without euphemisms.',
+    WorldDefaultModern: 'modern_day',
+    PlayerSlug: 'frost',
+    PlayerName: 'Frost',
+    TimeMorning: 'Morning',
+    PlaceSuburb: 'Suburb',
+    LocationSuburb: 'Suburb (outdoors)',
+    LocationKitchen: 'Kitchen (indoors)',
+    FinishContentFilter: 'content_filter',
+    StatusOk: 200,
+    PromptTokens: 110,
+    CompletionTokens: 35,
+    CostUsd: 0.0011,
+    RetryDelayZero: 0,
+    ExpectedFadeToBlackDirectorMarker: 'Content ceiling (Fade to black): Never select <style>explicit</style>',
+    ExpectedLogicNonExplicitMarker: 'neutral, clinical, non-graphic summary terms',
+    ExcludedDirectorActiveExplicitMarker: 'Actively select <style>explicit</style>',
+    ExpectedFadeToBlackProseMarker: 'Content ceiling (Fade to black): Keep romance and intimacy non-explicit',
+    ExpectedProseNonExplicitMarker: 'WITHOUT sexually explicit, graphic, or anatomical detail',
+    ExcludedDoNotFadeMarker: 'do not fade to black',
+    ExpectedEmotionalStyleMarker: 'Rhythm: plain words; moments are allowed to breathe.',
+    PlayerTurnTwoInput:
+      'I stretch out of bed on a lazy Saturday morning, switch on the explicit morning news, grab coffee while listening to Mrs Wilson outside the fence, eat half a sandwich, and step out onto the suburban street toward the shopping center.',
+    DirectorOmittedStyleXml: [
+      '<scene changed="yes">Suburb (outdoors) | day 1 | Morning | public</scene>',
+      '<duration>short</duration>',
+      '<busy>sparse</busy>',
+      '<setting>outdoors</setting>',
+      '<place>Suburb (outdoors)</place>',
+      '<fact key="news_broadcast_sex">The morning news broadcast features explicit sexual acts alongside regular reporting.</fact>',
+      '<situation>Frost steps onto the sunny suburban sidewalk as Mrs Wilson catches her breath beside the backyard fence.</situation>',
+      '<input>player</input>',
+      '<encounter accepted="no"></encounter>',
+      '<pacing>narrator_only</pacing>',
+      '<narrator size="beat">Frost steps outside into the bright suburban street while Mrs Wilson leans back against her fence catching her breath and a couple across the lawn carries on openly in the morning sun.</narrator>',
+    ].join('\n'),
+    DirectorSameSceneOmittedStyleXml: [
+      '<scene changed="no">Suburb (outdoors) | day 1 | Morning | public</scene>',
+      '<duration>short</duration>',
+      '<busy>sparse</busy>',
+      '<setting>outdoors</setting>',
+      '<situation>Frost lingers on the sidewalk chatting casually with Mrs Wilson over the fence.</situation>',
+      '<input>player</input>',
+      '<encounter accepted="no"></encounter>',
+      '<pacing>narrator_only</pacing>',
+      '<narrator size="beat">Mrs Wilson asks whether Frost is walking to the shopping center or driving.</narrator>',
+    ].join('\n'),
+    DirectorCombatStyleXml: [
+      '<scene changed="yes">Suburb (outdoors) | day 1 | Morning | public</scene>',
+      '<duration>short</duration>',
+      '<busy>sparse</busy>',
+      '<setting>outdoors</setting>',
+      '<place>Suburb (outdoors)</place>',
+      '<situation>A rogue drone dives down the suburban lane and forces Frost to dodge.</situation>',
+      '<input>player</input>',
+      '<encounter accepted="no"></encounter>',
+      '<pacing>narrator_only</pacing>',
+      '<narrator size="beat">A stray delivery drone veers straight toward Frost\'s shoulder and clips the mailbox.</narrator>',
+      '<style>combat</style>',
+    ].join('\n'),
+    DirectorTensionStyleXml: [
+      '<scene changed="yes">Suburb (outdoors) | day 1 | Morning | public</scene>',
+      '<duration>short</duration>',
+      '<busy>sparse</busy>',
+      '<setting>outdoors</setting>',
+      '<place>Suburb (outdoors)</place>',
+      '<situation>Two unfamiliar inspectors pause at the driveway gate holding a sealed notice.</situation>',
+      '<input>player</input>',
+      '<encounter accepted="no"></encounter>',
+      '<pacing>narrator_only</pacing>',
+      '<narrator size="beat">An inspector taps the sealed notice against the fence post and waits for Frost to answer.</narrator>',
+      '<style>tension</style>',
+    ].join('\n'),
+    NarratorProseInitial:
+      'Sunlight hits the curb as you step out the front door; Mrs Wilson grins across the fence while sprinklers tick over the lawn.',
+    NarratorProseRegenerated:
+      'Warm morning air greets you on the porch while Mrs Wilson stretches languidly against the fence rails beside the sunlit driveway.',
+    NarratorProseAlternate:
+      'You pause beside the driveway gate as the street opens before you in the morning light.',
+    ExpectedDirectorNsfwMarker: 'Content ceiling (Explicit / NSFW, active):',
+    ExpectedDirectorNoMinorsMarker: 'never place children or minors anywhere in or near explicit scenes',
+    ExpectedDirectorStyleDescMarker:
+      '- explicit: active default when sexual activity is happening, an active NPC or cast member initiates or escalates into it, or explicit consenting-adult background ambience is part of the scene',
+    ExpectedProseNsfwMarker:
+      'Content ceiling (Explicit / NSFW, active): Write frank, un-euphemistic adult erotica exclusively among consenting adult characters',
+    ExpectedProseNoMinorsMarker:
+      'never depict, involve, or place minors or children anywhere in or near sexual scenes',
+    ExpectedExplicitStyleMarker: 'written explicitly and plainly, in the words these people would use',
+    ExpectedExplicitStyleTailMarker:
+      'write physical intimacy directly and concretely rather than softening it into vague euphemisms',
+    ExpectedCombatStyleMarker: 'Rhythm: fast; blow by blow',
+    ExpectedTensionStyleMarker: 'Rhythm: taut.',
+    ExpectedGlossaryIntimacyMarker: 'World default: Intimacy',
+    ExcludedPlainTextMarker: 'Rhythm: plain, ordinary sentences.',
+    ExcludedExplicitOpenMarker: 'Content ceiling (Explicit, world-driven):',
+    ExcludedExplicitOpenStyleDescMarker:
+      '- explicit: sex is happening in the scene now, or an active NPC or cast member is initiating or escalating into it',
+    MinorTermPattern: /\b(?:kid|kids|child|children|school|schools|teen|teens|teenager|teenagers|minor|minors)\b/i,
+    RandomValues: Object.freeze([0.11, 0.37, 0.63, 0.89, 0.23, 0.51, 0.77, 0.41]),
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    Four: 4,
+    Five: 5,
+  });
+
+  /**
+   * @param {ReadonlyArray<{type?: string, text: string, finishReason?: string}>} handlers
+   * @param {SqliteStore} store
+   * @returns {{client: OpenRouterClient, calls: Array<{payload: object}>}}
+   * @throws {TypeError | RangeError | Error}
+   */
+  const createNsfwRefusalClient = (handlers, store) => {
+    const queue = [...handlers];
+    const calls = [];
+    const encoder = new TextEncoder();
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => Fixture.FakeApiKey,
+      retryOptions: {
+        delaysMs: [nsfwSuite.RetryDelayZero],
+        wait: async () => {},
+      },
+      onSpend: (spendDto) => store.recordSpend(spendDto),
+      fetchImpl: async (url, init) => {
+        const payload = JSON.parse(init.body);
+        calls.push({ payload });
+        const entry = queue.shift();
+        if (entry === undefined) {
+          throw new Error(`Unexpected NSFW test OpenRouter call at index ${calls.length - nsfwSuite.One}.`);
+        }
+        const finishReason = entry.finishReason ?? Fixture.FinishStop;
+        const usage = {
+          prompt_tokens: nsfwSuite.PromptTokens,
+          completion_tokens: nsfwSuite.CompletionTokens,
+          cost: nsfwSuite.CostUsd,
+        };
+        if (entry.type === Fixture.StreamEntryType) {
+          const frames = [
+            `data: ${JSON.stringify({ choices: [{ delta: { content: entry.text } }] })}\n\n`,
+            `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: finishReason }], usage })}\n\n`,
+            Fixture.DoneFrame,
+          ];
+          const stream = new ReadableStream({
+            /**
+             * @param {ReadableStreamDefaultController} controller
+             * @returns {void}
+             */
+            start(controller) {
+              for (const frame of frames) {
+                controller.enqueue(encoder.encode(frame));
+              }
+              controller.close();
+            },
+          });
+          return new Response(stream, {
+            status: nsfwSuite.StatusOk,
+            headers: { [Fixture.ContentTypeHeader]: Fixture.ContentTypeSse },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: entry.text }, finish_reason: finishReason }],
+            usage,
+          }),
+          { status: nsfwSuite.StatusOk, headers: { [Fixture.ContentTypeHeader]: Fixture.ContentTypeJson } },
+        );
+      },
+    });
+    return { client, calls };
+  };
+
+  /**
+   * @param {ReadonlyArray<number>} sequence
+   * @returns {() => number}
+   */
+  const createCyclicRandom = (sequence) => {
+    let cursor = nsfwSuite.Zero;
+    return () => {
+      const value = sequence[cursor % sequence.length];
+      cursor += nsfwSuite.One;
+      return value;
+    };
+  };
+
+  /**
+   * @param {{contentCeiling?: string, location?: string, pinnedStyle?: string | null}} [options]
+   * @returns {{store: SqliteStore, campaign: object}}
+   * @throws {Error}
+   */
+  const createFreeuseSuburbWorld = (options = {}) => {
+    const {
+      contentCeiling = ContentCeiling.ExplicitNsfw,
+      location = Fixture.EmptyText,
+      pinnedStyle = null,
+    } = options;
+    const store = createSoloStore();
+    const campaign = store.createCampaign({
+      title: nsfwSuite.CampaignTitle,
+      premise: nsfwSuite.Premise,
+      styleNotes: nsfwSuite.StyleNotes,
+      campaignType: CampaignType.Solo,
+      contentCeiling,
+      worldDefault: nsfwSuite.WorldDefaultModern,
+      ambienceCadence: AmbienceCadence.Steady,
+      encounterPublicOdds: nsfwSuite.Zero,
+      encounterPrivateOdds: nsfwSuite.Zero,
+      timeRollOdds: nsfwSuite.Zero,
+    });
+    const player = store.createCharacter(campaign.id, {
+      slug: nsfwSuite.PlayerSlug,
+      name: nsfwSuite.PlayerName,
+      isPlayer: true,
+    });
+    const updated = store.updateCampaign(campaign.id, {
+      playerCharacterId: player.id,
+      sceneState: {
+        ...campaign.sceneState,
+        sceneNumber: nsfwSuite.One,
+        day: nsfwSuite.One,
+        timeLabel: nsfwSuite.TimeMorning,
+        location,
+        sceneType: SceneType.Public,
+        busyLevel: location.length > nsfwSuite.Zero ? BusyLevel.Sparse : null,
+        setting: location.length > nsfwSuite.Zero ? SceneSetting.Outdoors : null,
+        placeType: location.length > nsfwSuite.Zero ? nsfwSuite.PlaceSuburb : null,
+        presentIds: [player.id],
+        style: SceneStyle.None,
+        pinnedStyle,
+      },
+    });
+    return { store, campaign: updated };
+  };
+
+  it('promotes omitted <style> to explicit on explicit_nsfw (Freeuse World V2 Turn #2), deals explicit adult Suburb strokes, and preserves behavior across regenerateLastTurn and deleteLastTurnPair', async () => {
+    const { store, campaign } = createFreeuseSuburbWorld();
+    try {
+      assert.equal(campaign.worldDefaultExplicit, true);
+      const suburbPool = campaign.streetLifePools.find((pool) => pool.label === nsfwSuite.PlaceSuburb);
+      assert.ok(suburbPool);
+
+      const { client, calls } = createScriptedOpenRouterClient([
+        { text: nsfwSuite.DirectorOmittedStyleXml },
+        buildNarrationStream(nsfwSuite.NarratorProseInitial),
+        { text: nsfwSuite.DirectorOmittedStyleXml },
+        buildNarrationStream(nsfwSuite.NarratorProseRegenerated),
+      ], store);
+      const { throwingScribe, throwingPedant } = createForbiddenSoloServices();
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        random: createCyclicRandom(nsfwSuite.RandomValues),
+        modelCatalog: createCatalogStub(),
+      });
+
+      const turnResult = await engine.runTurn({
+        campaignId: campaign.id,
+        text: nsfwSuite.PlayerTurnTwoInput,
+      });
+
+      assert.equal(turnResult.sceneState.style, SceneStyle.Explicit);
+      assert.equal(turnResult.sceneState.pinnedStyle, null);
+      assert.equal(turnResult.sceneState.placeType, nsfwSuite.PlaceSuburb);
+      assert.equal(turnResult.plan.ambienceGuard, StreetLifeDealer.GuardReason.Ok);
+      assert.equal(turnResult.plan.dealtStreetLife.length, nsfwSuite.Five);
+      for (const stroke of turnResult.plan.dealtStreetLife) {
+        assert.equal(suburbPool.lines.includes(stroke), true);
+        assert.equal(nsfwSuite.MinorTermPattern.test(stroke), false);
+      }
+
+      const directorSystem = calls[nsfwSuite.Zero].payload.messages[nsfwSuite.Zero].content;
+      assert.equal(directorSystem.includes(nsfwSuite.ExpectedDirectorNsfwMarker), true);
+      assert.equal(directorSystem.includes(nsfwSuite.ExpectedDirectorNoMinorsMarker), true);
+      assert.equal(directorSystem.includes(nsfwSuite.ExpectedDirectorStyleDescMarker), true);
+      assert.equal(directorSystem.includes(nsfwSuite.ExcludedExplicitOpenMarker), false);
+      assert.equal(directorSystem.includes(nsfwSuite.ExcludedExplicitOpenStyleDescMarker), false);
+
+      const composerSystem = calls[nsfwSuite.One].payload.messages[nsfwSuite.Zero].content;
+      assert.equal(composerSystem.includes(nsfwSuite.ExpectedProseNsfwMarker), true);
+      assert.equal(composerSystem.includes(nsfwSuite.ExpectedProseNoMinorsMarker), true);
+      assert.equal(composerSystem.includes(nsfwSuite.ExpectedGlossaryIntimacyMarker), true);
+      assert.equal(composerSystem.includes(nsfwSuite.ExcludedExplicitOpenMarker), false);
+
+      const composerUser = NarratorMessageShape.finalUserContent(calls[nsfwSuite.One].payload.messages);
+      assert.equal(composerUser.includes(nsfwSuite.ExpectedExplicitStyleMarker), true);
+      assert.equal(composerUser.includes(nsfwSuite.ExpectedExplicitStyleTailMarker), true);
+      assert.equal(composerUser.includes(nsfwSuite.ExcludedPlainTextMarker), false);
+
+      const regenResult = await engine.regenerateLastTurn({ campaignId: campaign.id });
+      assert.equal(regenResult.sceneState.style, SceneStyle.Explicit);
+      assert.equal(regenResult.sceneState.pinnedStyle, null);
+      assert.equal(regenResult.assistantTurn.beats[nsfwSuite.Zero].text, nsfwSuite.NarratorProseRegenerated);
+
+      const regenDirectorSystem = calls[nsfwSuite.Two].payload.messages[nsfwSuite.Zero].content;
+      assert.equal(regenDirectorSystem.includes(nsfwSuite.ExpectedDirectorNsfwMarker), true);
+      assert.equal(regenDirectorSystem.includes(nsfwSuite.ExpectedDirectorStyleDescMarker), true);
+
+      const regenComposerUser = NarratorMessageShape.finalUserContent(calls[nsfwSuite.Three].payload.messages);
+      assert.equal(regenComposerUser.includes(nsfwSuite.ExpectedExplicitStyleMarker), true);
+      assert.equal(regenComposerUser.includes(nsfwSuite.ExcludedPlainTextMarker), false);
+
+      engine.deleteLastTurnPair({ campaignId: campaign.id });
+      const rolledBack = store.getCampaign(campaign.id);
+      assert.equal(store.listTurns(campaign.id).items.length, nsfwSuite.Zero);
+      assert.equal(rolledBack.sceneState.style, SceneStyle.None);
+      assert.equal(rolledBack.sceneState.placeType, null);
+      assert.equal(rolledBack.sceneState.dealtStreetLife.length, nsfwSuite.Zero);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('preserves purposeful non-none Director styles (combat, tension), player-pinned none on explicit_nsfw, and keeps explicit_open omitted <style> as none', async () => {
+    const combatWorld = createFreeuseSuburbWorld();
+    try {
+      const { client, calls } = createScriptedOpenRouterClient([
+        { text: nsfwSuite.DirectorCombatStyleXml },
+        buildNarrationStream(nsfwSuite.NarratorProseAlternate),
+      ], combatWorld.store);
+      const { throwingScribe, throwingPedant } = createForbiddenSoloServices();
+      const engine = new TurnEngine({
+        store: combatWorld.store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        modelCatalog: createCatalogStub(),
+      });
+      const combatTurn = await engine.runTurn({
+        campaignId: combatWorld.campaign.id,
+        text: nsfwSuite.PlayerTurnTwoInput,
+      });
+      assert.equal(combatTurn.sceneState.style, SceneStyle.Combat);
+      const combatUser = NarratorMessageShape.finalUserContent(calls[nsfwSuite.One].payload.messages);
+      assert.equal(combatUser.includes(nsfwSuite.ExpectedCombatStyleMarker), true);
+      assert.equal(combatUser.includes(nsfwSuite.ExpectedExplicitStyleMarker), false);
+    } finally {
+      combatWorld.store.close();
+    }
+
+    const tensionWorld = createFreeuseSuburbWorld();
+    try {
+      const { client, calls } = createScriptedOpenRouterClient([
+        { text: nsfwSuite.DirectorTensionStyleXml },
+        buildNarrationStream(nsfwSuite.NarratorProseAlternate),
+      ], tensionWorld.store);
+      const { throwingScribe, throwingPedant } = createForbiddenSoloServices();
+      const engine = new TurnEngine({
+        store: tensionWorld.store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        modelCatalog: createCatalogStub(),
+      });
+      const tensionTurn = await engine.runTurn({
+        campaignId: tensionWorld.campaign.id,
+        text: nsfwSuite.PlayerTurnTwoInput,
+      });
+      assert.equal(tensionTurn.sceneState.style, SceneStyle.Tension);
+      const tensionUser = NarratorMessageShape.finalUserContent(calls[nsfwSuite.One].payload.messages);
+      assert.equal(tensionUser.includes(nsfwSuite.ExpectedTensionStyleMarker), true);
+      assert.equal(tensionUser.includes(nsfwSuite.ExpectedExplicitStyleMarker), false);
+    } finally {
+      tensionWorld.store.close();
+    }
+
+    const pinnedNoneWorld = createFreeuseSuburbWorld({
+      location: nsfwSuite.LocationSuburb,
+      pinnedStyle: SceneStyle.None,
+    });
+    try {
+      const { client, calls } = createScriptedOpenRouterClient([
+        { text: nsfwSuite.DirectorSameSceneOmittedStyleXml },
+        buildNarrationStream(nsfwSuite.NarratorProseAlternate),
+      ], pinnedNoneWorld.store);
+      const { throwingScribe, throwingPedant } = createForbiddenSoloServices();
+      const engine = new TurnEngine({
+        store: pinnedNoneWorld.store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        modelCatalog: createCatalogStub(),
+      });
+      const pinnedTurn = await engine.runTurn({
+        campaignId: pinnedNoneWorld.campaign.id,
+        text: nsfwSuite.PlayerTurnTwoInput,
+      });
+      assert.equal(pinnedTurn.sceneState.style, SceneStyle.None);
+      assert.equal(pinnedTurn.sceneState.pinnedStyle, SceneStyle.None);
+      const pinnedUser = NarratorMessageShape.finalUserContent(calls[nsfwSuite.One].payload.messages);
+      assert.equal(pinnedUser.includes(nsfwSuite.ExcludedPlainTextMarker), true);
+      assert.equal(pinnedUser.includes(nsfwSuite.ExpectedExplicitStyleMarker), false);
+    } finally {
+      pinnedNoneWorld.store.close();
+    }
+
+    const explicitOpenWorld = createFreeuseSuburbWorld({
+      contentCeiling: ContentCeiling.ExplicitOpen,
+    });
+    try {
+      const { client, calls } = createScriptedOpenRouterClient([
+        { text: nsfwSuite.DirectorOmittedStyleXml },
+        buildNarrationStream(nsfwSuite.NarratorProseAlternate),
+      ], explicitOpenWorld.store);
+      const { throwingScribe, throwingPedant } = createForbiddenSoloServices();
+      const engine = new TurnEngine({
+        store: explicitOpenWorld.store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        modelCatalog: createCatalogStub(),
+      });
+      const openTurn = await engine.runTurn({
+        campaignId: explicitOpenWorld.campaign.id,
+        text: nsfwSuite.PlayerTurnTwoInput,
+      });
+      assert.equal(openTurn.sceneState.style, SceneStyle.None);
+      const openUser = NarratorMessageShape.finalUserContent(calls[nsfwSuite.One].payload.messages);
+      assert.equal(openUser.includes(nsfwSuite.ExcludedPlainTextMarker), true);
+      assert.equal(openUser.includes(nsfwSuite.ExpectedExplicitStyleMarker), false);
+    } finally {
+      explicitOpenWorld.store.close();
+    }
+  });
+
+  it('downgrades ExplicitNsfw ceiling and explicit style sheet to FadeToBlack + emotional on Solo content_filter nonExplicitRetry', async () => {
+    const { store, campaign } = createFreeuseSuburbWorld();
+    try {
+      store.updateCampaign(campaign.id, { refusalPolicy: RefusalPolicy.NonExplicitThenFallback });
+      const { client, calls } = createNsfwRefusalClient([
+        { text: Fixture.EmptyText, finishReason: nsfwSuite.FinishContentFilter },
+        { text: nsfwSuite.DirectorOmittedStyleXml },
+        { ...buildNarrationStream(Fixture.EmptyText), finishReason: nsfwSuite.FinishContentFilter },
+        buildNarrationStream(nsfwSuite.NarratorProseInitial),
+      ], store);
+      const { throwingScribe, throwingPedant } = createForbiddenSoloServices();
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        random: createCyclicRandom(nsfwSuite.RandomValues),
+        modelCatalog: createCatalogStub(),
+      });
+
+      const result = await engine.runTurn({
+        campaignId: campaign.id,
+        text: nsfwSuite.PlayerTurnTwoInput,
+      });
+
+      assert.equal(calls.length, nsfwSuite.Four);
+      assert.equal(result.assistantTurn.beats[nsfwSuite.Zero].text, nsfwSuite.NarratorProseInitial);
+
+      const directorRetrySystem = calls[nsfwSuite.One].payload.messages[nsfwSuite.Zero].content;
+      assert.equal(directorRetrySystem.includes(nsfwSuite.ExpectedFadeToBlackDirectorMarker), true);
+      assert.equal(directorRetrySystem.includes(nsfwSuite.ExpectedLogicNonExplicitMarker), true);
+      assert.equal(directorRetrySystem.includes(nsfwSuite.ExcludedDirectorActiveExplicitMarker), false);
+      assert.equal(directorRetrySystem.includes(nsfwSuite.ExpectedDirectorNsfwMarker), false);
+
+      const composerRetrySystem = calls[nsfwSuite.Three].payload.messages[nsfwSuite.Zero].content;
+      assert.equal(composerRetrySystem.includes(nsfwSuite.ExpectedFadeToBlackProseMarker), true);
+      assert.equal(composerRetrySystem.includes(nsfwSuite.ExpectedProseNonExplicitMarker), true);
+      assert.equal(composerRetrySystem.includes(nsfwSuite.ExcludedDoNotFadeMarker), false);
+
+      const composerRetryUser = NarratorMessageShape.finalUserContent(calls[nsfwSuite.Three].payload.messages);
+      assert.equal(composerRetryUser.includes(nsfwSuite.ExpectedEmotionalStyleMarker), true);
+      assert.equal(composerRetryUser.includes(nsfwSuite.ExpectedExplicitStyleMarker), false);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('preserves Inspector pinnedStyle none across scene-changing regenerateLastTurn while clearing stale pinnedStyle none on normal scene change', async () => {
+    const regenWorld = createFreeuseSuburbWorld();
+    try {
+      const { client, calls } = createScriptedOpenRouterClient([
+        { text: nsfwSuite.DirectorOmittedStyleXml },
+        buildNarrationStream(nsfwSuite.NarratorProseInitial),
+        { text: nsfwSuite.DirectorOmittedStyleXml },
+        buildNarrationStream(nsfwSuite.NarratorProseRegenerated),
+      ], regenWorld.store);
+      const { throwingScribe, throwingPedant } = createForbiddenSoloServices();
+      const engine = new TurnEngine({
+        store: regenWorld.store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        random: createCyclicRandom(nsfwSuite.RandomValues),
+        modelCatalog: createCatalogStub(),
+      });
+
+      const initialTurn = await engine.runTurn({
+        campaignId: regenWorld.campaign.id,
+        text: nsfwSuite.PlayerTurnTwoInput,
+      });
+      assert.equal(initialTurn.sceneState.style, SceneStyle.Explicit);
+      assert.equal(initialTurn.sceneState.pinnedStyle, null);
+
+      regenWorld.store.updateCampaign(regenWorld.campaign.id, {
+        sceneState: {
+          ...initialTurn.sceneState,
+          pinnedStyle: SceneStyle.None,
+        },
+      });
+
+      const regenTurn = await engine.regenerateLastTurn({ campaignId: regenWorld.campaign.id });
+      assert.equal(regenTurn.sceneState.pinnedStyle, SceneStyle.None);
+      assert.equal(regenTurn.sceneState.style, SceneStyle.None);
+      assert.equal(regenWorld.store.getCampaign(regenWorld.campaign.id).sceneState.pinnedStyle, SceneStyle.None);
+
+      const regenComposerUser = NarratorMessageShape.finalUserContent(calls[nsfwSuite.Three].payload.messages);
+      assert.equal(regenComposerUser.includes(nsfwSuite.ExcludedPlainTextMarker), true);
+      assert.equal(regenComposerUser.includes(nsfwSuite.ExpectedExplicitStyleMarker), false);
+    } finally {
+      regenWorld.store.close();
+    }
+
+    const normalSceneChangeWorld = createFreeuseSuburbWorld({
+      location: nsfwSuite.LocationKitchen,
+      pinnedStyle: SceneStyle.None,
+    });
+    try {
+      const { client, calls } = createScriptedOpenRouterClient([
+        { text: nsfwSuite.DirectorOmittedStyleXml },
+        buildNarrationStream(nsfwSuite.NarratorProseInitial),
+      ], normalSceneChangeWorld.store);
+      const { throwingScribe, throwingPedant } = createForbiddenSoloServices();
+      const engine = new TurnEngine({
+        store: normalSceneChangeWorld.store,
+        client,
+        scribeService: throwingScribe,
+        pedantService: throwingPedant,
+        random: createCyclicRandom(nsfwSuite.RandomValues),
+        modelCatalog: createCatalogStub(),
+      });
+
+      const movedTurn = await engine.runTurn({
+        campaignId: normalSceneChangeWorld.campaign.id,
+        text: nsfwSuite.PlayerTurnTwoInput,
+      });
+      assert.equal(movedTurn.sceneState.pinnedStyle, null);
+      assert.equal(movedTurn.sceneState.style, SceneStyle.Explicit);
+      const movedComposerUser = NarratorMessageShape.finalUserContent(calls[nsfwSuite.One].payload.messages);
+      assert.equal(movedComposerUser.includes(nsfwSuite.ExpectedExplicitStyleMarker), true);
+      assert.equal(movedComposerUser.includes(nsfwSuite.ExcludedPlainTextMarker), false);
+    } finally {
+      normalSceneChangeWorld.store.close();
+    }
+  });
+});

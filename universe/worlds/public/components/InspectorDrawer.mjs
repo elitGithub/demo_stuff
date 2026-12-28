@@ -824,7 +824,7 @@ export class InspectorDrawer {
   static #RefreshButtonId = 'settings-refresh-models';
   static #CloseButtonId = 'drawer-close';
   static #OpenButtonIdPrefix = 'cast-open-';
-  static #OpenButtonLabel = 'Open';
+  static #OpenButtonLabel = 'Edit';
   static #TabButtonIdPrefix = 'drawer-tab-';
   static #ApplyDefaultsButtonId = 'settings-apply-defaults';
   static #GlobalDefaultsEditorButtonId = 'settings-global-defaults-editor';

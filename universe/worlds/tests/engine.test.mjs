@@ -36808,3 +36808,497 @@ describe('Ensemble ambience Steady skip-Narrator, ExplicitOpen CharacterBrain, c
     }
   });
 });
+
+describe('Explicit / NSFW Ensemble engine, Director, Narrator, CharacterBrain, and SceneWants', () => {
+  const nsfwEnsembleSuite = Object.freeze({
+    MemoryDb: ':memory:',
+    DirectorModel: 'x-ai/grok-4.7',
+    MainModel: 'deepseek/deepseek-v4.1-flash-1214',
+    ComposerModel: 'deepseek/deepseek-v4.1-flash-1214',
+    CampaignTitle: 'Sunlit Manor Ensemble',
+    Premise: 'Consenting adult housemates live openly in a coastal manor.',
+    LocationLounge: 'Sunlit Lounge',
+    TimeMorning: 'Morning',
+    FrostSlug: 'frost',
+    FrostName: 'Frost',
+    ArtemisSlug: 'artemis',
+    ArtemisName: 'Artemis',
+    ArtemisKinks: 'open exhibitionism, bold teasing',
+    ArtemisPreferenceEntry: 'loves initiating right after morning coffee',
+    PlayerOpeningInput: 'I pour two mugs of coffee and lean against the sunlit counter.',
+    DirectorOmittedStyleReply: [
+      '<scene changed="no">Sunlit Lounge | day 1 | Morning | private</scene>',
+      '<duration>short</duration>',
+      '<busy>sparse</busy>',
+      '<setting>indoors</setting>',
+      '<situation>Morning light fills the quiet coastal lounge.</situation>',
+      '<input>player</input>',
+      '<encounter accepted="no"></encounter>',
+      '<pacing>focused_one</pacing>',
+      '<narrator size="beat">Warm sunlight crosses the kitchen counter while steam curls from the mugs.</narrator>',
+      '<direction to="artemis" reacting="player" size="beat">Artemis crosses to the counter and initiates boldly.</direction>',
+    ].join('\n'),
+    NarratorProse: 'Sunlight spills across the tiled counter while coffee steam curls between the mugs.',
+    ArtemisReply: '"Morning already?" Artemis smiles, closing the distance beside the counter.',
+    ExpectedDirectorNsfwMarker: 'Content ceiling (Explicit / NSFW, active):',
+    ExpectedDirectorNoMinorsMarker: 'never place children or minors anywhere in or near explicit scenes',
+    ExpectedDirectorStyleDescMarker:
+      '- explicit: active default when sexual activity is happening, an active NPC or cast member initiates or escalates into it, or explicit consenting-adult background ambience is part of the scene',
+    ExpectedPreferencesHeader: 'INTIMATE PREFERENCES:',
+    ExpectedProseNsfwMarker:
+      'Content ceiling (Explicit / NSFW, active): Write frank, un-euphemistic adult erotica exclusively among consenting adult characters',
+    ExpectedProseNoMinorsMarker:
+      'never depict, involve, or place minors or children anywhere in or near sexual scenes',
+    ExpectedExplicitStyleMarker: 'written explicitly and plainly, in the words these people would use',
+    ExcludedPlainTextMarker: 'Rhythm: plain, ordinary sentences.',
+    ExcludedExplicitOpenMarker: 'Content ceiling (Explicit, world-driven):',
+    ExcludedExplicitOpenStyleDescMarker:
+      '- explicit: sex is happening in the scene now, or an active NPC or cast member is initiating or escalating into it',
+    FinishContentFilter: 'content_filter',
+    EmptyText: '',
+    ExpectedFadeToBlackDirectorMarker: 'Content ceiling (Fade to black): Never select <style>explicit</style>',
+    ExpectedLogicNonExplicitMarker: 'neutral, clinical, non-graphic summary terms',
+    ExcludedDirectorActiveExplicitMarker: 'Actively select <style>explicit</style>',
+    ExpectedFadeToBlackProseMarker: 'Content ceiling (Fade to black): Keep romance and intimacy non-explicit',
+    ExpectedProseNonExplicitMarker: 'WITHOUT sexually explicit, graphic, or anatomical detail',
+    ExcludedDoNotFadeMarker: 'do not fade to black',
+    ExpectedEmotionalStyleMarker: 'Rhythm: plain words; moments are allowed to breathe.',
+    RelocatingHeaderInput: '*[Day 1, Night, Master Bedroom]*\nI close the bedroom door behind us.',
+    DirectorMasterBedroomReply: [
+      '<scene changed="yes">Master Bedroom | day 1 | Night | private</scene>',
+      '<duration>short</duration>',
+      '<busy>sparse</busy>',
+      '<setting>indoors</setting>',
+      '<situation>Moonlight crosses the bedroom carpet as the door clicks shut.</situation>',
+      '<input>player</input>',
+      '<encounter accepted="no"></encounter>',
+      '<pacing>focused_one</pacing>',
+      '<narrator size="beat">Moonlight crosses the floor as the latch clicks shut.</narrator>',
+      '<direction to="artemis" reacting="player" size="beat">Artemis leans against the footboard and smiles.</direction>',
+    ].join('\n'),
+    UnknownOptionValue: 'unexpected',
+    SymbolDescription: 'sceneWantsOptSym',
+    InvalidCeilingValue: 'unsupported_ceiling',
+    NumericCeiling: 99,
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    Five: 5,
+    Six: 6,
+  });
+
+  it('delivers ExplicitNsfw guidance, ExplicitNsfwStyleDescription, and Turn-1 <intimate_preferences> to Director and active ExplicitNsfw prose rules to both Narrator and CharacterBrain', async () => {
+    const store = new SqliteStore(nsfwEnsembleSuite.MemoryDb);
+    try {
+      store.updateSettings({
+        pedantEnabled: false,
+        models: {
+          director: nsfwEnsembleSuite.DirectorModel,
+          main: nsfwEnsembleSuite.MainModel,
+          recurring: nsfwEnsembleSuite.MainModel,
+          composer: nsfwEnsembleSuite.ComposerModel,
+        },
+      });
+      const campaign = store.createCampaign({
+        title: nsfwEnsembleSuite.CampaignTitle,
+        premise: nsfwEnsembleSuite.Premise,
+        contentCeiling: ContentCeiling.ExplicitNsfw,
+        encounterPublicOdds: nsfwEnsembleSuite.Zero,
+        encounterPrivateOdds: nsfwEnsembleSuite.Zero,
+        timeRollOdds: nsfwEnsembleSuite.Zero,
+        scribeInterval: nsfwEnsembleSuite.Zero,
+      });
+      const frost = store.createCharacter(campaign.id, {
+        slug: nsfwEnsembleSuite.FrostSlug,
+        name: nsfwEnsembleSuite.FrostName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+        card: CharacterCard.empty(),
+      });
+      const artemis = store.createCharacter(campaign.id, {
+        slug: nsfwEnsembleSuite.ArtemisSlug,
+        name: nsfwEnsembleSuite.ArtemisName,
+        tier: CharacterTier.Main,
+        card: {
+          ...CharacterCard.empty(),
+          sexualityKinks: nsfwEnsembleSuite.ArtemisKinks,
+        },
+      });
+      store.createCardEntry(campaign.id, artemis.id, {
+        kind: EntryKind.SexualPreference,
+        text: nsfwEnsembleSuite.ArtemisPreferenceEntry,
+      });
+      store.updateCampaign(campaign.id, {
+        playerCharacterId: frost.id,
+        sceneState: {
+          ...campaign.sceneState,
+          day: nsfwEnsembleSuite.One,
+          timeLabel: nsfwEnsembleSuite.TimeMorning,
+          location: nsfwEnsembleSuite.LocationLounge,
+          sceneType: SceneType.Private,
+          busyLevel: BusyLevel.Sparse,
+          setting: SceneSetting.Indoors,
+          presentIds: [frost.id, artemis.id],
+          style: SceneStyle.None,
+          pinnedStyle: null,
+        },
+      });
+
+      const { client, calls } = createScriptedClient([
+        { text: nsfwEnsembleSuite.DirectorOmittedStyleReply },
+        buildNarratorStreamEntry(nsfwEnsembleSuite.NarratorProse),
+        buildBrainStreamEntry({ reply: nsfwEnsembleSuite.ArtemisReply }),
+      ], { store });
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const turnResult = await engine.runTurn({
+        campaignId: campaign.id,
+        text: nsfwEnsembleSuite.PlayerOpeningInput,
+      });
+
+      assert.equal(calls.length, nsfwEnsembleSuite.Three);
+      assert.equal(turnResult.sceneState.style, SceneStyle.Explicit);
+      assert.equal(turnResult.sceneState.pinnedStyle, null);
+
+      const directorSystem = calls[nsfwEnsembleSuite.Zero].payload.messages[nsfwEnsembleSuite.Zero].content;
+      const directorUser = calls[nsfwEnsembleSuite.Zero].payload.messages[nsfwEnsembleSuite.One].content;
+      assert.equal(directorSystem.includes(nsfwEnsembleSuite.ExpectedDirectorNsfwMarker), true);
+      assert.equal(directorSystem.includes(nsfwEnsembleSuite.ExpectedDirectorNoMinorsMarker), true);
+      assert.equal(directorSystem.includes(nsfwEnsembleSuite.ExpectedDirectorStyleDescMarker), true);
+      assert.equal(directorSystem.includes(nsfwEnsembleSuite.ExcludedExplicitOpenMarker), false);
+      assert.equal(directorSystem.includes(nsfwEnsembleSuite.ExcludedExplicitOpenStyleDescMarker), false);
+      assert.equal(directorUser.includes(nsfwEnsembleSuite.ExpectedPreferencesHeader), true);
+      assert.equal(directorUser.includes(nsfwEnsembleSuite.ArtemisKinks), true);
+      assert.equal(directorUser.includes(nsfwEnsembleSuite.ArtemisPreferenceEntry), true);
+
+      const narratorSystem = calls[nsfwEnsembleSuite.One].payload.messages[nsfwEnsembleSuite.Zero].content;
+      const narratorUser = NarratorMessageShape.finalUserContent(calls[nsfwEnsembleSuite.One].payload.messages);
+      assert.equal(narratorSystem.includes(nsfwEnsembleSuite.ExpectedProseNsfwMarker), true);
+      assert.equal(narratorSystem.includes(nsfwEnsembleSuite.ExpectedProseNoMinorsMarker), true);
+      assert.equal(narratorSystem.includes(nsfwEnsembleSuite.ExcludedExplicitOpenMarker), false);
+      assert.equal(narratorUser.includes(nsfwEnsembleSuite.ExpectedExplicitStyleMarker), true);
+      assert.equal(narratorUser.includes(nsfwEnsembleSuite.ExcludedPlainTextMarker), false);
+
+      const brainSystem = calls[nsfwEnsembleSuite.Two].payload.messages[nsfwEnsembleSuite.Zero].content;
+      const brainUser = NarratorMessageShape.finalUserContent(calls[nsfwEnsembleSuite.Two].payload.messages);
+      assert.equal(brainSystem.includes(nsfwEnsembleSuite.ExpectedProseNsfwMarker), true);
+      assert.equal(brainSystem.includes(nsfwEnsembleSuite.ExpectedProseNoMinorsMarker), true);
+      assert.equal(brainSystem.includes(nsfwEnsembleSuite.ExcludedExplicitOpenMarker), false);
+      assert.equal(brainUser.includes(nsfwEnsembleSuite.ExpectedExplicitStyleMarker), true);
+      assert.equal(brainUser.includes(nsfwEnsembleSuite.ExcludedPlainTextMarker), false);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('validates SceneWants.build options strictly and gates ExplicitNsfw preferences on pinnedStyle', () => {
+    const artemis = Object.freeze({
+      id: nsfwEnsembleSuite.ArtemisSlug,
+      slug: nsfwEnsembleSuite.ArtemisSlug,
+      archived: false,
+      isPlayer: false,
+      card: {
+        ...CharacterCard.empty(),
+        sexualityKinks: nsfwEnsembleSuite.ArtemisKinks,
+      },
+    });
+    const baseOptions = {
+      characters: [artemis],
+      preState: {
+        presentIds: [artemis.id],
+        remoteIds: [],
+        style: SceneStyle.None,
+        pinnedStyle: null,
+      },
+      entriesByCharacterId: new Map(),
+      playerCharacterId: null,
+    };
+
+    const promoted = SceneWants.build({
+      ...baseOptions,
+      contentCeiling: ContentCeiling.ExplicitNsfw,
+    });
+    assert.equal(promoted.preferenceLines.length, nsfwEnsembleSuite.One);
+    assert.equal(promoted.preferenceLines[nsfwEnsembleSuite.Zero].text.includes(nsfwEnsembleSuite.ArtemisKinks), true);
+
+    const pinnedNone = SceneWants.build({
+      ...baseOptions,
+      preState: {
+        ...baseOptions.preState,
+        pinnedStyle: SceneStyle.None,
+      },
+      contentCeiling: ContentCeiling.ExplicitNsfw,
+    });
+    assert.equal(pinnedNone.preferenceLines.length, nsfwEnsembleSuite.Zero);
+
+    const combatStyle = SceneWants.build({
+      ...baseOptions,
+      preState: {
+        ...baseOptions.preState,
+        style: SceneStyle.Combat,
+      },
+      contentCeiling: ContentCeiling.ExplicitNsfw,
+    });
+    assert.equal(combatStyle.preferenceLines.length, nsfwEnsembleSuite.Zero);
+
+    const explicitOpen = SceneWants.build({
+      ...baseOptions,
+      contentCeiling: ContentCeiling.ExplicitOpen,
+    });
+    assert.equal(explicitOpen.preferenceLines.length, nsfwEnsembleSuite.Zero);
+
+    const omittedStylePromoted = SceneWants.build({
+      ...baseOptions,
+      preState: {
+        presentIds: [artemis.id],
+        remoteIds: [],
+        pinnedStyle: null,
+      },
+      contentCeiling: ContentCeiling.ExplicitNsfw,
+    });
+    assert.equal(omittedStylePromoted.preferenceLines.length, nsfwEnsembleSuite.One);
+    assert.equal(
+      omittedStylePromoted.preferenceLines[nsfwEnsembleSuite.Zero].text.includes(nsfwEnsembleSuite.ArtemisKinks),
+      true,
+    );
+
+    assert.throws(
+      () => SceneWants.build({
+        ...baseOptions,
+        unexpectedKey: nsfwEnsembleSuite.UnknownOptionValue,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => SceneWants.build({
+        ...baseOptions,
+        [Symbol(nsfwEnsembleSuite.SymbolDescription)]: nsfwEnsembleSuite.UnknownOptionValue,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => SceneWants.build(new Date()),
+      TypeError,
+    );
+    assert.throws(
+      () => SceneWants.build({
+        ...baseOptions,
+        contentCeiling: nsfwEnsembleSuite.NumericCeiling,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => SceneWants.build({
+        ...baseOptions,
+        contentCeiling: nsfwEnsembleSuite.InvalidCeilingValue,
+      }),
+      RangeError,
+    );
+  });
+
+  it('downgrades ExplicitNsfw ceiling and explicit style sheet to FadeToBlack + emotional on Ensemble Director, Narrator, and CharacterBrain refusal retries', async () => {
+    const store = new SqliteStore(nsfwEnsembleSuite.MemoryDb);
+    try {
+      store.updateSettings({
+        pedantEnabled: false,
+        models: {
+          director: nsfwEnsembleSuite.DirectorModel,
+          main: nsfwEnsembleSuite.MainModel,
+          recurring: nsfwEnsembleSuite.MainModel,
+          composer: nsfwEnsembleSuite.ComposerModel,
+        },
+      });
+      const campaign = store.createCampaign({
+        title: nsfwEnsembleSuite.CampaignTitle,
+        premise: nsfwEnsembleSuite.Premise,
+        contentCeiling: ContentCeiling.ExplicitNsfw,
+        refusalPolicy: RefusalPolicy.NonExplicitThenFallback,
+        encounterPublicOdds: nsfwEnsembleSuite.Zero,
+        encounterPrivateOdds: nsfwEnsembleSuite.Zero,
+        timeRollOdds: nsfwEnsembleSuite.Zero,
+        scribeInterval: nsfwEnsembleSuite.Zero,
+      });
+      const frost = store.createCharacter(campaign.id, {
+        slug: nsfwEnsembleSuite.FrostSlug,
+        name: nsfwEnsembleSuite.FrostName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+        card: CharacterCard.empty(),
+      });
+      const artemis = store.createCharacter(campaign.id, {
+        slug: nsfwEnsembleSuite.ArtemisSlug,
+        name: nsfwEnsembleSuite.ArtemisName,
+        tier: CharacterTier.Main,
+        card: CharacterCard.empty(),
+      });
+      store.updateCampaign(campaign.id, {
+        playerCharacterId: frost.id,
+        sceneState: {
+          ...campaign.sceneState,
+          day: nsfwEnsembleSuite.One,
+          timeLabel: nsfwEnsembleSuite.TimeMorning,
+          location: nsfwEnsembleSuite.LocationLounge,
+          sceneType: SceneType.Private,
+          busyLevel: BusyLevel.Sparse,
+          setting: SceneSetting.Indoors,
+          presentIds: [frost.id, artemis.id],
+          style: SceneStyle.None,
+          pinnedStyle: null,
+        },
+      });
+
+      const { client, calls } = createScriptedClient([
+        { text: nsfwEnsembleSuite.EmptyText, finishReason: nsfwEnsembleSuite.FinishContentFilter },
+        { text: nsfwEnsembleSuite.DirectorOmittedStyleReply },
+        buildNarratorStreamEntry(nsfwEnsembleSuite.EmptyText, { finishReason: nsfwEnsembleSuite.FinishContentFilter }),
+        buildNarratorStreamEntry(nsfwEnsembleSuite.NarratorProse),
+        buildBrainStreamEntry({ reply: nsfwEnsembleSuite.EmptyText, finishReason: nsfwEnsembleSuite.FinishContentFilter }),
+        buildBrainStreamEntry({ reply: nsfwEnsembleSuite.ArtemisReply }),
+      ], { store });
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const result = await engine.runTurn({
+        campaignId: campaign.id,
+        text: nsfwEnsembleSuite.PlayerOpeningInput,
+      });
+
+      assert.equal(calls.length, nsfwEnsembleSuite.Six);
+      assert.equal(result.sceneState.style, SceneStyle.Explicit);
+
+      const directorRetrySystem = calls[nsfwEnsembleSuite.One].payload.messages[nsfwEnsembleSuite.Zero].content;
+      assert.equal(directorRetrySystem.includes(nsfwEnsembleSuite.ExpectedFadeToBlackDirectorMarker), true);
+      assert.equal(directorRetrySystem.includes(nsfwEnsembleSuite.ExpectedLogicNonExplicitMarker), true);
+      assert.equal(directorRetrySystem.includes(nsfwEnsembleSuite.ExcludedDirectorActiveExplicitMarker), false);
+      assert.equal(directorRetrySystem.includes(nsfwEnsembleSuite.ExpectedDirectorNsfwMarker), false);
+
+      const narratorRetrySystem = calls[nsfwEnsembleSuite.Three].payload.messages[nsfwEnsembleSuite.Zero].content;
+      const narratorRetryUser = NarratorMessageShape.finalUserContent(calls[nsfwEnsembleSuite.Three].payload.messages);
+      assert.equal(narratorRetrySystem.includes(nsfwEnsembleSuite.ExpectedFadeToBlackProseMarker), true);
+      assert.equal(narratorRetrySystem.includes(nsfwEnsembleSuite.ExpectedProseNonExplicitMarker), true);
+      assert.equal(narratorRetrySystem.includes(nsfwEnsembleSuite.ExcludedDoNotFadeMarker), false);
+      assert.equal(narratorRetryUser.includes(nsfwEnsembleSuite.ExpectedEmotionalStyleMarker), true);
+      assert.equal(narratorRetryUser.includes(nsfwEnsembleSuite.ExpectedExplicitStyleMarker), false);
+
+      const brainRetrySystem = calls[nsfwEnsembleSuite.Five].payload.messages[nsfwEnsembleSuite.Zero].content;
+      const brainRetryUser = NarratorMessageShape.finalUserContent(calls[nsfwEnsembleSuite.Five].payload.messages);
+      assert.equal(brainRetrySystem.includes(nsfwEnsembleSuite.ExpectedFadeToBlackProseMarker), true);
+      assert.equal(brainRetrySystem.includes(nsfwEnsembleSuite.ExpectedProseNonExplicitMarker), true);
+      assert.equal(brainRetrySystem.includes(nsfwEnsembleSuite.ExcludedDoNotFadeMarker), false);
+      assert.equal(brainRetryUser.includes(nsfwEnsembleSuite.ExpectedEmotionalStyleMarker), true);
+      assert.equal(brainRetryUser.includes(nsfwEnsembleSuite.ExpectedExplicitStyleMarker), false);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('resets preState style and pinnedStyle on relocating player scene header so Director receives INTIMATE PREFERENCES on ExplicitNsfw', async () => {
+    const store = new SqliteStore(nsfwEnsembleSuite.MemoryDb);
+    try {
+      store.updateSettings({
+        pedantEnabled: false,
+        models: {
+          director: nsfwEnsembleSuite.DirectorModel,
+          main: nsfwEnsembleSuite.MainModel,
+          recurring: nsfwEnsembleSuite.MainModel,
+          composer: nsfwEnsembleSuite.ComposerModel,
+        },
+      });
+      const campaign = store.createCampaign({
+        title: nsfwEnsembleSuite.CampaignTitle,
+        premise: nsfwEnsembleSuite.Premise,
+        contentCeiling: ContentCeiling.ExplicitNsfw,
+        encounterPublicOdds: nsfwEnsembleSuite.Zero,
+        encounterPrivateOdds: nsfwEnsembleSuite.Zero,
+        timeRollOdds: nsfwEnsembleSuite.Zero,
+        scribeInterval: nsfwEnsembleSuite.Zero,
+      });
+      const frost = store.createCharacter(campaign.id, {
+        slug: nsfwEnsembleSuite.FrostSlug,
+        name: nsfwEnsembleSuite.FrostName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+        card: CharacterCard.empty(),
+      });
+      const artemis = store.createCharacter(campaign.id, {
+        slug: nsfwEnsembleSuite.ArtemisSlug,
+        name: nsfwEnsembleSuite.ArtemisName,
+        tier: CharacterTier.Main,
+        card: {
+          ...CharacterCard.empty(),
+          sexualityKinks: nsfwEnsembleSuite.ArtemisKinks,
+        },
+      });
+      store.createCardEntry(campaign.id, artemis.id, {
+        kind: EntryKind.SexualPreference,
+        text: nsfwEnsembleSuite.ArtemisPreferenceEntry,
+      });
+      store.updateCampaign(campaign.id, {
+        playerCharacterId: frost.id,
+        sceneState: {
+          ...campaign.sceneState,
+          day: nsfwEnsembleSuite.One,
+          timeLabel: nsfwEnsembleSuite.TimeMorning,
+          location: nsfwEnsembleSuite.LocationLounge,
+          sceneType: SceneType.Private,
+          busyLevel: BusyLevel.Sparse,
+          setting: SceneSetting.Indoors,
+          presentIds: [frost.id, artemis.id],
+          style: SceneStyle.Banter,
+          pinnedStyle: SceneStyle.None,
+        },
+      });
+
+      const { client, calls } = createScriptedClient([
+        { text: nsfwEnsembleSuite.DirectorMasterBedroomReply },
+        buildNarratorStreamEntry(nsfwEnsembleSuite.NarratorProse),
+        buildBrainStreamEntry({ reply: nsfwEnsembleSuite.ArtemisReply }),
+        { text: nsfwEnsembleSuite.DirectorMasterBedroomReply },
+        buildNarratorStreamEntry(nsfwEnsembleSuite.NarratorProse),
+        buildBrainStreamEntry({ reply: nsfwEnsembleSuite.ArtemisReply }),
+      ], { store });
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog(),
+      });
+
+      const movedResult = await engine.runTurn({
+        campaignId: campaign.id,
+        text: nsfwEnsembleSuite.RelocatingHeaderInput,
+      });
+
+      assert.equal(movedResult.sceneState.style, SceneStyle.Explicit);
+      assert.equal(movedResult.sceneState.pinnedStyle, null);
+      const directorUser = calls[nsfwEnsembleSuite.Zero].payload.messages[nsfwEnsembleSuite.One].content;
+      assert.equal(directorUser.includes(nsfwEnsembleSuite.ExpectedPreferencesHeader), true);
+      assert.equal(directorUser.includes(nsfwEnsembleSuite.ArtemisKinks), true);
+      assert.equal(directorUser.includes(nsfwEnsembleSuite.ArtemisPreferenceEntry), true);
+
+      store.updateCampaign(campaign.id, {
+        sceneState: {
+          ...movedResult.sceneState,
+          pinnedStyle: SceneStyle.None,
+        },
+      });
+      const regenPinnedResult = await engine.regenerateLastTurn({ campaignId: campaign.id });
+      assert.equal(regenPinnedResult.sceneState.pinnedStyle, SceneStyle.None);
+      assert.equal(regenPinnedResult.sceneState.style, SceneStyle.None);
+      const regenDirectorUser = calls[nsfwEnsembleSuite.Three].payload.messages[nsfwEnsembleSuite.One].content;
+      assert.equal(regenDirectorUser.includes(nsfwEnsembleSuite.ExpectedPreferencesHeader), false);
+    } finally {
+      store.close();
+    }
+  });
+});

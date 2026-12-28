@@ -459,7 +459,8 @@ export class CharacterModal {
       this.#documentRef.removeEventListener(CharacterModal.#Event.Keydown, this.#keyHandler);
     }
     this.#keyHandler = null;
-    this.#backdropElement = ModalLayer.unmount(this.#backdropElement);
+    ModalLayer.unmount(this.#modalRoot, this.#backdropElement);
+    this.#backdropElement = null;
 
     if (restoreFocus && previousState !== null) {
       const triggerElement = previousState.triggerElement;
@@ -532,10 +533,11 @@ export class CharacterModal {
 
     const backdrop = doc.createElement(CharacterModal.#Tag.Div);
     backdrop.className = CharacterModal.#Css.Backdrop;
-    backdrop.addEventListener(CharacterModal.#Event.Click, (event) => {
-      if (event.target === backdrop && !state.presenceBusy) {
+    ModalLayer.bindBackdropDismiss(backdrop, {
+      shouldDismiss: () => !state.presenceBusy,
+      onDismiss: () => {
         this.close();
-      }
+      },
     });
 
     const card = doc.createElement(CharacterModal.#Tag.Div);

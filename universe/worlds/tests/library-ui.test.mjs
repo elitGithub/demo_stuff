@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import { WorldsApi } from '../public/api.mjs';
 import { WorldsApp } from '../public/app.mjs';
 import { AvatarEditorModal } from '../public/components/AvatarEditorModal.mjs';
-import { CharacterModal } from '../public/components/CharacterModal.mjs';
+import { CharacterEditorView } from '../public/components/CharacterEditorView.mjs';
 import { CharacterTemplateEditor } from '../public/components/CharacterTemplateEditor.mjs';
 import { ConfirmModal } from '../public/components/ConfirmModal.mjs';
 import { GlossaryTab } from '../public/components/GlossaryTab.mjs';
@@ -2593,7 +2593,6 @@ describe('Task 3 — Library Workspace Shell, LibraryView, WorldTemplateEditor &
 
 const Task4Fixtures = Object.freeze({
   FunctionType: 'function',
-  ViewMode: 'view',
   RoleParam: 'role',
   Slash: '/',
   EntriesPathSegment: '/entries',
@@ -2746,9 +2745,9 @@ const Task4Fixtures = Object.freeze({
     CharSaveLibToggle: '#char-save-library-toggle',
     CharSaveLibForm: '#char-save-library-form',
     CharSaveLibLabel: '#char-save-library-label',
+    CharSaveLibCancel: '#char-save-library-cancel',
     CharSaveLibSubmit: '#char-save-library-submit',
     CharOpenLibBtn: '#char-open-library-btn',
-    CharViewEditBtn: '#char-view-edit-btn',
     AlertSuccess: '.inline-alert.is-success',
     DrawerTabCast: '#drawer-tab-cast',
     CastOpenBtnPrefix: '#cast-open-',
@@ -3651,54 +3650,59 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
     }
 
     const standaloneDom = createFakeDom();
+    const standaloneEditorRoot = standaloneDom.documentRef.createElement(Fixtures.Dom.HtmlSection);
     const standaloneModalRoot = standaloneDom.documentRef.createElement(Fixtures.Dom.HtmlDiv);
-    standaloneDom.documentRef.body.append(standaloneModalRoot);
-    const slowSaveGate = createDeferred();
-    const charModal = new CharacterModal({
+    standaloneDom.documentRef.body.append(standaloneEditorRoot, standaloneModalRoot);
+    const standaloneConfirmModal = new ConfirmModal({
       modalRoot: standaloneModalRoot,
       documentRef: standaloneDom.documentRef,
-      api: { listCardEntries: async () => ({ items: [] }) },
-      onSave: async () => {},
-      onSaveToLibrary: async () => await slowSaveGate.promise,
+    });
+    const slowSaveGate = createDeferred();
+    const charEditor = new CharacterEditorView({
+      container: standaloneEditorRoot,
+      documentRef: standaloneDom.documentRef,
+      api: {
+        listCardEntries: async () => ({ items: [], total: Fixtures.Zero, nextCursor: null }),
+        saveCharacterToLibrary: async () => await slowSaveGate.promise,
+      },
+      confirmModal: standaloneConfirmModal,
       onOpenLibrary: () => {},
     });
 
     const longCampaignTitle = Task4Fixtures.CharRepeatB.repeat(Task4Fixtures.OverMaxCampaignLen);
-    charModal.open({
+    charEditor.open({
+      sourceMode: CharacterEditorView.Mode.Play,
+      campaign: { id: Fixtures.CampaignId, title: longCampaignTitle },
       character: castCharacter,
-      campaignId: Fixtures.CampaignId,
-      campaignTitle: longCampaignTitle,
-      mode: Task4Fixtures.ViewMode,
     });
-    standaloneModalRoot.querySelector(Task4Fixtures.Selector.CharSaveLibToggle).click();
+    standaloneEditorRoot.querySelector(Task4Fixtures.Selector.CharSaveLibToggle).click();
     assert.equal(
-      standaloneModalRoot.querySelector(Task4Fixtures.Selector.CharSaveLibLabel).value.length,
+      standaloneEditorRoot.querySelector(Task4Fixtures.Selector.CharSaveLibLabel).value.length,
       Task4Fixtures.MaxLabelLength,
     );
 
-    standaloneModalRoot.querySelector(Task4Fixtures.Selector.CharViewEditBtn).click();
-    assert.equal(standaloneModalRoot.querySelector(Task4Fixtures.Selector.CharSaveLibForm), null);
+    standaloneEditorRoot.querySelector(Task4Fixtures.Selector.CharSaveLibCancel).click();
+    assert.equal(standaloneEditorRoot.querySelector(Task4Fixtures.Selector.CharSaveLibForm), null);
 
-    charModal.open({
+    charEditor.open({
+      sourceMode: CharacterEditorView.Mode.Play,
+      campaign: { id: Fixtures.CampaignId, title: Fixtures.CampaignTitle },
       character: castCharacter,
-      campaignId: Fixtures.CampaignId,
-      campaignTitle: Fixtures.CampaignTitle,
-      mode: Task4Fixtures.ViewMode,
     });
-    standaloneModalRoot.querySelector(Task4Fixtures.Selector.CharSaveLibToggle).click();
+    standaloneEditorRoot.querySelector(Task4Fixtures.Selector.CharSaveLibToggle).click();
     assert.equal(
-      standaloneModalRoot.querySelector(Task4Fixtures.Selector.CharSaveLibLabel).value,
+      standaloneEditorRoot.querySelector(Task4Fixtures.Selector.CharSaveLibLabel).value,
       Task4Fixtures.Copy.ExpectedCastDefaultLabel,
     );
-    standaloneModalRoot.querySelector(Task4Fixtures.Selector.CharSaveLibForm).dispatchEvent({
+    standaloneEditorRoot.querySelector(Task4Fixtures.Selector.CharSaveLibForm).dispatchEvent({
       type: Fixtures.SubmitEvent,
-      target: standaloneModalRoot.querySelector(Task4Fixtures.Selector.CharSaveLibForm),
+      target: standaloneEditorRoot.querySelector(Task4Fixtures.Selector.CharSaveLibForm),
     });
     assert.equal(
-      standaloneModalRoot.querySelector(Task4Fixtures.Selector.CharSaveLibSubmit).textContent,
+      standaloneEditorRoot.querySelector(Task4Fixtures.Selector.CharSaveLibSubmit).textContent,
       Fixtures.Dom.SavingLabel,
     );
-    charModal.close({ restoreFocus: false });
+    charEditor.close();
     slowSaveGate.resolve({
       characterTemplate: {
         id: Task4Fixtures.SavedCastTemplateId,
@@ -3707,35 +3711,41 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
       },
     });
     await new Promise((resolve) => setTimeout(resolve, Fixtures.TinySettleWaitMs));
-    assert.equal(standaloneModalRoot.children.length, Fixtures.Zero);
+    assert.equal(standaloneEditorRoot.children.length, Fixtures.Zero);
   });
 
-  it('sanitizes CharacterModal Save-to-Library default label, resets cleared avatarInitials to derived Auto on PATCH, closes CharacterTemplateEditor & loads list on 404 deep-link, and blocks Narrator/punctuation-only about client-side', async () => {
+  it('sanitizes CharacterEditorView Save-to-Library default label, resets cleared avatarInitials to derived Auto on PATCH, closes CharacterTemplateEditor & loads list on 404 deep-link, and blocks Narrator/punctuation-only about client-side', async () => {
     const { documentRef } = createFakeDom();
     const modalRoot = documentRef.createElement(Fixtures.Dom.HtmlDiv);
+    const editorContainer = documentRef.createElement(Fixtures.Dom.HtmlSection);
     const libraryContainer = documentRef.createElement(Fixtures.Dom.HtmlSection);
-    documentRef.body.append(modalRoot, libraryContainer);
+    documentRef.body.append(modalRoot, editorContainer, libraryContainer);
 
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
     const savedLibraryCalls = [];
-    const charModal = new CharacterModal({
-      modalRoot,
+    const charEditor = new CharacterEditorView({
+      container: editorContainer,
       documentRef,
-      api: { listCardEntries: async () => ({ items: [] }) },
-      onSave: async () => {},
-      onSaveToLibrary: async (character, payload) => {
-        savedLibraryCalls.push({ characterId: character.id, payload });
-        return {
-          characterTemplate: {
-            id: Task4Fixtures.SavedPlayerTemplateId,
-            role: Task4Fixtures.RolePlayer,
-            label: payload.label,
-          },
-        };
+      api: {
+        listCardEntries: async () => ({ items: [], total: Fixtures.Zero, nextCursor: null }),
+        saveCharacterToLibrary: async (campaignId, characterId, payload) => {
+          savedLibraryCalls.push({ campaignId, characterId, payload });
+          return {
+            characterTemplate: {
+              id: Task4Fixtures.SavedPlayerTemplateId,
+              role: Task4Fixtures.RolePlayer,
+              label: payload.label,
+            },
+          };
+        },
       },
+      confirmModal,
       onOpenLibrary: () => {},
     });
 
-    charModal.open({
+    charEditor.open({
+      sourceMode: CharacterEditorView.Mode.Play,
+      campaign: { id: Fixtures.CampaignId, title: Task4Fixtures.DirtyCampaignTitle },
       character: {
         id: Task4Fixtures.CampaignPlayerId,
         name: Task4Fixtures.CampaignPlayerName,
@@ -3744,24 +3754,20 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
         tier: Task4Fixtures.TierMain,
         card: CharacterCard.empty().toObject(),
       },
-      campaignId: Fixtures.CampaignId,
-      campaignTitle: Task4Fixtures.DirtyCampaignTitle,
-      mode: Task4Fixtures.ViewMode,
     });
-    modalRoot.querySelector(Task4Fixtures.Selector.CharSaveLibToggle).click();
-    const sanitizedInput = modalRoot.querySelector(Task4Fixtures.Selector.CharSaveLibLabel);
+    editorContainer.querySelector(Task4Fixtures.Selector.CharSaveLibToggle).click();
+    const sanitizedInput = editorContainer.querySelector(Task4Fixtures.Selector.CharSaveLibLabel);
     assert.equal(sanitizedInput.value, Task4Fixtures.SanitizedDefaultLabel);
 
-    modalRoot.querySelector(Task4Fixtures.Selector.CharSaveLibForm).dispatchEvent({
+    editorContainer.querySelector(Task4Fixtures.Selector.CharSaveLibForm).dispatchEvent({
       type: Fixtures.SubmitEvent,
-      target: modalRoot.querySelector(Task4Fixtures.Selector.CharSaveLibForm),
+      target: editorContainer.querySelector(Task4Fixtures.Selector.CharSaveLibForm),
     });
     await waitUntil(() => savedLibraryCalls.length === Fixtures.One);
     assert.equal(savedLibraryCalls[Fixtures.Zero].payload.label, Task4Fixtures.SanitizedDefaultLabel);
-    assert.equal(modalRoot.querySelector(Fixtures.Selector.AlertDanger), null);
-    charModal.close({ restoreFocus: false });
+    assert.equal(editorContainer.querySelector(Fixtures.Selector.AlertDanger), null);
+    charEditor.close();
 
-    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
     const patchCalls = [];
     const editorApi = {
       listWorldTemplates: async () => ({ items: [], total: Fixtures.Zero, nextCursor: null }),

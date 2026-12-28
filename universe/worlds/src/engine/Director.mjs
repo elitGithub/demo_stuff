@@ -377,6 +377,8 @@ export class Director {
     }),
     ExplicitOpenStyleDescription:
       'sex is happening in the scene now, or an active NPC or cast member is initiating or escalating into it',
+    ExplicitNsfwStyleDescription:
+      'active default when sexual activity is happening, an active NPC or cast member initiates or escalates into it, or explicit consenting-adult background ambience is part of the scene',
     ContinueInitiativeSuffix: Object.freeze({
       [DirectorInitiative.PullThePlot]:
         ' Do NOT stall, idle, or repeat the previous beat—push the scene forward decisively: have an active NPC or cast member act on their wants, initiate or escalate, surface an active hook/thread or concrete complication, or pull the player across the threshold into what comes next (use size="beat" or size="scene" as needed).',
@@ -1134,10 +1136,14 @@ export class Director {
     });
 
     const styleLines = SceneStyle.AllValues.map((styleName) => {
-      const description =
-        campaign.contentCeiling === ContentCeiling.ExplicitOpen && styleName === SceneStyle.Explicit
-          ? settings.ExplicitOpenStyleDescription
-          : settings.StyleDescriptions[styleName];
+      let description = settings.StyleDescriptions[styleName];
+      if (styleName === SceneStyle.Explicit) {
+        if (campaign.contentCeiling === ContentCeiling.ExplicitNsfw) {
+          description = settings.ExplicitNsfwStyleDescription;
+        } else if (campaign.contentCeiling === ContentCeiling.ExplicitOpen) {
+          description = settings.ExplicitOpenStyleDescription;
+        }
+      }
       return `- ${styleName}: ${description}`;
     });
     const campaignRuleBlock =

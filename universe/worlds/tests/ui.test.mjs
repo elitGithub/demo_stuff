@@ -308,7 +308,6 @@ const FakeDomConstants = Object.freeze({
   AttrSrc: 'src',
   AttrAriaPressed: 'aria-pressed',
   AriaFalse: 'false',
-  NewCampaignBtnId: 'new-campaign-btn',
   EditCampaignBtnId: 'edit-campaign-btn',
   RelIcon: 'icon',
   SvgMime: 'image/svg+xml',
@@ -337,7 +336,6 @@ const FakeDomConstants = Object.freeze({
   ]),
   ShellTopBarMenuElements: Object.freeze([
     Object.freeze(['button', 'load-more-campaigns-btn']),
-    Object.freeze(['button', 'new-campaign-btn']),
     Object.freeze(['button', 'campaign-builder-btn']),
     Object.freeze(['button', 'library-view-btn']),
     Object.freeze(['button', 'edit-campaign-btn']),
@@ -362,6 +360,7 @@ const FakeDomConstants = Object.freeze({
     Object.freeze(['section', 'builder-view']),
     Object.freeze(['section', 'library-view']),
     Object.freeze(['section', 'campaign-editor-view']),
+    Object.freeze(['section', 'character-editor-view']),
     Object.freeze(['section', 'story-reminder-panel']),
     Object.freeze(['div', 'modal-root']),
   ]),
@@ -1045,7 +1044,7 @@ function createFakeDomEnvironment() {
     for (const [tag, elementId] of FakeDomConstants.ShellTopBarMenuElements) {
       const node = new FakeElement(tag);
       node.id = elementId;
-      if (elementId === FakeDomConstants.NewCampaignBtnId || elementId === FakeDomConstants.EditCampaignBtnId) {
+      if (elementId === FakeDomConstants.EditCampaignBtnId) {
         node.setAttribute(FakeDomConstants.AttrAriaPressed, FakeDomConstants.AriaFalse);
       }
       topBarMenu.append(node);
@@ -3401,8 +3400,8 @@ describe('ModelCatalog, /api/models endpoint, default prefill, and OpenRouter ca
     const catalog = fake.catalog;
 
     assert.equal(fake.listRequests, 0);
-    assert.equal(catalog.getDefaults().director, 'deepseek/deepseek-v4.1-flash-1017');
-    assert.equal(catalog.getDefaults().composer, 'google/gemini-3.8-flash');
+    assert.equal(catalog.getDefaults().director, 'x-ai/grok-4.7');
+    assert.equal(catalog.getDefaults().composer, 'deepseek/deepseek-v4.1-flash-1214');
     assert.equal(catalog.getRecommended, undefined);
 
     const loadedFirst = await catalog.listModels();
@@ -3469,7 +3468,7 @@ describe('ModelCatalog, /api/models endpoint, default prefill, and OpenRouter ca
     const seededSecond = WorldsServer.seedDefaultModelsIfEmpty(store, catalog);
     assert.equal(seededSecond, false);
     assert.deepEqual(store.getSettings().models, { ...catalog.getDefaults() });
-    assert.equal(store.getSettings().models.composer, 'google/gemini-3.8-flash');
+    assert.equal(store.getSettings().models.composer, 'deepseek/deepseek-v4.1-flash-1214');
 
     const brainUi = UiConstants.BrainUi;
     const fiveFilledStore = new SqliteStore(brainUi.MemoryDb);
@@ -3575,8 +3574,8 @@ describe('ModelCatalog, /api/models endpoint, default prefill, and OpenRouter ca
     await settingsTabBtn.dispatchEvent('click');
     await waitUntil(() => drawerEl.textContent.includes('OpenRouter models: 2 · Cached '));
 
-    assert.equal(drawerEl.querySelector('#settings-model-director').value, 'deepseek/deepseek-v4.1-flash-1017');
-    assert.equal(drawerEl.querySelector('#settings-model-composer').value, 'google/gemini-3.8-flash');
+    assert.equal(drawerEl.querySelector('#settings-model-director').value, 'x-ai/grok-4.7');
+    assert.equal(drawerEl.querySelector('#settings-model-composer').value, 'deepseek/deepseek-v4.1-flash-1214');
     assert.ok(drawerEl.textContent.includes('Suggested unrestricted defaults are prefilled below'));
 
     assert.equal(
@@ -3607,7 +3606,7 @@ describe('ModelCatalog, /api/models endpoint, default prefill, and OpenRouter ca
     await drawerEl.querySelector('form').dispatchEvent('submit');
     const savedSettings = await liveApi.getSettings();
     assert.equal(savedSettings.models.main, 'vendor/custom-story-model');
-    assert.equal(savedSettings.models.composer, 'google/gemini-3.8-flash');
+    assert.equal(savedSettings.models.composer, 'deepseek/deepseek-v4.1-flash-1214');
 
     const modalRoot = shell.querySelector('#modal-root');
     const overrideSaves = [];
@@ -18316,7 +18315,6 @@ const SoloUiSuite = Object.freeze({
     FindingsBadge: '#findings-badge',
     SceneLocationInput: '#scene-location-input',
     CampaignTitleInput: '#campaign-title-input',
-    CampaignTypeSelect: '#campaign-type-select',
     CampaignTypeBadge: '#campaign-type-badge',
     CampaignScribeInput: '#campaign-scribe-interval-input',
     CampaignForcedInput: '#campaign-forced-relation-input',
@@ -18830,7 +18828,7 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
     assert.equal(hasButtonWithText(cards[SoloUiSuite.Sample.Two], SoloUiSuite.ButtonLabel.Delete), true);
   });
 
-  it('handles CampaignEditorView type toggle, scribeInterval visibility/restore, forcedRelation presets, and edit payload preservation', async () => {
+  it('handles CampaignEditorView edit-only guard, scribeInterval visibility, forcedRelation presets, and edit payload preservation', async () => {
     const { documentRef, createRootShell } = createFakeDomEnvironment();
     const shell = createRootShell();
     const editorRoot = shell.querySelector(CampaignEditorSelectors.View);
@@ -18849,51 +18847,10 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
       ...buildBrowserSettings(),
       scribeInterval: SoloUiSuite.Sample.ScribeDefault,
     };
-    editor.open({ campaign: null, settings, loadProtocol: loadFixtureProtocol });
-
-    assert.equal(editorRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect).value, SoloUiSuite.CampaignType.Ensemble);
-    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Encounters);
-    assert.notEqual(editorRoot.querySelector(SoloUiSuite.Id.CampaignScribeInput), null);
-
-    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
-    const typeSelect = editorRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect);
-    typeSelect.value = SoloUiSuite.CampaignType.Solo;
-    await typeSelect.dispatchEvent(SoloUiSuite.Event.Change);
-    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Encounters);
-    assert.equal(editorRoot.querySelector(SoloUiSuite.Id.CampaignScribeInput), null);
-
-    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
-    editorRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect).value = SoloUiSuite.CampaignType.Ensemble;
-    await editorRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect).dispatchEvent(SoloUiSuite.Event.Change);
-    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Encounters);
-    assert.equal(
-      editorRoot.querySelector(SoloUiSuite.Id.CampaignScribeInput).value,
-      String(SoloUiSuite.Sample.ScribeDefault),
+    assert.throws(
+      () => editor.open({ campaign: null, settings, loadProtocol: loadFixtureProtocol }),
+      TypeError,
     );
-
-    await editorRoot.querySelector(SoloUiSuite.Id.CampaignForcedPresetTwo).dispatchEvent(SoloUiSuite.Event.Click);
-    assert.equal(editorRoot.querySelector(SoloUiSuite.Id.CampaignForcedInput).value, SoloUiSuite.Preset.Attracted);
-    await editorRoot.querySelector(SoloUiSuite.Id.CampaignForcedClear).dispatchEvent(SoloUiSuite.Event.Click);
-    assert.equal(editorRoot.querySelector(SoloUiSuite.Id.CampaignForcedInput).value, SoloUiSuite.Empty);
-
-    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
-    editorRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect).value = SoloUiSuite.CampaignType.Solo;
-    await editorRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect).dispatchEvent(SoloUiSuite.Event.Change);
-    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Encounters);
-    await editorRoot.querySelector(SoloUiSuite.Id.CampaignForcedPresetZero).dispatchEvent(SoloUiSuite.Event.Click);
-
-    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
-    const titleInput = editorRoot.querySelector(SoloUiSuite.Id.CampaignTitleInput);
-    titleInput.value = SoloUiSuite.Sample.TitleSolo;
-    await titleInput.dispatchEvent(SoloUiSuite.Event.Input);
-    await editorRoot.querySelector(SoloUiSuite.Selector.Form).dispatchEvent(SoloUiSuite.Event.Submit);
-
-    assert.equal(savedPayloads.length, SoloUiSuite.Sample.One);
-    assert.equal(savedPayloads[SoloUiSuite.Sample.Zero].payload.campaignType, SoloUiSuite.CampaignType.Solo);
-    assert.equal(savedPayloads[SoloUiSuite.Sample.Zero].payload.scribeInterval, SoloUiSuite.Sample.Zero);
-    assert.deepEqual(savedPayloads[SoloUiSuite.Sample.Zero].payload.encounterConfig, {
-      forcedRelation: SoloUiSuite.Preset.Hostile,
-    });
 
     const existingEnsemble = buildSoloTestCampaign(SoloUiSuite.CampaignId.Ensemble, SoloUiSuite.CampaignType.Ensemble, {
       encounterConfig: {
@@ -18905,24 +18862,30 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
       },
     });
     editor.open({ campaign: existingEnsemble, settings, characters: [], loadProtocol: loadFixtureProtocol });
-    assert.equal(editorRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect), null);
     assert.equal(editorRoot.querySelector(SoloUiSuite.Id.CampaignTypeBadge).textContent, SoloUiSuite.CampaignType.EnsembleLabel);
     await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Encounters);
+    assert.notEqual(editorRoot.querySelector(SoloUiSuite.Id.CampaignScribeInput), null);
     assert.equal(editorRoot.querySelector(SoloUiSuite.Id.CampaignForcedInput).value, SoloUiSuite.Preset.Wary);
 
     await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
     editorRoot.querySelector(SoloUiSuite.Id.CampaignTitleInput).value = SoloUiSuite.Sample.TitleEdited;
     await editorRoot.querySelector(SoloUiSuite.Id.CampaignTitleInput).dispatchEvent(SoloUiSuite.Event.Input);
     await editorRoot.querySelector(SoloUiSuite.Selector.Form).dispatchEvent(SoloUiSuite.Event.Submit);
-    assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.One].payload, SoloUiSuite.FieldKey.CampaignType), false);
-    assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.One].payload, SoloUiSuite.FieldKey.EncounterConfig), false);
+    assert.equal(savedPayloads.length, SoloUiSuite.Sample.One);
+    assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.Zero].payload, SoloUiSuite.FieldKey.CampaignType), false);
+    assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.Zero].payload, SoloUiSuite.FieldKey.EncounterConfig), false);
 
     editor.open({ campaign: existingEnsemble, settings, characters: [], loadProtocol: loadFixtureProtocol });
     await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Encounters);
+    await editorRoot.querySelector(SoloUiSuite.Id.CampaignForcedPresetTwo).dispatchEvent(SoloUiSuite.Event.Click);
+    assert.equal(editorRoot.querySelector(SoloUiSuite.Id.CampaignForcedInput).value, SoloUiSuite.Preset.Attracted);
+    await editorRoot.querySelector(SoloUiSuite.Id.CampaignForcedClear).dispatchEvent(SoloUiSuite.Event.Click);
+    assert.equal(editorRoot.querySelector(SoloUiSuite.Id.CampaignForcedInput).value, SoloUiSuite.Empty);
     await editorRoot.querySelector(SoloUiSuite.Id.CampaignForcedPresetZero).dispatchEvent(SoloUiSuite.Event.Click);
     await editorRoot.querySelector(SoloUiSuite.Selector.Form).dispatchEvent(SoloUiSuite.Event.Submit);
-    assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.Two].payload, SoloUiSuite.FieldKey.CampaignType), false);
-    assert.deepEqual(savedPayloads[SoloUiSuite.Sample.Two].payload.encounterConfig, {
+    assert.equal(savedPayloads.length, SoloUiSuite.Sample.Two);
+    assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.One].payload, SoloUiSuite.FieldKey.CampaignType), false);
+    assert.deepEqual(savedPayloads[SoloUiSuite.Sample.One].payload.encounterConfig, {
       ...existingEnsemble.encounterConfig,
       forcedRelation: SoloUiSuite.Preset.Hostile,
     });
@@ -19793,7 +19756,6 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
         ResetRulesBtn: '#campaign-reset-rules-btn',
         ResetStylesBtn: '#campaign-reset-styles-btn',
         AutoAdvanceClockInput: '#campaign-auto-advance-clock',
-        NewCampaignBtn: '#new-campaign-btn',
       }),
       Key: Object.freeze({
         Rules: 'rules',
@@ -19830,7 +19792,6 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
         RejectedDefaults: 'Defaults route failed.',
         ThrownDefaults: 'Defaults loader threw.',
         SaveFailure: 'Save failed on the server.',
-        NewTitle: 'Rules test campaign',
         PaddedRuleText: '  Fresh rule text.  ',
         TrimmedRuleText: 'Fresh rule text.',
         BlankRuleText: '   ',
@@ -19856,7 +19817,6 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
         BadTypeError: 'Expected TypeError.',
       }),
       Route: Object.freeze({
-        DefaultsPath: `${WorldsApi.Protocol.Root}/${WorldsApi.Protocol.Segment}/${WorldsApi.Protocol.Defaults}`,
         CampaignPath: `${WorldsApi.Protocol.Root}/${WorldsApi.Protocol.CampaignsSegment}/${UiConstants.CampaignId.First}/${WorldsApi.Protocol.Segment}`,
       }),
     });
@@ -19958,9 +19918,13 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
       return harness.requests.some((request) => request.method === WorldsApi.Protocol.Method && request.path === path);
     }
 
-    it('create shows rule groups from loadProtocol, collapsed, matching default switches, and sends every switch', async () => {
-      const { modal, modalRoot, savedPayloads } = createProtocolModalHarness();
-      modal.open({ campaign: null, settings: null, loadProtocol: loadFixtureProtocol });
+    it('edit shows rule groups from loadProtocol collapsed, matching loaded switches, and rejects null campaign', async () => {
+      const { modal, modalRoot } = createProtocolModalHarness();
+      assert.throws(
+        () => modal.open({ campaign: null, settings: null, loadProtocol: loadFixtureProtocol }),
+        TypeError,
+      );
+      modal.open({ campaign: buildEditCampaign(), settings: null, characters: [], loadProtocol: loadFixtureProtocol });
       await waitForRules(modalRoot);
 
       assert.deepEqual(readGroupLabels(modalRoot), FixtureLabels);
@@ -19971,30 +19935,12 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
       }
       assert.equal(groupElements.every((details) => details.open === false), true);
       assert.ok(modalRoot.textContent.includes(RulesSuite.Text.RulesHeading));
+      assert.ok(modalRoot.textContent.includes(RulesSuite.Text.StylesHeading));
       for (const rule of AllRules) {
         assert.equal(modalRoot.querySelector(`${RulesSuite.Id.EnabledPrefix}${rule.ruleId}`).checked, rule.enabled);
-        assert.equal(modalRoot.querySelector(`${RulesSuite.Id.TextPrefix}${rule.ruleId}`), null);
+        assert.notEqual(modalRoot.querySelector(`${RulesSuite.Id.TextPrefix}${rule.ruleId}`), null);
       }
-      assert.equal(modalRoot.textContent.includes(RulesSuite.Text.StylesHeading), false);
-      assert.equal(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${SceneStyle.Banter}`), null);
-
-      const firstBox = modalRoot.querySelector(`${RulesSuite.Id.EnabledPrefix}${FirstRule.ruleId}`);
-      const toggledFirst = !FirstRule.enabled;
-      firstBox.checked = toggledFirst;
-      await firstBox.dispatchEvent(SoloUiSuite.Event.Change);
-      await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Basics);
-      await typeValue(modalRoot.querySelector(SoloUiSuite.Id.CampaignTitleInput), RulesSuite.Text.NewTitle);
-      await submitModal(modalRoot);
-
-      assert.equal(savedPayloads.length, SoloUiSuite.Sample.One);
-      assert.deepEqual(
-        savedPayloads[SoloUiSuite.Sample.Zero][RulesSuite.Key.RuleSwitches],
-        Object.fromEntries(
-          AllRules.map((rule) => [rule.ruleId, rule.ruleId === FirstRule.ruleId ? toggledFirst : rule.enabled]),
-        ),
-      );
-      assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.Zero], RulesSuite.Key.Rules), false);
-      assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.Zero], RulesSuite.Key.SceneStyles), false);
+      assert.notEqual(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${SceneStyle.Banter}`), null);
     });
 
     it('edit sends only changed rules and styles', async () => {
@@ -20136,15 +20082,12 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
 
     it('keeps open groups across a re-render and ignores a late protocol settle', async () => {
       const { modal, modalRoot } = createProtocolModalHarness();
-      modal.open({ campaign: null, settings: null, loadProtocol: loadFixtureProtocol });
+      modal.open({ campaign: buildEditCampaign(), settings: null, characters: [], loadProtocol: loadFixtureProtocol });
       await waitForRules(modalRoot);
 
       modalRoot.querySelector(`${RulesSuite.Id.GroupPrefix}${SoloUiSuite.Sample.One}`).open = true;
       await settleApp();
       await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Basics);
-      const typeSelect = modalRoot.querySelector(SoloUiSuite.Id.CampaignTypeSelect);
-      typeSelect.value = SoloUiSuite.CampaignType.Solo;
-      await typeSelect.dispatchEvent(SoloUiSuite.Event.Change);
       await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Protocol);
       const groupElements = modalRoot.querySelectorAll(CollapsibleSection.Settings.DetailsTag);
       assert.deepEqual(
@@ -20155,7 +20098,7 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
       const staleGate = createDeferred();
       const currentGate = createDeferred();
       modal.open({ campaign: buildEditCampaign(), settings: null, characters: [], loadProtocol: () => staleGate.promise });
-      modal.open({ campaign: null, settings: null, loadProtocol: () => currentGate.promise });
+      modal.open({ campaign: buildEditCampaign(), settings: null, characters: [], loadProtocol: () => currentGate.promise });
       await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Protocol);
       staleGate.resolve(HarnessDefaults.Protocol);
       await settleApp();
@@ -20167,16 +20110,10 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
       assert.equal(modalRoot.textContent.includes(RulesSuite.Text.RulesLoading), false);
     });
 
-    it('app passes loadProtocol for new and edit', async () => {
+    it('app passes loadProtocol for edit', async () => {
       const harness = createBrowserHarness();
       await harness.app.init();
       const editorRoot = harness.shell.querySelector(CampaignEditorSelectors.View);
-
-      await harness.shell.querySelector(RulesSuite.Id.NewCampaignBtn).dispatchEvent(SoloUiSuite.Event.Click);
-      await waitForRules(editorRoot);
-      assert.equal(hasProtocolRequest(harness, RulesSuite.Route.DefaultsPath), true);
-      assert.equal(readGroupLabels(editorRoot)[SoloUiSuite.Sample.Zero], FixtureLabels[SoloUiSuite.Sample.Zero]);
-      await findButton(editorRoot, SoloUiSuite.ButtonLabel.Cancel).dispatchEvent(SoloUiSuite.Event.Click);
 
       await harness.shell.querySelector(PolishConstants.Id.EditCampaign).dispatchEvent(SoloUiSuite.Event.Click);
       await waitForRules(editorRoot);
@@ -20284,16 +20221,6 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
         (thrownError) => thrownError instanceof TypeError,
         RulesSuite.Text.BadTypeError,
       );
-
-      modal.open({
-        campaign: null,
-        settings: null,
-        loadProtocol: loadFixtureProtocol,
-        loadDefaultProtocol: async () => HarnessDefaults.Protocol,
-      });
-      await waitForRules(modalRoot);
-      assert.equal(modalRoot.querySelector(RulesSuite.Id.ResetRulesBtn), null);
-      assert.equal(modalRoot.querySelector(RulesSuite.Id.ResetStylesBtn), null);
 
       modal.open({
         campaign: buildEditCampaign(),
@@ -22424,13 +22351,14 @@ describe('Time of day choices and time roll odds in the browser', () => {
     assert.equal(Object.hasOwn(savedPayloads[SoloUiSuite.Sample.Zero], ClockUiSuite.Value.TimeRollKey), false);
   });
 
-  it('campaign window on create defaults auto-advance clock to checked without waiting for defaults and sends autoAdvanceClock', async () => {
+  it('campaign window on edit defaults auto-advance clock to checked without waiting for protocol and sends autoAdvanceClock', async () => {
     const savedPayloads = [];
     const { modal, modalRoot } = createClockCampaignModal(async (payload) => {
       savedPayloads.push(payload);
     });
     const defaultsGate = createDeferred();
-    modal.open({ campaign: null, settings: null, loadProtocol: () => defaultsGate.promise });
+    const editCampaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Ensemble, SoloUiSuite.CampaignType.Ensemble);
+    modal.open({ campaign: editCampaign, settings: null, loadProtocol: () => defaultsGate.promise });
     await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Encounters);
 
     const initialBox = modalRoot.querySelector(ClockUiSuite.Id.CampaignAutoAdvance);
@@ -25349,7 +25277,7 @@ describe(SECRET_ISOLATION_UI_SUITE.SuiteName, () => {
     });
 
     modal.open({
-      campaign: null,
+      campaign: buildSoloTestCampaign(SoloUiSuite.CampaignId.Ensemble, SoloUiSuite.CampaignType.Ensemble),
       settings: buildBrowserSettings(),
       loadProtocol: loadFixtureProtocol,
     });
@@ -25578,7 +25506,7 @@ describe(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.SuiteName, () => {
     });
 
     modal.open({
-      campaign: null,
+      campaign: buildSoloTestCampaign(SoloUiSuite.CampaignId.Ensemble, SoloUiSuite.CampaignType.Ensemble),
       settings: buildBrowserSettings(),
       loadProtocol: loadFixtureProtocol,
     });
@@ -25653,9 +25581,10 @@ describe(WAVE_4_PROSE_AND_SAMPLING_UI_SUITE.SuiteName, () => {
       onSave: async () => {},
       onRequestDelete: () => {},
     });
-    const editedCampaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Solo, SoloUiSuite.CampaignType.Solo);
+    const editedSoloCampaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Solo, SoloUiSuite.CampaignType.Solo);
+    const editedEnsembleCampaign = buildSoloTestCampaign(SoloUiSuite.CampaignId.Ensemble, SoloUiSuite.CampaignType.Ensemble);
 
-    for (const campaign of [null, editedCampaign]) {
+    for (const campaign of [editedEnsembleCampaign, editedSoloCampaign]) {
       modal.open({
         campaign,
         settings: buildBrowserSettings(),
@@ -26129,7 +26058,11 @@ describe('Story Drive Stage 3 UI (CampaignEditorView, EncountersTab, InspectorDr
       onRequestDelete: () => {},
     });
 
-    modal.open({ campaign: null, settings: null, loadProtocol: loadFixtureProtocol });
+    modal.open({
+      campaign: buildSoloTestCampaign(SoloUiSuite.CampaignId.Ensemble, SoloUiSuite.CampaignType.Ensemble),
+      settings: null,
+      loadProtocol: loadFixtureProtocol,
+    });
     const titleInput = modalRoot.querySelector(Stage3UiSuite.Selector.CampaignTitle);
     titleInput.value = Stage3UiSuite.Text.TitleSolo;
     await titleInput.dispatchEvent(Stage3UiSuite.Event.Input);
@@ -31525,7 +31458,12 @@ describe('Multi-Model Refusal & Explicit-Content Routing Task 4 UI', () => {
 
     const loadProtocol = async () => ({ groups: [], sceneStyles: { ...SceneStyle.Defaults } });
 
-    campaignModal.open({ campaign: null, settings: null, characters: [], loadProtocol });
+    campaignModal.open({
+      campaign: buildSoloTestCampaign(SoloUiSuite.CampaignId.Ensemble, SoloUiSuite.CampaignType.Ensemble),
+      settings: null,
+      characters: [],
+      loadProtocol,
+    });
     modalRoot.querySelector(suite.Selector.CampaignTitleInput).value = suite.Text.CampaignTitle;
     await modalRoot.querySelector(suite.Selector.CampaignTitleInput).dispatchEvent(suite.Event.Input);
 
@@ -35102,7 +35040,7 @@ describe(TaskOneWidescreenLayoutSuite.SuiteName, () => {
       onRequestDelete: () => {},
     });
     campaignEditor.open({
-      campaign: null,
+      campaign: buildSoloTestCampaign(SoloUiSuite.CampaignId.Ensemble, SoloUiSuite.CampaignType.Ensemble),
       characters: [],
       settings: { scribeInterval: suite.Number.Zero },
       loadProtocol: loadFixtureProtocol,
@@ -50962,7 +50900,7 @@ describe(WorldDefaultLoreUiSuite.SuiteName, () => {
 
 const WorldDefaultWindowUiSuite = Object.freeze({
   SuiteName: 'Campaign window world default choice and Copy defaults',
-  TestNewCampaign: 'new campaign window sends the set and its version, and nothing when None',
+  TestEditOnlyGuard: 'campaign editor rejects null campaign on open',
   TestExistingCampaign: 'existing campaign stores the set on Save and copies only by the button',
   TestNoLoader: 'the campaign window renders nothing new without the loader',
   TestAppCopy: 'the campaign window copies defaults through the API and refreshes the lore',
@@ -50970,11 +50908,8 @@ const WorldDefaultWindowUiSuite = Object.freeze({
   NoSetKey: '',
   FantasySetKey: 'fantasy',
   ModernSetKey: 'modern_day',
-  WithVariantKey: 'with',
-  WithoutVariantKey: 'without',
   SetKeyProperty: 'worldDefault',
   VariantsProperty: 'worldDefaultVariants',
-  ExpectedVariants: Object.freeze({ magic: 'without' }),
   CopyResult: Object.freeze({ copied: 6, skippedWorldDefaultHeadings: Object.freeze(['Money', 'Order']) }),
   CopyNotice: 'Copied headings: 6. Not copied, the name is already used: Money, Order',
   CopyFailure: 'The copy could not be made.',
@@ -50987,11 +50922,8 @@ const WorldDefaultWindowUiSuite = Object.freeze({
   Selector: Object.freeze({
     EditorView: '#campaign-editor-view',
     Form: 'form',
-    Select: 'select',
     Title: '#campaign-title-input',
     SetSelect: '#campaign-world-default-select',
-    VariantPrefix: 'campaign-world-variant-',
-    MagicVariant: '#campaign-world-variant-magic',
     CopyButton: '#campaign-copy-defaults-btn',
     EditorShell: '.campaign-editor-shell',
     EditCampaign: '#edit-campaign-btn',
@@ -51081,36 +51013,20 @@ async function saveWorldDefaultWindow(modalRoot) {
 }
 
 describe(WorldDefaultWindowUiSuite.SuiteName, () => {
-  it(WorldDefaultWindowUiSuite.TestNewCampaign, async () => {
-    const suite = WorldDefaultWindowUiSuite;
-    const harness = createWorldDefaultWindowHarness();
-    const { modalRoot, savedPayloads } = harness;
-
-    await openWorldDefaultWindow(harness, null);
-    assert.equal(modalRoot.querySelector(suite.Selector.SetSelect).value, suite.NoSetKey);
-    await saveWorldDefaultWindow(modalRoot);
-    assert.equal(Object.hasOwn(savedPayloads[suite.Zero], suite.SetKeyProperty), false);
-
-    await openWorldDefaultWindow(harness, null);
-    await chooseWorldDefaultOption(modalRoot, suite.Selector.SetSelect, suite.FantasySetKey);
-    const variantSelects = modalRoot
-      .querySelectorAll(suite.Selector.Select)
-      .filter((select) => select.id.startsWith(suite.Selector.VariantPrefix));
-    assert.equal(variantSelects.length, suite.One);
-    assert.equal(modalRoot.querySelector(suite.Selector.MagicVariant).value, suite.WithVariantKey);
-    await chooseWorldDefaultOption(modalRoot, suite.Selector.MagicVariant, suite.WithoutVariantKey);
-    await saveWorldDefaultWindow(modalRoot);
-    assert.equal(savedPayloads[suite.One].worldDefault, suite.FantasySetKey);
-    assert.deepEqual(savedPayloads[suite.One].worldDefaultVariants, suite.ExpectedVariants);
-
-    await openWorldDefaultWindow(harness, null);
-    await chooseWorldDefaultOption(modalRoot, suite.Selector.SetSelect, suite.FantasySetKey);
-    await chooseWorldDefaultOption(modalRoot, suite.Selector.MagicVariant, suite.WithoutVariantKey);
-    await chooseWorldDefaultOption(modalRoot, suite.Selector.SetSelect, suite.ModernSetKey);
-    await saveWorldDefaultWindow(modalRoot);
-    const switchedPayload = savedPayloads.at(-suite.One);
-    assert.equal(switchedPayload.worldDefault, suite.ModernSetKey);
-    assert.equal(Object.hasOwn(switchedPayload, suite.VariantsProperty), false);
+  it(WorldDefaultWindowUiSuite.TestEditOnlyGuard, () => {
+    const { modal } = createWorldDefaultWindowHarness();
+    assert.throws(
+      () => modal.open({
+        campaign: null,
+        settings: buildBrowserSettings(),
+        loadProtocol: loadFixtureProtocol,
+        /**
+         * @returns {Promise<{sets: Array<object>}>}
+         */
+        loadWorldDefaults: async () => ({ sets: HarnessDefaults.WorldDefaultSets }),
+      }),
+      TypeError,
+    );
   });
 
   it(WorldDefaultWindowUiSuite.TestExistingCampaign, async () => {
@@ -51190,7 +51106,7 @@ describe(WorldDefaultWindowUiSuite.SuiteName, () => {
        */
       onCopyWorldDefaults: async () => suite.CopyResult,
     });
-    for (const campaign of [null, suite.CampaignWithSet]) {
+    for (const campaign of [suite.CampaignWithoutSet, suite.CampaignWithSet]) {
       modal.open({ campaign, settings: buildBrowserSettings(), loadProtocol: loadFixtureProtocol });
       assert.equal(modalRoot.querySelector(suite.Selector.SetSelect), null);
       assert.equal(modalRoot.querySelector(suite.Selector.CopyButton), null);
@@ -52065,7 +51981,6 @@ const ResetToTurnOneUiSuite = Object.freeze({
   TurnsPath: '/api/campaigns/camp-1/turns',
   Selector: Object.freeze({
     Footer: '.campaign-editor-footer',
-    NewCampaignBtn: '#new-campaign-btn',
     Input: 'input',
   }),
   SearchType: 'search',
@@ -52183,7 +52098,7 @@ function findDrawerSearchInput(drawerEl) {
 }
 
 describe(ResetToTurnOneUiSuite.SuiteName, () => {
-  it('offers reset only when editing, left of Delete', async () => {
+  it('offers reset when editing, left of Delete', async () => {
     const suite = ResetToTurnOneUiSuite;
     const harness = createBrowserHarness();
     const modalRoot = await openEditCampaignWindow(harness);
@@ -52191,14 +52106,6 @@ describe(ResetToTurnOneUiSuite.SuiteName, () => {
       findAllButtonLabels(modalRoot.querySelector(suite.Selector.Footer)),
       [suite.Label.Reset, PolishConstants.Label.Delete, suite.Label.Cancel, suite.Label.Save],
     );
-
-    await findButton(modalRoot, suite.Label.Cancel).dispatchEvent(PolishConstants.Event.Click);
-    await harness.shell.querySelector(suite.Selector.NewCampaignBtn).dispatchEvent(PolishConstants.Event.Click);
-    await settleApp();
-
-    const newLabels = findAllButtonLabels(modalRoot);
-    assert.equal(newLabels.includes(suite.Label.Save), true);
-    assert.equal(newLabels.includes(suite.Label.Reset), false);
   });
 
   it('asks before it resets', async () => {
@@ -53626,7 +53533,7 @@ describe('Director initiative UI (CampaignEditorView)', () => {
     });
 
     campaignModal.open({
-      campaign: null,
+      campaign: buildSoloTestCampaign(SoloUiSuite.CampaignId.Ensemble, SoloUiSuite.CampaignType.Ensemble),
       settings: buildBrowserSettings(),
       characters: [],
       loadProtocol,
@@ -55216,8 +55123,13 @@ describe('Ambience pools, Explicit (world-driven), ConfirmModal stacking, and Wo
       TypeError,
     );
 
+    const emptyPoolsCampaign = {
+      ...buildSoloTestCampaign(SoloUiSuite.CampaignId.Ensemble, SoloUiSuite.CampaignType.Ensemble),
+      worldDefault: null,
+      streetLifePools: [],
+    };
     campaignEditor.open({
-      campaign: null,
+      campaign: emptyPoolsCampaign,
       settings: buildBrowserSettings(),
       loadProtocol,
       /**
@@ -55291,7 +55203,7 @@ describe('Ambience pools, Explicit (world-driven), ConfirmModal stacking, and Wo
 
     const setsWithoutPools = stockSets.map(({ key, label, headings }) => ({ key, label, headings }));
     campaignEditor.open({
-      campaign: null,
+      campaign: emptyPoolsCampaign,
       settings: buildBrowserSettings(),
       loadProtocol,
       /**
@@ -55310,10 +55222,10 @@ describe('Ambience pools, Explicit (world-driven), ConfirmModal stacking, and Wo
     await editorRoot.querySelector(suite.Selector.TitleInput).dispatchEvent(suite.Event.Input);
     await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
     assert.equal(savedCalls.length, suite.Two);
-    assert.equal(Object.hasOwn(savedCalls[suite.One].payload, suite.StreetLifePoolsKey), false);
+    assert.deepEqual(savedCalls[suite.One].payload[suite.StreetLifePoolsKey], []);
 
     campaignEditor.open({
-      campaign: null,
+      campaign: emptyPoolsCampaign,
       settings: buildBrowserSettings(),
       loadProtocol,
       /**
@@ -55376,7 +55288,7 @@ describe('Ambience pools, Explicit (world-driven), ConfirmModal stacking, and Wo
       onRequestDelete: () => {},
     });
     noConfirmEditor.open({
-      campaign: null,
+      campaign: emptyPoolsCampaign,
       settings: buildBrowserSettings(),
       loadProtocol,
     });
@@ -55555,15 +55467,15 @@ const CampaignEditorTask2Suite = Object.freeze({
     BuilderView: '#builder-view',
     LibraryView: '#library-view',
     EditorView: '#campaign-editor-view',
+    CharacterEditorView: '#character-editor-view',
     ModalRoot: '#modal-root',
     ConfirmCard: '.confirm-modal-card',
     DirtyPill: '#campaign-editor-dirty-pill',
     BackBtn: '#campaign-editor-back-btn',
-    NewCampaignBtn: '#new-campaign-btn',
+    TopbarRight: '.campaign-editor-topbar-right',
     EditCampaignBtn: '#edit-campaign-btn',
     BuilderBtn: '#campaign-builder-btn',
     LibraryBtn: '#library-view-btn',
-    OpenBuilderBtn: '#campaign-open-builder-btn',
     InspectorToggleBtn: '#inspector-toggle-btn',
     InspectorDrawer: '#inspector-drawer',
     RailCount: '.campaign-editor-rail-count',
@@ -55612,10 +55524,14 @@ const CampaignEditorTask2Suite = Object.freeze({
     BuilderDrafts: '/api/builder/drafts',
   }),
   Text: Object.freeze({
-    NewCampaignDocTitle: 'New Campaign — Worlds',
     EditDocTitleSuffix: ' — Edit Campaign — Worlds',
     DirtyTitleDraft: 'Unsaved Renamed Campaign',
     CreateDraftTitle: 'Fresh Create Draft',
+    IndexHtmlRelativePath: '../public/index.html',
+    Utf8Encoding: 'utf8',
+    CharacterEditorSnippet: 'id="character-editor-view"',
+    CampaignEditorSnippet: 'id="campaign-editor-view"',
+    TopBarNewButtonLabel: '>New</button>',
     SaveFailureMsg: 'Server rejected campaign save.',
     EmptyText: '',
     BadControlProse: 'Control\u0007char',
@@ -55656,8 +55572,17 @@ const CampaignEditorTask2Suite = Object.freeze({
 });
 
 describe(CampaignEditorTask2Suite.SuiteTitle, () => {
-  it('switches 4 ways cleanly, guards disabled top-bar buttons, closes overlays, ignores Escape, and prompts dirty Create -> Builder', async () => {
+  it('switches 4 ways cleanly, guards disabled top-bar buttons, closes overlays, ignores Escape, enforces Edit-only mode, and prompts dirty Edit -> Builder', async () => {
     const suite = CampaignEditorTask2Suite;
+    const indexHtmlPath = path.resolve(path.dirname(new URL(import.meta.url).pathname), suite.Text.IndexHtmlRelativePath);
+    const indexHtml = fs.readFileSync(indexHtmlPath, suite.Text.Utf8Encoding);
+    assert.equal(indexHtml.includes(suite.Text.TopBarNewButtonLabel), false);
+    const campaignEditorIdx = indexHtml.indexOf(suite.Text.CampaignEditorSnippet);
+    const characterEditorIdx = indexHtml.indexOf(suite.Text.CharacterEditorSnippet);
+    assert.ok(campaignEditorIdx >= suite.Zero);
+    assert.ok(characterEditorIdx > campaignEditorIdx);
+    assert.deepEqual(Object.values(CampaignEditorView.Mode), [CampaignEditorView.Mode.Edit]);
+
     const harness = createBrowserHarness({
       /**
        * @param {object} request
@@ -55680,17 +55605,17 @@ describe(CampaignEditorTask2Suite.SuiteTitle, () => {
       await harness.app.init();
       const workspaceGrid = harness.shell.querySelector(suite.Selector.WorkspaceGrid);
       const editorView = harness.shell.querySelector(suite.Selector.EditorView);
+      const characterEditorView = harness.shell.querySelector(suite.Selector.CharacterEditorView);
       const builderView = harness.shell.querySelector(suite.Selector.BuilderView);
       const libraryView = harness.shell.querySelector(suite.Selector.LibraryView);
       const modalRoot = harness.shell.querySelector(suite.Selector.ModalRoot);
-      const newBtn = harness.shell.querySelector(suite.Selector.NewCampaignBtn);
       const editBtn = harness.shell.querySelector(suite.Selector.EditCampaignBtn);
       const builderBtn = harness.shell.querySelector(suite.Selector.BuilderBtn);
       const libraryBtn = harness.shell.querySelector(suite.Selector.LibraryBtn);
       const drawerEl = harness.shell.querySelector(suite.Selector.InspectorDrawer);
 
+      assert.notEqual(characterEditorView, null);
       assert.equal(editorView.classList.contains(suite.HiddenClass), true);
-      assert.equal(newBtn.getAttribute(suite.AriaPressed), suite.AriaFalse);
       assert.equal(editBtn.getAttribute(suite.AriaPressed), suite.AriaFalse);
 
       await harness.shell.querySelector(suite.Selector.InspectorToggleBtn).dispatchEvent(suite.Event.Click);
@@ -55702,11 +55627,7 @@ describe(CampaignEditorTask2Suite.SuiteTitle, () => {
       assert.equal(drawerEl.classList.contains(suite.OpenClass), false);
       assert.equal(editBtn.getAttribute(suite.AriaPressed), suite.AriaTrue);
       assert.equal(editBtn.disabled, false);
-      assert.equal(newBtn.disabled, true);
-      assert.equal(harness.documentRef.title, `${BrowserCampaign.title}${suite.Text.EditDocTitleSuffix}`);
-
-      await newBtn.dispatchEvent(suite.Event.Click);
-      assert.equal(editBtn.getAttribute(suite.AriaPressed), suite.AriaTrue);
+      assert.equal(editorView.querySelector(suite.Selector.TopbarRight).children.length, suite.One);
       assert.equal(harness.documentRef.title, `${BrowserCampaign.title}${suite.Text.EditDocTitleSuffix}`);
 
       await harness.documentRef.dispatchKeydown(suite.EscapeKey);
@@ -55723,18 +55644,14 @@ describe(CampaignEditorTask2Suite.SuiteTitle, () => {
       assert.equal(editorView.classList.contains(suite.HiddenClass), true);
       assert.equal(workspaceGrid.classList.contains(suite.HiddenClass), false);
 
-      await newBtn.dispatchEvent(suite.Event.Click);
+      await editBtn.dispatchEvent(suite.Event.Click);
       assert.equal(editorView.classList.contains(suite.HiddenClass), false);
-      assert.equal(newBtn.getAttribute(suite.AriaPressed), suite.AriaTrue);
-      assert.equal(editBtn.disabled, true);
-      assert.equal(harness.documentRef.title, suite.Text.NewCampaignDocTitle);
-
       const titleInput = editorView.querySelector(suite.Selector.TitleInput);
       titleInput.value = suite.Text.CreateDraftTitle;
       await titleInput.dispatchEvent(suite.Event.Input);
       assert.equal(editorView.querySelector(suite.Selector.DirtyPill).classList.contains(suite.HiddenClass), false);
 
-      await editorView.querySelector(suite.Selector.OpenBuilderBtn).dispatchEvent(suite.Event.Click);
+      await builderBtn.dispatchEvent(suite.Event.Click);
       assert.notEqual(modalRoot.querySelector(suite.Selector.ConfirmCard), null);
       assert.equal(editorView.classList.contains(suite.HiddenClass), false);
 
@@ -55743,21 +55660,15 @@ describe(CampaignEditorTask2Suite.SuiteTitle, () => {
       assert.equal(editorView.classList.contains(suite.HiddenClass), false);
       assert.equal(builderView.classList.contains(suite.HiddenClass), true);
 
-      await editorView.querySelector(suite.Selector.OpenBuilderBtn).dispatchEvent(suite.Event.Click);
+      await builderBtn.dispatchEvent(suite.Event.Click);
       await findButton(modalRoot.querySelector(suite.Selector.ConfirmCard), suite.Label.DiscardConfirm).dispatchEvent(suite.Event.Click);
       assert.equal(builderView.classList.contains(suite.HiddenClass), false);
       assert.equal(editorView.classList.contains(suite.HiddenClass), true);
-      assert.equal(newBtn.disabled, true);
       assert.equal(editBtn.disabled, true);
-
-      await newBtn.dispatchEvent(suite.Event.Click);
-      assert.equal(builderView.classList.contains(suite.HiddenClass), false);
-      assert.equal(editorView.classList.contains(suite.HiddenClass), true);
 
       await libraryBtn.dispatchEvent(suite.Event.Click);
       await waitUntil(() => !libraryView.classList.contains(suite.HiddenClass));
       assert.equal(editorView.classList.contains(suite.HiddenClass), true);
-      assert.equal(newBtn.disabled, true);
       assert.equal(editBtn.disabled, true);
 
       await builderBtn.dispatchEvent(suite.Event.Click);

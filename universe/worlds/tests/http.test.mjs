@@ -2513,7 +2513,7 @@ describe('Model availability over HTTP', () => {
     assert.deepEqual(plain.json.openrouter.map((model) => model.id), ['a/one', 'b/two']);
     assert.equal(plain.json.stale, false);
     assert.equal(plain.json.warning, null);
-    assert.equal(plain.json.defaults.director, 'deepseek/deepseek-v4.1-flash-1017');
+    assert.equal(plain.json.defaults.director, 'x-ai/grok-4.7');
     assert.equal('recommended' in plain.json, false);
 
     const withQuery = await send(context, 'GET', '/api/models?includeAll=maybe&refresh=true&x=1');

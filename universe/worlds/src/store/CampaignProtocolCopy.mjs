@@ -79,7 +79,11 @@ export class CampaignProtocolCopy {
       return styleTexts;
     }
     for (const style of SceneStyle.EditableValues) {
-      if (Object.hasOwn(storedValue, style) && typeof storedValue[style] === CampaignProtocolCopy.Settings.StringType) {
+      if (
+        Object.hasOwn(storedValue, style) &&
+        typeof storedValue[style] === CampaignProtocolCopy.Settings.StringType &&
+        !SceneStyle.isStockDefaultText(style, storedValue[style])
+      ) {
         styleTexts[style] = storedValue[style];
       }
     }

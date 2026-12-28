@@ -117,7 +117,6 @@ const Fixtures = Object.freeze({
   LibraryViewSelector: '#library-view',
   WorkspaceGridSelector: '.workspace-grid',
   CampaignSelectSelector: '#campaign-select',
-  NewCampaignBtnSelector: '#new-campaign-btn',
   EditCampaignBtnSelector: '#edit-campaign-btn',
   BuilderBtnSelector: '#campaign-builder-btn',
   InspectorToggleBtnSelector: '#inspector-toggle-btn',
@@ -387,6 +386,8 @@ const Fixtures = Object.freeze({
     InspectorDrawerId: 'inspector-drawer',
     LibraryViewId: 'library-view',
     LibraryViewClass: 'library-view is-hidden',
+    CharacterEditorViewId: 'character-editor-view',
+    CharacterEditorViewClass: 'character-editor-view is-hidden',
     ModalRootId: 'modal-root',
     CampaignIconBadgeId: 'campaign-icon-badge',
     LibraryViewBtnId: 'library-view-btn',
@@ -394,7 +395,6 @@ const Fixtures = Object.freeze({
       Object.freeze(['img', 'campaign-icon-badge']),
       Object.freeze(['select', 'campaign-select']),
       Object.freeze(['button', 'load-more-campaigns-btn']),
-      Object.freeze(['button', 'new-campaign-btn']),
       Object.freeze(['button', 'campaign-builder-btn']),
       Object.freeze(['button', 'library-view-btn']),
       Object.freeze(['button', 'edit-campaign-btn']),
@@ -1102,6 +1102,10 @@ function createFakeDom() {
     libraryView.id = Fixtures.Dom.LibraryViewId;
     libraryView.className = Fixtures.Dom.LibraryViewClass;
 
+    const characterEditorView = new FakeElement(Fixtures.Dom.HtmlSection);
+    characterEditorView.id = Fixtures.Dom.CharacterEditorViewId;
+    characterEditorView.className = Fixtures.Dom.CharacterEditorViewClass;
+
     for (const [tag, nodeId] of Fixtures.Dom.TopBarNodes) {
       const node = new FakeElement(tag);
       node.id = nodeId;
@@ -1117,7 +1121,7 @@ function createFakeDom() {
 
     const modalRoot = new FakeElement(Fixtures.Dom.HtmlDiv);
     modalRoot.id = Fixtures.Dom.ModalRootId;
-    root.append(workspaceGrid, libraryView, modalRoot);
+    root.append(workspaceGrid, libraryView, characterEditorView, modalRoot);
     bodyElement.append(root);
     return root;
   }
@@ -1351,7 +1355,6 @@ describe('Task 3 — Library Workspace Shell, LibraryView, WorldTemplateEditor &
       assert.equal(libraryBtn.textContent, Fixtures.BackToPlayLabel);
       assert.equal(root.querySelector(Fixtures.InspectorToggleBtnSelector).disabled, true);
       assert.equal(root.querySelector(Fixtures.CampaignSelectSelector).disabled, true);
-      assert.equal(root.querySelector(Fixtures.NewCampaignBtnSelector).disabled, true);
       assert.equal(root.querySelector(Fixtures.EditCampaignBtnSelector).disabled, true);
       assert.equal(root.querySelector(Fixtures.BuilderBtnSelector).disabled, true);
       assert.equal(documentRef.title, Fixtures.LibraryTitle);
@@ -1373,7 +1376,6 @@ describe('Task 3 — Library Workspace Shell, LibraryView, WorldTemplateEditor &
       assert.equal(libraryBtn.textContent, Fixtures.LibraryLabel);
       assert.equal(root.querySelector(Fixtures.InspectorToggleBtnSelector).disabled, false);
       assert.equal(root.querySelector(Fixtures.CampaignSelectSelector).disabled, false);
-      assert.equal(root.querySelector(Fixtures.NewCampaignBtnSelector).disabled, false);
       assert.equal(root.querySelector(Fixtures.EditCampaignBtnSelector).disabled, false);
       assert.equal(root.querySelector(Fixtures.BuilderBtnSelector).disabled, false);
       assert.equal(documentRef.title, Fixtures.CampaignDocumentTitle);

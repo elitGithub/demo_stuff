@@ -20,7 +20,7 @@ import { SceneStyle } from './enums/SceneStyle.mjs';
 import { WorldStateVisibility } from './enums/WorldStateVisibility.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 31;
+  static Latest = 32;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
@@ -873,6 +873,62 @@ export class SchemaUpgrades {
     DropOldCampaignsSql: 'DROP TABLE campaigns',
     RenameCampaignsV31Sql: 'ALTER TABLE campaigns_v31 RENAME TO campaigns',
     CreateCampaignsUpdatedAtIndexSql: 'CREATE INDEX IF NOT EXISTS idx_campaigns_updated_at ON campaigns (updated_at DESC, id DESC)',
+    WorldDefaultExplicitColumn: 'world_default_explicit',
+    ExplicitNsfwCheckFragment: "'explicit_nsfw'",
+    DefaultWorldDefaultExplicitSql: '0',
+    CreateCampaignsV32Sql: `CREATE TABLE campaigns_v32 (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+      premise TEXT NOT NULL DEFAULT '',
+      secret_premise TEXT NOT NULL DEFAULT '',
+      style_notes TEXT NOT NULL DEFAULT '',
+      reply_length TEXT NOT NULL DEFAULT 'detailed',
+      prose_pov TEXT NOT NULL DEFAULT 'third_person',
+      prose_tense TEXT NOT NULL DEFAULT 'past',
+      prose_sample TEXT NOT NULL DEFAULT '',
+      content_ceiling TEXT NOT NULL DEFAULT 'sensual' CHECK (content_ceiling IN ('fade_to_black', 'sensual', 'explicit', 'explicit_open', 'explicit_nsfw')),
+      refusal_policy TEXT NOT NULL DEFAULT 'non_explicit_then_fallback' CHECK (refusal_policy IN ('non_explicit_then_fallback', 'fallback_then_non_explicit', 'non_explicit_only', 'fallback_only')),
+      director_initiative TEXT NOT NULL DEFAULT 'balanced' CHECK (director_initiative IN ('wait_for_player', 'balanced', 'pull_the_plot')),
+      player_character_id TEXT REFERENCES characters(id) ON DELETE SET NULL,
+      scene_state_json TEXT NOT NULL,
+      encounter_public_odds INTEGER NOT NULL DEFAULT 8 CHECK (encounter_public_odds >= 0),
+      encounter_private_odds INTEGER NOT NULL DEFAULT 30 CHECK (encounter_private_odds >= 0),
+      scribe_interval INTEGER NOT NULL DEFAULT 1 CHECK (scribe_interval >= 0),
+      brain_auto_apply INTEGER CHECK (brain_auto_apply IS NULL OR brain_auto_apply IN (0, 1)),
+      campaign_type TEXT NOT NULL DEFAULT 'ensemble' CHECK (campaign_type IN ('ensemble', 'solo')),
+      encounter_config_json TEXT NOT NULL DEFAULT '{}',
+      time_roll_odds INTEGER NOT NULL DEFAULT 4 CHECK (time_roll_odds >= 0),
+      models_json TEXT NOT NULL DEFAULT '{}',
+      sampling_json TEXT NOT NULL DEFAULT '{}',
+      visual_style_json TEXT NOT NULL DEFAULT '{}',
+      world_state_migrated_at TEXT,
+      world_state_last_turn_seq INTEGER NOT NULL DEFAULT 0 CHECK (world_state_last_turn_seq >= 0),
+      relationships_restructured_at TEXT,
+      world_default TEXT,
+      world_default_explicit INTEGER NOT NULL DEFAULT 0 CHECK (world_default_explicit IN (0, 1)),
+      ambience_cadence TEXT NOT NULL DEFAULT 'occasional' CHECK (ambience_cadence IN ('off', 'occasional', 'steady')),
+      street_life_pools_json TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+    CampaignsV32InsertPrefixSql: `INSERT INTO campaigns_v32 (
+      id, title, premise, secret_premise, style_notes, reply_length, prose_pov, prose_tense,
+      prose_sample, content_ceiling, refusal_policy, director_initiative, player_character_id,
+      scene_state_json, encounter_public_odds, encounter_private_odds, scribe_interval,
+      brain_auto_apply, campaign_type, encounter_config_json, time_roll_odds, models_json,
+      sampling_json, visual_style_json, world_state_migrated_at, world_state_last_turn_seq,
+      relationships_restructured_at, world_default, world_default_explicit, ambience_cadence,
+      street_life_pools_json, created_at, updated_at
+    )
+    SELECT
+      id, title, premise, secret_premise, style_notes, reply_length, prose_pov, prose_tense,
+      prose_sample, content_ceiling, refusal_policy, director_initiative, player_character_id,
+      scene_state_json, encounter_public_odds, encounter_private_odds, scribe_interval,
+      brain_auto_apply, campaign_type, encounter_config_json, time_roll_odds, models_json,
+      sampling_json, visual_style_json, world_state_migrated_at, world_state_last_turn_seq,
+      relationships_restructured_at, world_default, `,
+    CampaignsV32SelectSuffixSql: `, ambience_cadence, street_life_pools_json, created_at, updated_at FROM campaigns`,
+    RenameCampaignsV32Sql: 'ALTER TABLE campaigns_v32 RENAME TO campaigns',
   });
 
   static steps = Object.freeze([
@@ -2515,6 +2571,43 @@ export class SchemaUpgrades {
         db.exec(copySql);
         db.exec(settings.DropOldCampaignsSql);
         db.exec(settings.RenameCampaignsV31Sql);
+        db.exec(settings.CreateCampaignsUpdatedAtIndexSql);
+      },
+    }),
+    Object.freeze({
+      version: 32,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        if (!SchemaUpgrades.hasTable(db, settings.CampaignsTable)) {
+          return;
+        }
+        const hasWorldDefaultExplicit = SchemaUpgrades.hasColumn(
+          db,
+          settings.CampaignsTable,
+          settings.WorldDefaultExplicitColumn,
+        );
+        const tableRow = db.prepare(settings.SelectTableSql).get(settings.CampaignsTable);
+        const hasExplicitNsfw =
+          typeof tableRow?.sql === settings.StringType &&
+          tableRow.sql.includes(settings.ExplicitNsfwCheckFragment);
+        if (hasWorldDefaultExplicit && hasExplicitNsfw) {
+          return;
+        }
+        const worldDefaultExplicitSelect = hasWorldDefaultExplicit
+          ? settings.WorldDefaultExplicitColumn
+          : settings.DefaultWorldDefaultExplicitSql;
+        const copySql =
+          `${settings.CampaignsV32InsertPrefixSql}${worldDefaultExplicitSelect}${settings.CampaignsV32SelectSuffixSql}`;
+        db.exec(settings.CreateCampaignsV32Sql);
+        db.exec(copySql);
+        db.exec(settings.DropOldCampaignsSql);
+        db.exec(settings.RenameCampaignsV32Sql);
         db.exec(settings.CreateCampaignsUpdatedAtIndexSql);
       },
     }),

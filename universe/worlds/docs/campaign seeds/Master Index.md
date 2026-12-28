@@ -9,7 +9,7 @@ Master Index
 
 5. The Hollow Saint
 
-6. Seven Days to Dusk
+6. --Seven Days to Dusk-- DROPPED - Reason: Too novel-heavy / requires heavy pre-planning to avoid feeling like a random fetch-quest chore list..
 
 7. The Debt Collector of Ironwood
 

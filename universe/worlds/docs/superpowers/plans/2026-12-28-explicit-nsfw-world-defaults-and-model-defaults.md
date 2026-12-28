@@ -1,6 +1,6 @@
 # Explicit / NSFW Mode, Explicit World Defaults Overlay, and Grok / DeepSeek Model Defaults — Plan
 
-Status: Draft 1 (2026-12-28), awaiting mandatory adversarial plan review (`Gemini Carbon (High)`) before Task 1 dispatch.
+Status: Draft 2 (2026-12-28), after mandatory `Gemini Carbon (High)` adversarial plan review (all 4 Blockers, 4 Mediums, and 9 Lows folded in — see Section "Corrections After Adversarial Plan Review"). **Task 1 In Progress.**
 Spec: [2026-12-28-explicit-nsfw-world-defaults-and-model-defaults-design.md](file:///var/www/demo_stuff/universe/worlds/docs/superpowers/specs/2026-12-28-explicit-nsfw-world-defaults-and-model-defaults-design.md) (Draft 2, builder-checked by `Gemini Carbon (High)`, approved by operator 2026-12-28: *"Yes do it and fix the sqlite too"*).
 
 Scope: 3 focused, commit-sized tasks (each leaving the full test suite green) followed by the operator-approved live `local/worlds.sqlite` update once the code lands:
@@ -9,7 +9,7 @@ Scope: 3 focused, commit-sized tasks (each leaving the full test suite green) fo
 - **Task 3 — HTTP API & Frontend UI (`Router`, `WorldDefaultChoices`, Builder, `CampaignEditorView`, `GlossaryTab`) + Post-Code Live SQLite Update**
 
 Every task obeys `/var/www/demo_stuff/AGENTS.md` and `/var/www/demo_stuff/universe/worlds/AGENTS.md`:
-- No live database access in implementer subagents (isolated in-memory/temp SQLite in `node --test` only; remove `tempRoot` in `try/finally`).
+- **No database access without the operator's approval:** no queries, no tinker, no migrations, no database CLI, and no ad-hoc inline scripts (`node -e`, `php -r`, `python -c`) that bootstrap app configs, stores, or servers. All runtime debugging must go through isolated test files (`node --test`) using explicit temp or in-memory databases (removing `tempRoot` in `try/finally`).
 - One declaration per file; tag-only JSDoc (`@param` with `[optional]` brackets, `@returns`, `@throws`) on every touched method/function; braces always; no single-letter or `_` names; no magic strings/numbers; no single-caller private helpers; strict `TypeError` on unknown/symbol option keys (`Reflect.ownKeys`).
 - `audit-js-diff.mjs` must report `0` hits before bounded serial tests (`NODE_OPTIONS=--max-old-space-size=600 prlimit --as=3000000000 timeout -s KILL 120 node --test tests/<file>`) and before `Gemini Carbon (High)` adversarial code review.
 
@@ -23,7 +23,7 @@ Every task obeys `/var/www/demo_stuff/AGENTS.md` and `/var/www/demo_stuff/univer
 | `ContentCeiling.ExplicitNsfw` + `SceneStyle` + `CampaignProtocolCopy` (Tasks 1–2) | `src/store/enums/ContentCeiling.mjs`, `src/store/enums/SceneStyle.mjs`, `src/store/CampaignProtocolCopy.mjs`, `src/engine/ContentGuidance.mjs` | `Director`, `Narrator`, `CharacterBrain`, `SceneWants`, `TurnEngine` (play, full regen, single-beat regen), `CampaignGeneratorService` | `schema.sql` & `SchemaUpgrades` Step 32 (`campaigns.content_ceiling CHECK`), `SqliteStore`, `BuilderDraft` | `tests/rule-defaults.test.mjs`, `tests/store.test.mjs`, `tests/engine.test.mjs`, `tests/solo-engine.test.mjs`, `tests/beat-regenerate.test.mjs`, `tests/generator.test.mjs` |
 | Explicit World Defaults overlay (Tasks 1 & 3) | `src/store/world-defaults.json`, `WorldDefaultSet.mjs`, `WorldDefaults.mjs` | `SqliteStore` (`createCampaign`, `createCampaignFromWizard`, `updateCampaign`, `copyWorldDefaults`, `resetWorldDefaultEntry`), `Router` (`GET /api/protocol/world-defaults`, `POST /api/campaigns/:id/world-defaults`) | `schema.sql` & `SchemaUpgrades` Step 32 (`campaigns.world_default_explicit`), `BuilderDraft` (`worldDefaultExplicit`) | `tests/world-defaults.test.mjs`, `tests/store.test.mjs`, `tests/builder-drafts-store.test.mjs`, `tests/http.test.mjs`, `tests/builder-ui.test.mjs`, `tests/ui.test.mjs` + all 12 Schema v32 pinned suites |
 | HTTP & UI controls + Glossary reset (Task 3) | `Router.mjs`, `public/api.mjs`, `WorldDefaultChoices.mjs`, `BuilderDraftState.mjs`, `BuilderScenarioSection.mjs`, `CampaignEditorView.mjs`, `InspectorDrawer.mjs`, `GlossaryTab.mjs`, `app.mjs` | Play/Builder/CampaignEditor/Glossary UI & backend endpoints | Round-trips `contentCeiling: 'explicit_nsfw'` and `worldDefaultExplicit` through REST & drafts | `tests/http.test.mjs`, `tests/builder-ui.test.mjs`, `tests/ui.test.mjs` |
-| Live `local/worlds.sqlite` update (Post-Task-3) | Exact operator-approved SQL / node-free `sqlite3` update | Running Worlds server | Updates `settings.models`, *Freeuse World V2* (`models_json`, `content_ceiling`, `world_default_explicit`, explicit glossary entries, explicit pools, cleared `scene_state_json` ambience), and remaining `openai/*` slots | Operator playtest on *Freeuse World V2* |
+| Live `local/worlds.sqlite` update (Post-Task-3) | Exact operator-approved SQL update | Running Worlds server | Updates `settings.models`, *Freeuse World V2* (`models_json`, `content_ceiling`, `world_default_explicit`, explicit glossary entries with `WHERE NOT EXISTS`, explicit pools, cleared `scene_state_json` ambience), remaining `openai/*` slots, and bumps `sync_meta.local_change_seq` | Operator playtest on *Freeuse World V2* |
 
 ---
 
@@ -92,50 +92,61 @@ Every task obeys `/var/www/demo_stuff/AGENTS.md` and `/var/www/demo_stuff/univer
    - In `SchemaUpgrades.mjs`:
      - Bump `static Latest = 32`.
      - Add `WorldDefaultExplicitColumn: 'world_default_explicit'`, `ExplicitNsfwCheckFragment: "'explicit_nsfw'"`, `DefaultWorldDefaultExplicitSql: '0'`, and Step 32 rebuild SQL constants (`CreateCampaignsV32Sql`, explicit 33-column `CampaignsV32InsertPrefixSql` / `SelectSuffixSql`, `RenameCampaignsV32Sql`).
-     - Add Step `version: 32` to `SchemaUpgrades.Steps`:
+     - Add Step `version: 32` to `SchemaUpgrades.steps` (`:873`, lowercase `steps`):
        - Idempotent guard: return early if `hasWorldDefaultExplicit && hasExplicitNsfw`.
        - Rebuild `campaigns` via `campaigns_v32` (explicit 33-column `INSERT INTO ... SELECT ...`, drop old `campaigns`, rename, recreate `idx_campaigns_updated_at`). No `PRAGMA foreign_keys` or `BEGIN`/`COMMIT` inside `apply(db)`.
 
 8. **`src/store/SqliteStore.mjs`**
-   - Update `InsertCampaignSql` (33 columns / values) and `#mapCampaign` (`worldDefaultExplicit: Boolean(row.world_default_explicit)`).
-   - Add `'worldDefaultExplicit'` to `WizardAllowedKeys`, `WizardCampaignFields`, and campaign create/update allowed-key constants; add `UpdateCampaignWorldDefaultSql` updating both `world_default = ?` and `world_default_explicit = ?`; add `SelectWorldDefaultGlossaryRowsSql` (`SELECT id, world_default_heading, definition FROM glossary_entries WHERE campaign_id = ? AND world_default_heading IS NOT NULL`) and `UpdateGlossaryDefinitionSql`.
-   - Add helper `#resolveWorldDefaultExplicit(rawValue, worldDefault, contentCeiling)`:
+   - Update `InsertCampaignSql` (`:947-954`): add `world_default_explicit` right after `world_default` (32 columns total: `31` `?` placeholders + `1` literal `NULL` for `player_character_id`; `world_state_last_turn_seq` stays omitted using `DEFAULT 0`). Bind `worldDefaultExplicit ? 1 : 0` in `createCampaign` (`:1900`).
+   - Update `UpdateCampaignSql` (`:983-991`): add `world_default_explicit = ?` right after `world_default = ?`, and bind `worldDefaultExplicit ? 1 : 0` in `updateCampaign` (`:2280-2308`).
+   - Update `#mapCampaign`: expose `worldDefaultExplicit: Boolean(row.world_default_explicit)`.
+   - Add `WorldDefaultExplicitKey: 'worldDefaultExplicit'` to `SqliteStore.Settings`, and add it to `WizardAllowedKeys`, `WizardCampaignFields`, and campaign patch/create allowed-key constants.
+   - Update `UpdateCampaignWorldDefaultSql` (`:343`) to `'UPDATE campaigns SET world_default = ?, world_default_explicit = ?, updated_at = ? WHERE id = ?'`.
+   - Update `CopyWorldDefaultsOptionKeys` (`:344`) to `Object.freeze(['worldDefault', 'worldDefaultExplicit'])` and `CopyWorldDefaultsOptionsMessage` (`:345`) to `'copyWorldDefaults options must be a plain object with only allowed keys: worldDefault, worldDefaultExplicit.'`.
+   - Add `SelectWorldDefaultGlossaryRowsSql` (`SELECT id, world_default_heading, definition FROM glossary_entries WHERE campaign_id = ? AND world_default_heading IS NOT NULL`) and `UpdateGlossaryDefinitionSql` (`UPDATE glossary_entries SET definition = ?, updated_at = ? WHERE id = ? AND campaign_id = ?`).
+   - Add helper `#resolveWorldDefaultExplicit(rawValue, worldDefault, contentCeiling)` called from BOTH `createCampaign` AND `createCampaignFromWizard` (or `updateCampaign` too — >= 2 callers so zero `single-caller-private` hits!):
      - If `rawValue !== undefined`: reject non-boolean with `TypeError('worldDefaultExplicit must be a boolean.')`.
      - If `rawValue === true && worldDefault === null`: throw `RangeError('worldDefaultExplicit requires a worldDefault set.')`.
      - If `rawValue === undefined`: return `worldDefault !== null && ContentCeiling.usesExplicitWorldDefaults(contentCeiling)`.
      - Return `rawValue`.
    - In `createCampaign(dto, options)`: resolve `worldDefaultExplicit`; when `copyWorldDefaults && worldDefault !== null`, pass `worldDefaultExplicit` to `#copyWorldDefaultHeadings` and default `streetLifePools` from `set.poolsFor(worldDefaultExplicit)`.
-   - In `createCampaignFromWizard(payload)`: resolve `worldDefaultExplicit`; pass into `campaignDto`, `#copyWorldDefaultHeadings`, and default `streetLifePools` from `set.poolsFor(worldDefaultExplicit)`.
-   - In `updateCampaign(campaignId, patch)`: handle `patch.worldDefaultExplicit` (`TypeError` if non-boolean); if `patch.worldDefault === null && patch.worldDefaultExplicit === undefined`, clear `worldDefaultExplicit` to `false`; if resulting `worldDefault === null && resultingWorldDefaultExplicit === true`, throw `RangeError`.
+   - In `createCampaignFromWizard(payload)`: resolve `worldDefaultExplicit` via `#resolveWorldDefaultExplicit`; pass into `campaignDto`, `#copyWorldDefaultHeadings`, and default `streetLifePools` from `set.poolsFor(worldDefaultExplicit)`.
+   - In `updateCampaign(campaignId, patch)`: handle `patch.worldDefaultExplicit` (`TypeError` if non-boolean); if `patch.worldDefault === null && patch.worldDefaultExplicit === undefined`, clear `worldDefaultExplicit` to `false`; if resulting `worldDefault === null && resultingWorldDefaultExplicit === true`, throw `RangeError`; persist `world_default_explicit` via `UpdateCampaignSql`.
    - In `copyWorldDefaults(campaignId, options = {})`:
-     - `CopyWorldDefaultsOptionKeys: Object.freeze(['worldDefault', 'worldDefaultExplicit'])`.
      - Validate `options.worldDefaultExplicit` as boolean if provided (`TypeError`).
      - Resolve `useExplicit = options.worldDefaultExplicit !== undefined ? options.worldDefaultExplicit : campaign.worldDefaultExplicit`.
-     - Persist `world_default` and `world_default_explicit` when either changes.
-     - Copy missing headings via `set.headingsFor(useExplicit)` AND upgrade existing rows whose `world_default_heading` matches a heading in `set.headingsFor(useExplicit)` **if and only if** the row's current `definition` equals the opposite mode's unedited stock text (preserving any user-edited definition; track `updated` integer count).
-     - Copy/upgrade `streetLifePools` if `campaign.streetLifePools.length === 0` OR `WorldDefaults.poolsEqual(campaign.streetLifePools, set.poolsFor(!useExplicit))` OR (when switching from `campaign.worldDefault` to a new `setKey`) matching the prior set's unedited stock pools (`priorSet.poolsFor(false)` or `priorSet.poolsFor(true)`). Preserve user-customized pools untouched.
+     - Persist `world_default` and `world_default_explicit` via `UpdateCampaignWorldDefaultSql` + `this.#bumpChangeSeq()` whenever either changes.
+     - Copy missing headings via `set.headingsFor(useExplicit)` AND upgrade existing rows whose `world_default_heading` matches a heading in `set.headingsFor(useExplicit)` **if and only if**:
+       - `oppositeHeading = set.headingByKey(heading.key, !useExplicit)` exists,
+       - `oppositeHeading.variants.length === 0 && heading.variants.length === 0`,
+       - `targetText !== oppositeText` (skipping unchanged base headings like `world`/`money`/`order`/`word`/`mending` so `updated` stays exact and idempotent!), AND
+       - `row.definition === oppositeText` (preserving any user-edited definition untouched).
+       Update `definition` via `UpdateGlossaryDefinitionSql` and increment `updated`. If `updated > 0` and no other change bumped `local_change_seq`, call `this.#bumpChangeSeq()`.
+     - Copy/upgrade `streetLifePools` if `campaign.streetLifePools.length === 0` OR `WorldDefaults.poolsEqual(campaign.streetLifePools, set.poolsFor(!useExplicit))` OR (when switching from `campaign.worldDefault` to a new `setKey`, where `priorSet = this.#worldDefaults.setByKey(campaign.worldDefault)` exists) `WorldDefaults.poolsEqual(campaign.streetLifePools, priorSet.poolsFor(false)) || WorldDefaults.poolsEqual(campaign.streetLifePools, priorSet.poolsFor(true))`. Preserve user-customized pools untouched.
      - Return `{ copied, updated, skippedWorldDefaultHeadings, poolsCopied, campaign }`.
    - In `resetWorldDefaultEntry(campaignId, entryId, options = {})`: resolve heading via `set.headingByKey(entry.worldDefaultHeading, campaign.worldDefaultExplicit) ?? set.headingByKey(entry.worldDefaultHeading, !campaign.worldDefaultExplicit)`.
 
 9. **`src/store/BuilderDraft.mjs`**
    - Add `'worldDefaultExplicit'` to `AllowedDraftKeys` and `BooleanDraftKeys`, and `worldDefaultExplicit: false` to `emptyDraft()`.
 
-### Breaking tests (Task 1)
-- `tests/catalog.test.mjs`: assert `recommended-models.json` `defaultSlots` equals Fork 1 Option A slots and validates cleanly.
+### Breaking tests & existing test updates (Task 1)
+- `tests/catalog.test.mjs`: update & assert `recommended-models.json` `defaultSlots` equals Fork 1 Option A slots and validates cleanly.
 - `tests/world-defaults.test.mjs`:
+  - Update `:736-741` (`copyResult` shape now includes `updated: 0`) and `:814-825` (unedited stock pools now switch cleanly from Modern Day -> Fantasy -> Modern Day with `poolsCopied: 5` / `6`, plus explicit assertion that user-customized pools stay preserved with `poolsCopied: 0`).
   - Assert all 3 sets expose non-empty `explicitHeadings` and `explicitPools` with exact `(label, setting)` parity to `pools`.
   - Assert zero matches of `/\b(?:kid|kids|child|children|school|schools|teen|teens|teenager|teenagers|minor|minors|youth|youths|toddler|toddlers|baby|babies)\b/i` across all 112 explicit pool lines AND across every non-`intimacy` heading returned by `set.headingsFor(true)`.
   - Assert every `intimacy` heading explicitly states consenting-adults-only and no-children/no-minors guardrails.
   - Reject malformed `explicit` JSON (missing `explicit`, extra keys, variant-bearing explicit heading, overriding Fantasy `magic`, mismatched override `label`, mismatched explicit pool `(label, setting)` sequence) with `TypeError`/`RangeError`.
   - Verify `headingsFor(true/false)`, `poolsFor(true/false)`, `headingByKey('intimacy')`, and `WorldDefaults.poolsEqual`.
-- `tests/rule-defaults.test.mjs`: update `SceneStyle.Defaults.explicit` & `SceneStyle.LegacyDefaults.explicit` assertions and prove `CampaignProtocolCopy.styleTextsFrom` upgrades legacy stock explicit text to the new default while keeping genuinely custom text intact.
+- `tests/rule-defaults.test.mjs`: update `SceneStyle.Defaults.explicit` & `SceneStyle.LegacyDefaults.explicit` assertions (`:75, 91, 298, 316`) and prove `CampaignProtocolCopy.styleTextsFrom` upgrades legacy stock explicit text to the new default while keeping genuinely custom text intact.
 - `tests/store.test.mjs` & `tests/builder-drafts-store.test.mjs`:
-  - Schema Step 32 upgrade from v31 (33 columns, FKs intact, idempotent re-run, rejects `user_version = 33`).
-  - `ContentCeiling.ExplicitNsfw` label/allowsExplicit/usesExplicitWorldDefaults + DB persistence.
-  - `createCampaign` & `createCampaignFromWizard` auto-select `worldDefaultExplicit: true` for `explicit_open`/`explicit_nsfw` (copying explicit headings + explicit pools with zero kids/schools) and `false` for `sensual`/`explicit`; honor explicit boolean override; throw `TypeError` on non-boolean and `RangeError` on `worldDefaultExplicit: true` with `worldDefault: null`.
-  - `copyWorldDefaults`: switching a vanilla Modern Day campaign to `{ worldDefault: 'modern_day', worldDefaultExplicit: true }` inserts `Intimacy`, upgrades unedited `The day`/`Strangers`/`What draws eyes` + unedited vanilla pools in place (`updated: 3`, `poolsCopied: 6`), while leaving a user-edited `Strangers` definition and user-edited custom pools untouched!
-  - `resetWorldDefaultEntry`: resets `Intimacy`, `Strangers`, `What draws eyes`, `The day` to explicit text when `worldDefaultExplicit: true`, and still succeeds on `Intimacy` after `worldDefaultExplicit` is unchecked.
-  - `BuilderDraft` accepts/validates boolean `worldDefaultExplicit` and rejects non-boolean with `TypeError`.
+  - Update `tests/store.test.mjs:2052-2053` (`Steps` `[1..32]`), `:2975-2976` (`EXPECTED_SPEC_DEFAULTS[SceneStyle.Explicit]`), `:12228-12233` (`ExpectedContentCeilingLabels` adding `ExplicitNsfw`), `:14757-14758, 15061` (`user_version = 33` / `(32)`), and `:15614-15648, 15793` (`ExpectedCampaignColumns` inserting `'world_default_explicit'` after `'world_default'`).
+  - Add Schema Step 32 upgrade test from v31 (33 columns, FKs intact, idempotent re-run, rejects `user_version = 33`).
+  - Test `ContentCeiling.ExplicitNsfw` label/allowsExplicit/usesExplicitWorldDefaults + DB persistence.
+  - Test `createCampaign`, `createCampaignFromWizard`, and `updateCampaign` with `worldDefaultExplicit` (auto-default `true` for `explicit_open`/`explicit_nsfw`, `false` for `sensual`/`explicit`, `updateCampaign` persisting toggle and clearing to `false` when `worldDefault: null`, `TypeError` on non-boolean, `RangeError` on `worldDefaultExplicit: true` with `worldDefault: null`).
+  - Test `copyWorldDefaults`: switching a vanilla Modern Day campaign to `{ worldDefault: 'modern_day', worldDefaultExplicit: true }` inserts `Intimacy` (`copied: 1`), upgrades unedited `The day`/`Strangers`/`What draws eyes` (`updated: 3`) and unedited vanilla pools (`poolsCopied: 6`), is idempotent on repeat call (`copied: 0, updated: 0, poolsCopied: 0`), bumps `local_change_seq` even when only `updated > 0`, and leaves user-edited `Strangers` definition and user-customized pools untouched.
+  - Test `resetWorldDefaultEntry`: resets `Intimacy`, `Strangers`, `What draws eyes`, `The day` to explicit text when `worldDefaultExplicit: true`, and still succeeds on `Intimacy` after `worldDefaultExplicit` is unchecked.
+  - Test `BuilderDraft` accepts/validates boolean `worldDefaultExplicit` and rejects non-boolean with `TypeError`.
 - Update pinned schema version `31` -> `32` across all 12 suites (`tests/store.test.mjs`, `tests/builder-drafts-store.test.mjs`, `tests/scene-images-store.test.mjs`, `tests/story-drive-stage4-core.test.mjs`, `tests/solo-store.test.mjs`, `tests/relational-knowledge.test.mjs`, `tests/flashback-store.test.mjs`, `tests/world-state-store.test.mjs`, `tests/stage5-hooks-lorebook-core.test.mjs`, `tests/library-store.test.mjs`, `tests/world-defaults.test.mjs`, `tests/relationship-tree-store.test.mjs`) and update hardcoded `recommended-models.json` default-slot assertions in `tests/zeta-plot-import.test.mjs:1373,1607`, `tests/http.test.mjs:2516`, and `tests/ui.test.mjs:3404-3610`.
 
 ---
@@ -149,11 +160,13 @@ Every task obeys `/var/www/demo_stuff/AGENTS.md` and `/var/www/demo_stuff/univer
 
 2. **`src/engine/Director.mjs`**
    - Add `Settings.ExplicitNsfwStyleDescription` verbatim from Spec Section 4.3.2.
-   - At `:1098-1102`, select `ExplicitNsfwStyleDescription` when `campaign.contentCeiling === ContentCeiling.ExplicitNsfw && styleName === SceneStyle.Explicit`, `ExplicitOpenStyleDescription` for `ExplicitOpen`, and `StyleDescriptions[styleName]` otherwise.
+   - At `:1136-1142` (`styleLines` builder), select `ExplicitNsfwStyleDescription` when `campaign.contentCeiling === ContentCeiling.ExplicitNsfw && styleName === SceneStyle.Explicit`, `ExplicitOpenStyleDescription` for `ExplicitOpen`, and `StyleDescriptions[styleName]` otherwise.
 
 3. **`src/engine/SceneWants.mjs`**
    - Import `ContentCeiling` from `'../store/enums/ContentCeiling.mjs'`.
-   - Update `SceneWants.build(options = {})` to accept optional `contentCeiling = null` (strict plain-object key check using `Reflect.ownKeys` against `AllowedOptionKeys: ['characters', 'preState', 'entriesByCharacterId', 'playerCharacterId', 'contentCeiling']` -> `TypeError` on unknown/symbol keys; validate `contentCeiling === null || (typeof contentCeiling === 'string' && ContentCeiling.isValid(contentCeiling))`).
+   - Fix `@param {{...}} [options]` brackets and `@throws {TypeError | RangeError}` in `build(options = {})` JSDoc (`:25-27`).
+   - Validate `options` with strict plain-object prototype check (`Object.prototype` / `null`) + `Reflect.ownKeys(options)` against `AllowedOptionKeys: Object.freeze(['characters', 'preState', 'entriesByCharacterId', 'playerCharacterId', 'contentCeiling'])` (`TypeError` on unknown/symbol keys).
+   - Accept optional `contentCeiling = null`; validate `contentCeiling === null` or string (`TypeError`) and `ContentCeiling.isValid(contentCeiling)` (`RangeError`).
    - Include `preferenceLines` when `(preState.pinnedStyle ?? preState.style) === SceneStyle.Explicit` OR `(contentCeiling === ContentCeiling.ExplicitNsfw && (preState.pinnedStyle ?? null) === null && preState.style === SceneStyle.None)`.
 
 4. **`src/engine/TurnEngine.mjs`**
@@ -162,7 +175,8 @@ Every task obeys `/var/www/demo_stuff/AGENTS.md` and `/var/www/demo_stuff/univer
    - At `:1131-1135` (`regenerateSingleBeat`): read `const pinnedStyle = nextState.pinnedStyle ?? null;`; when `contentCeiling === ContentCeiling.ExplicitNsfw && pinnedStyle === null && effectiveStyle === SceneStyle.None`, promote `effectiveStyle = SceneStyle.Explicit`.
 
 5. **`src/generator/CampaignGeneratorService.mjs`**
-   - In `generateScenario` (`:293-315`): when `contentCeiling === ContentCeiling.ExplicitNsfw`, append the Spec Section 4.3.6 `<style_notes>` guidance line (directing frank, concrete, un-euphemistic adult-fiction prose voice while keeping all characters strictly consenting adults and still forbidding boundary-limit rules).
+   - Add `ExplicitNsfwStyleNotesGuidance` to frozen `CampaignGeneratorService.Settings` (zero inline magic prompt strings).
+   - In `generateScenario` (`:296-304`): when `contentCeiling === ContentCeiling.ExplicitNsfw`, append `settings.ExplicitNsfwStyleNotesGuidance` to `systemPrompt`.
 
 ### Breaking tests (Task 2)
 - `tests/solo-engine.test.mjs`:
@@ -183,62 +197,81 @@ Every task obeys `/var/www/demo_stuff/AGENTS.md` and `/var/www/demo_stuff/univer
 ### Exact files & changes
 
 1. **`src/http/Router.mjs`**
-   - Update `CopyWorldDefaultsKeys` (`:274`) to `Object.freeze(['worldDefault', 'worldDefaultExplicit'])`.
+   - Add `SqliteStore.Settings.WorldDefaultExplicitKey` (`'worldDefaultExplicit'`) to `Router.#Solo.CampaignCreateKeys` (`:310-341`, checked on `POST /api/campaigns` at `:2225-2229`).
+   - Update `Router.#Solo.CopyWorldDefaultsKeys` (`:274`) to `Object.freeze(['worldDefault', 'worldDefaultExplicit'])`.
    - At `:4985-4991` (`POST /api/campaigns/:id/world-defaults`): build `copyOptions` forwarding both `worldDefault` and `worldDefaultExplicit` when defined; reject unknown keys with `400`.
-   - Verify `POST /api/campaigns`, `PATCH /api/campaigns/:id`, `POST /api/campaigns/from-wizard`, `POST /api/generator/scenario`, and `GET /api/protocol/world-defaults` accept/return `contentCeiling: 'explicit_nsfw'`, `worldDefaultExplicit`, `explicitHeadings`, and `explicitPools`.
+   - Verify `PATCH /api/campaigns/:id`, `POST /api/campaigns/from-wizard`, `POST /api/generator/scenario`, and `GET /api/protocol/world-defaults` accept/return `contentCeiling: 'explicit_nsfw'`, `worldDefaultExplicit`, `explicitHeadings`, and `explicitPools`.
 
 2. **`public/api.mjs`**
-   - Update `copyWorldDefaults(campaignId, options = {})` (`:1736`) JSDoc & body serialization to forward `worldDefaultExplicit` alongside `worldDefault`.
-   - Update `createCampaign`, `createCampaignFromWizard`, `updateCampaign` JSDoc types to include `worldDefaultExplicit?: boolean`.
+   - Update `WorldsApi.#OptionValidation.CopyWorldDefaultsKeys` (`:150`) to `Object.freeze(['worldDefault', 'worldDefaultExplicit', 'signal'])`.
+   - In `copyWorldDefaults(campaignId, options = {})` (`:1736`): validate `typeof worldDefaultExplicit === 'boolean'` when defined (`TypeError`), include `worldDefaultExplicit` in the request body when defined, and update JSDoc on `createCampaign`, `createCampaignFromWizard`, `updateCampaign`, `copyWorldDefaults`.
 
 3. **`public/components/WorldDefaultChoices.mjs`**
    - `headingOptions(sets)`: deduplicate across both `worldSet.headings` and `worldSet.explicitHeadings` (guarding `Array.isArray`).
    - `setHeading(sets, setKey, headingKey, useExplicit = false)`: when `useExplicit`, check `explicitHeadings` then `headings`; when `!useExplicit`, check `headings` then fall back to `explicitHeadings` (so `World default: Intimacy` keeps **Reset to default** even if unchecked).
    - `variantOptions(heading)`: guard `Array.isArray(heading?.variants) ? heading.variants : []`.
    - Add `poolsFor(sets, setKey, useExplicit = false)`: return `useExplicit ? (set?.explicitPools ?? []) : (set?.pools ?? [])`.
-   - Add `poolsMatchStock(sets, setKey, draftPools, useExplicit)`: compares trimmed label, setting, and trimmed non-empty line list against `poolsFor(sets, setKey, useExplicit)` for safe auto-swap without overwriting customized pools.
+   - Add `poolsMatchStock(sets, setKey, draftPools, useExplicit)`: accept BOTH `{ linesText: string }` (as stored in `CampaignEditorView.#poolsToDraft`) AND `{ lines: string[] }`, splitting `linesText` on `/\r?\n/`, trimming, and filtering empty lines before comparing label, setting, and line sequence against `poolsFor(sets, setKey, useExplicit)`.
 
 4. **`public/components/BuilderDraftState.mjs` & `public/components/BuilderScenarioSection.mjs`**
    - `BuilderDraftState`:
      - Add `ExplicitNsfw: 'explicit_nsfw'` to `ContentCeiling` and `{ value: 'explicit_nsfw', label: 'Explicit / NSFW' }` to `ContentCeilingOptions`.
      - Add `static usesExplicitWorldDefaults(ceiling)` (`explicit_open` or `explicit_nsfw`).
-     - Add `worldDefaultExplicit: false` to default draft; forward `worldDefaultExplicit: raw.worldDefaultExplicit` in `fromLegacyDraft`; in `normalizeDraft`, default `raw.worldDefaultExplicit === undefined` to `base.worldDefault !== '' && BuilderDraftState.usesExplicitWorldDefaults(base.scenario.contentCeiling)`.
+     - Add `worldDefaultExplicit: false` to default draft; forward `worldDefaultExplicit: raw.worldDefaultExplicit` in `fromLegacyDraft`; in `normalizeDraft`, default `raw.worldDefaultExplicit === undefined` to `base.worldDefault !== '' && BuilderDraftState.usesExplicitWorldDefaults(base.scenario.contentCeiling)` (for omitted-key raw/legacy drafts).
      - In `toWizardPayload`: emit `payload.worldDefaultExplicit = Boolean(draft.worldDefaultExplicit)` when `draft.worldDefault` is non-empty.
    - `BuilderScenarioSection`:
-     - Track `#worldDefaultExplicitManual = false` (reset when switching drafts or clearing `worldDefault` to `''`).
+     - Track `#worldDefaultExplicitManual = false` and `#lastDraft = null`; reset `#worldDefaultExplicitManual = false` whenever `this.#lastDraft !== draft` in `render(...)` as well as in `close()`.
      - Render checkbox `Include explicit world defaults (consenting adults only)` when `draft.worldDefault !== ''`, positioned directly below `World default` select and **above** variant selects (disabled while busy).
-     - Auto-sync: on `contentCeiling` change (when `!this.#worldDefaultExplicitManual`), set `draft.worldDefaultExplicit = draft.worldDefault !== '' && BuilderDraftState.usesExplicitWorldDefaults(nextVal)`. On `worldDefault` change to `''`, reset `draft.worldDefaultExplicit = false` and `#worldDefaultExplicitManual = false`; on change to a set, initialize `draft.worldDefaultExplicit = BuilderDraftState.usesExplicitWorldDefaults(draft.scenario.contentCeiling)` unless manually overridden.
+     - Auto-sync: on `contentCeiling` change (`:585-588`), when `!this.#worldDefaultExplicitManual` and `draft.worldDefault !== ''`, set `draft.worldDefaultExplicit = BuilderDraftState.usesExplicitWorldDefaults(nextVal)` AND call `this.#onRerender(cfg.Ids.ContentCeiling)` so the checkbox updates in DOM. On `worldDefault` change to `''`, reset `draft.worldDefaultExplicit = false` and `#worldDefaultExplicitManual = false`; on change to a non-empty set, initialize `draft.worldDefaultExplicit = BuilderDraftState.usesExplicitWorldDefaults(draft.scenario.contentCeiling)` unless manually overridden.
 
 5. **`public/components/CampaignEditorView.mjs`**
    - Add `ExplicitNsfw: 'explicit_nsfw'` (`Explicit / NSFW`) to `#ContentCeiling` and `#ContentCeilingOptions`, plus `usesExplicitWorldDefaults` helper.
    - Track `worldDefaultExplicit` in `state.values`, `state.baseline.values`, `state.storedWorldDefaultExplicit`, `#ScalarValueKeys`, and `state.worldDefaultExplicitManual = false`.
    - Render checkbox `Include explicit world defaults (consenting adults only)` when `state.values.worldDefault !== ''`, placed **above** `Copy defaults` (Edit mode) and **above** variant selects (Create mode), disabled while busy.
+   - Remove `#findWorldDefaultPools` (`:2931-2946`) and replace all call sites (`:1488, :1554, :1786, :1810`) with `WorldDefaultChoices.poolsFor(...)` so zero `single-caller-private` hits occur.
    - Add helper `#maybeSwapStockPools(state, { previousSetKey, previousExplicit, nextSetKey, nextExplicit })`: when `!state.poolsCustomized` and (`state.streetLifePools.length === 0` OR `WorldDefaultChoices.poolsMatchStock(state.worldDefaultSets, previousSetKey, state.streetLifePools, previousExplicit)`), replace `state.streetLifePools` with `CampaignEditorView.#poolsToDraft(WorldDefaultChoices.poolsFor(state.worldDefaultSets, nextSetKey, nextExplicit))`.
    - Wire `#maybeSwapStockPools` on:
-     - `worldDefault` change (clearing `worldDefault` to `''` resets `worldDefaultExplicit = false`, clears `worldDefaultExplicitManual`, and clears uncustomized stock pools),
-     - `worldDefaultExplicit` checkbox toggle (sets `worldDefaultExplicitManual = true`),
-     - `contentCeiling` change (when `!state.worldDefaultExplicitManual` and `state.values.worldDefault !== ''`, auto-syncs `worldDefaultExplicit = usesExplicitWorldDefaults(nextValue)` and swaps uncustomized stock pools).
-   - Update **Reset street life pools** button (`:1786-1818`) to pull from `WorldDefaultChoices.poolsFor(state.worldDefaultSets, state.values.worldDefault, state.values.worldDefaultExplicit)`.
-   - Update `onCopyWorldDefaults` call (`:1540`) to `this.#onCopyWorldDefaults(state.campaign.id, { worldDefault: requestedWorldDefault, worldDefaultExplicit: requestedWorldDefaultExplicit })`; on success, sync `state.storedWorldDefault`, `state.baseline.values.worldDefault`, `state.storedWorldDefaultExplicit`, `state.baseline.values.worldDefaultExplicit`, and refresh `state.streetLifePools` / `state.baseline.streetLifePools` when `poolsCopied > 0`; include updated-heading count in notice when `updated > 0`.
+     - `worldDefault` `onChange` (`:1483`): capture `previousSetKey` & `previousExplicit`; if `nextValue === ''`, reset `state.values.worldDefaultExplicit = false`, `state.worldDefaultExplicitManual = false`, and clear uncustomized stock pools; else if `!state.worldDefaultExplicitManual`, initialize `state.values.worldDefaultExplicit = usesExplicitWorldDefaults(state.values.contentCeiling)` before calling `#maybeSwapStockPools`.
+     - `worldDefaultExplicit` checkbox `onChange`: set `state.worldDefaultExplicitManual = true` and call `#maybeSwapStockPools`.
+     - `contentCeiling` `onChange`: when `!state.worldDefaultExplicitManual && state.values.worldDefault !== ''`, update `state.values.worldDefaultExplicit = usesExplicitWorldDefaults(nextValue)` and call `#maybeSwapStockPools`.
+   - Update **Reset street life pools** button (`:1786-1818`) to use `WorldDefaultChoices.poolsFor(state.worldDefaultSets, state.values.worldDefault, state.values.worldDefaultExplicit)`.
+   - Update `onCopyWorldDefaults` call (`:1540`) to `this.#onCopyWorldDefaults(state.campaign.id, { worldDefault: requestedWorldDefault, worldDefaultExplicit: requestedWorldDefaultExplicit })`; on success, sync `state.storedWorldDefault`, `state.baseline.values.worldDefault`, `state.storedWorldDefaultExplicit`, `state.baseline.values.worldDefaultExplicit`, and refresh `state.streetLifePools` / `state.baseline.streetLifePools` when `poolsCopied > 0`; show updated count in notice when `updated > 0`.
    - Save payload (`:2765-2795`): Create emits `worldDefaultExplicit` when `worldDefault !== ''`; Edit emits `worldDefaultExplicit` when `worldDefault !== ''` and changed vs `state.storedWorldDefaultExplicit`.
 
 6. **`public/components/InspectorDrawer.mjs`, `public/components/GlossaryTab.mjs`, `public/app.mjs`**
    - `InspectorDrawer.mjs:1756`: pass `worldDefaultExplicit: Boolean(campaign?.worldDefaultExplicit)` to `GlossaryTab.setCampaign(...)`.
-   - `GlossaryTab.mjs`: store `#worldDefaultExplicit = false`, accept `worldDefaultExplicit = false` in `setCampaign`, pass `this.#worldDefaultExplicit` to `WorldDefaultChoices.setHeading(...)` at `:3027`.
-   - `app.mjs:905-907`: update `onCopyWorldDefaults` to accept `(campaignId, copyOptions = {})`, forwarding `{ worldDefault, worldDefaultExplicit }` to `this.#api.copyWorldDefaults(campaignId, copyOptions)`.
+   - `GlossaryTab.mjs`: store `#worldDefaultExplicit = false`, accept `worldDefaultExplicit = false` in `setCampaign`, re-render (`this.#requestRender()`) on same-campaign early return (`:1368`) whenever `this.#worldDefault` or `this.#worldDefaultExplicit` changed, and pass `this.#worldDefaultExplicit` to `WorldDefaultChoices.setHeading(...)` at `:3027`.
+   - `app.mjs:905-907`: update `onCopyWorldDefaults` to `(campaignId, copyOptions = {})`, forwarding `{ worldDefault, worldDefaultExplicit }` to `this.#api.copyWorldDefaults(campaignId, copyOptions)`.
 
-### Breaking tests (Task 3)
+### Breaking tests & existing test updates (Task 3)
 - `tests/http.test.mjs`:
   - `GET /api/protocol/world-defaults` returns `explicitHeadings` & `explicitPools`.
   - `POST /api/campaigns`, `PATCH /api/campaigns/:id`, `POST /api/campaigns/from-wizard`, `POST /api/generator/scenario`, and `POST /api/campaigns/:id/world-defaults` accept and persist `contentCeiling: 'explicit_nsfw'` and `worldDefaultExplicit: true/false`, reject non-boolean / unknown keys / `worldDefaultExplicit: true` without `worldDefault` with `400`, and verify `Copy defaults` upgrades unedited vanilla headings & pools in place while leaving edited ones untouched.
 - `tests/builder-ui.test.mjs`:
   - `Explicit / NSFW` `<option>` asserts both `option.value === 'explicit_nsfw'` and `option.textContent === 'Explicit / NSFW'`, disabled during busy states.
-  - `Include explicit world defaults (consenting adults only)` checkbox appears above variant selects when a world default is selected, auto-syncs on ceiling change (including clearing when switching down to `explicit` [player-led] or clearing `worldDefault` to `''`), respects manual toggle override, round-trips through `BuilderDraftState` (including legacy/programmatic draft default), and emits `worldDefaultExplicit` in wizard payload.
+  - `Include explicit world defaults (consenting adults only)` checkbox appears above variant selects when a world default is selected, auto-syncs and re-renders DOM on ceiling change (including clearing when switching down to `explicit` [player-led] or clearing `worldDefault` to `''`), resets manual override when switching drafts, respects manual toggle override, round-trips through `BuilderDraftState` (including omitted-key legacy draft default), and emits `worldDefaultExplicit` in wizard payload.
 - `tests/ui.test.mjs`:
-  - `CampaignEditorView`: `Explicit / NSFW` option (`value` + `textContent`), checkbox placement above `Copy defaults` (Edit) and variant selects (Create), busy-state disabled, safe stock-pool swap on ceiling auto-sync and checkbox toggle (never clobbering customized pools), **Reset street life pools** using explicit pools when checked, `onCopyWorldDefaults(id, { worldDefault, worldDefaultExplicit })` signature + baseline dirty-state sync, Edit `PATCH` emission, and `GlossaryTab` badge + **Reset to default** for `World default: Intimacy` (both while `worldDefaultExplicit` is checked and after unchecked).
+  - Update existing 4 test sites (`:31100-31105, 31541-31544` 5th ceiling label; `:51013, 51126-51133, 51165, 51241` and `:56111-56114, 56155` new `{ worldDefault, worldDefaultExplicit }` signature).
+  - Add new tests for `CampaignEditorView` (`Explicit / NSFW` option `value`+`textContent`, checkbox placement above `Copy defaults` / variant selects, busy-state disabled, safe stock-pool swap on `worldDefault` init / ceiling auto-sync / checkbox toggle without clobbering customized pools, **Reset street life pools** using explicit pools, `Copy defaults` baseline dirty-state sync, Edit `PATCH` emission) and `GlossaryTab` (`World default: Intimacy` badge + **Reset to default** both checked and unchecked, plus same-campaign `setCampaign` re-render).
 
 ### Post-Task-3 Live `local/worlds.sqlite` Update (Operator-Approved)
-Once Tasks 1–3 are committed and Schema Step 32 has been applied to `local/worlds.sqlite`:
+Once Tasks 1–3 land and Schema Step 32 applies cleanly to `local/worlds.sqlite`:
 1. Update `settings` (`key = 'models'`) to the Fork 1 Option A slot map.
-2. Update *Freeuse World V2* (`d47a3582-356a-4bed-876b-47889c3b565a`): `models_json`, `content_ceiling = 'explicit_nsfw'`, `world_default_explicit = 1`, explicit Modern Day `The day`/`Strangers`/`What draws eyes`/`Intimacy` glossary rows, explicit Modern Day `street_life_pools_json`, and cleared `dealtStreetLife`/`ambienceDeck`/`lastTurnAmbience` in `scene_state_json`.
+2. Update *Freeuse World V2* (`d47a3582-356a-4bed-876b-47889c3b565a`): `models_json`, `content_ceiling = 'explicit_nsfw'`, `world_default_explicit = 1`, explicit Modern Day `The day`/`Strangers`/`What draws eyes` updates + `World default: Intimacy` insert guarded by `WHERE NOT EXISTS`, explicit Modern Day `street_life_pools_json`, and cleared `dealtStreetLife`/`ambienceDeck`/`lastTurnAmbience` in `scene_state_json`.
 3. Replace any remaining `openai/*` slot values in other campaigns' `models_json` with the matching Fork 1 Option A slot model.
+4. Bump `sync_meta.local_change_seq = local_change_seq + 1`.
+
+---
+
+## Corrections After Adversarial Plan Review (`Gemini Carbon (High)`, 2026-12-28)
+
+All 17 findings from the mandatory adversarial plan review were folded into Draft 2:
+- **Blocker 1:** Added `world_default_explicit = ?` to `UpdateCampaignSql` and `updateCampaign` `.run(...)`; fixed `InsertCampaignSql` column count to 32 (`31` `?` + `1` literal `NULL`).
+- **Blocker 2:** Guarded `SqliteStore.copyWorldDefaults` opposite-mode heading upgrade with `oppositeHeading !== null && targetText !== oppositeText && row.definition === oppositeText` (idempotent `updated` count) and `this.#bumpChangeSeq()` when `updated > 0`.
+- **Blocker 3:** Added all 6 Task-1 breaking test updates (`tests/world-defaults.test.mjs:736-741, 814-825`; `tests/store.test.mjs:12228-12233, 2975-2976, 15614-15648, 2052-2053, 14757-14758`).
+- **Blocker 4:** Added `'worldDefaultExplicit'` to `Router.#Solo.CampaignCreateKeys` and `WorldsApi.#OptionValidation.CopyWorldDefaultsKeys` (with boolean `TypeError` check).
+- **Medium 5:** Specified `WorldDefaultChoices.poolsMatchStock` accepts both `linesText: string` and `lines: string[]`.
+- **Medium 6:** Added `worldDefaultExplicit` auto-init inside `CampaignEditorView` `worldDefault` `onChange` before `#maybeSwapStockPools`.
+- **Medium 7:** Added `this.#onRerender(cfg.Ids.ContentCeiling)` on `BuilderScenarioSection` `contentCeiling` `onChange` and `#lastDraft` reset on draft switch.
+- **Medium 8:** Listed all 4 existing `tests/ui.test.mjs` assertions impacted by the 5th ceiling option and new `onCopyWorldDefaults` object signature.
+- **Lows 9–17:** Removed `#findWorldDefaultPools` to avoid `single-caller-private`; required >=2 callers for `#resolveWorldDefaultExplicit`; added `[options]` JSDoc + `Reflect.ownKeys` to `SceneWants.build`; moved generator prompt string to frozen `Settings`; corrected `SchemaUpgrades.steps` / `Director.mjs:1136-1142` citations; added same-campaign re-render in `GlossaryTab.setCampaign`; clarified `normalizeDraft` omitted-key default; updated `CopyWorldDefaultsOptionsMessage`; added `WHERE NOT EXISTS` + `sync_meta.local_change_seq` bump to post-Task-3 SQLite update.

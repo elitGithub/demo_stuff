@@ -37,6 +37,7 @@ export class BuilderDraft {
       'models',
       'ruleToggles',
       'worldDefault',
+      'worldDefaultExplicit',
       'worldDefaultVariants',
     ]),
     PlainObjectDraftKeys: Object.freeze([
@@ -50,7 +51,7 @@ export class BuilderDraft {
     ]),
     ArrayDraftKeys: Object.freeze(['cast', 'ruleToggles']),
     StringDraftKeys: Object.freeze(['generatorModelOverride', 'playerNameHint', 'playerConcept', 'worldDefault']),
-    BooleanDraftKeys: Object.freeze(['playerIncluded']),
+    BooleanDraftKeys: Object.freeze(['playerIncluded', 'worldDefaultExplicit']),
     Fields: Object.freeze({
       DraftPayload: 'builderDraft',
       ValidateOptions: 'validateInput options',
@@ -95,6 +96,7 @@ export class BuilderDraft {
       models: {},
       ruleToggles: [],
       worldDefault: settings.EmptyText,
+      worldDefaultExplicit: false,
       worldDefaultVariants: {},
     };
   }

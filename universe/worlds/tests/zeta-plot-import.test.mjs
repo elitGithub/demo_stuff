@@ -1370,7 +1370,7 @@ const ImporterFixture = Object.freeze({
   TestApiKey: 'sk-or-test-key-12345',
   StoredDirectorModel: 'stored/director-model',
   CliOverrideModel: 'override/director-model',
-  DefaultDirectorModel: 'deepseek/deepseek-v4.1-flash-1017',
+  DefaultDirectorModel: 'x-ai/grok-4.7',
   StoredReplyReserve: 4200,
   DefaultReplyReserve: 3000,
   PartialDbSql: 'CREATE TABLE unrelated (id TEXT PRIMARY KEY);',

@@ -329,20 +329,24 @@ export class SqliteStore {
       CampaignModelSettings.Settings.ModelsKey,
       CampaignModelSettings.Settings.SamplingKey,
       'worldDefault',
+      'worldDefaultExplicit',
       'worldDefaultVariants',
       'ambienceCadence',
       'streetLifePools',
     ]),
     WorldDefaultKey: 'worldDefault',
+    WorldDefaultExplicitKey: 'worldDefaultExplicit',
     WorldDefaultVariantsKey: 'worldDefaultVariants',
+    WorldDefaultExplicitTypeError: 'worldDefaultExplicit must be a boolean.',
+    WorldDefaultExplicitRequiresSetError: 'worldDefaultExplicit requires a worldDefault set.',
     AmbienceCadenceKey: 'ambienceCadence',
     StreetLifePoolsKey: 'streetLifePools',
     AmbienceCadenceTypeError: 'ambienceCadence must be a string.',
     AmbienceCadenceInvalidError: 'ambienceCadence must be a valid AmbienceCadence.',
     UpdateCampaignStreetLifePoolsSql: 'UPDATE campaigns SET street_life_pools_json = ?, scene_state_json = ?, updated_at = ? WHERE id = ?',
-    UpdateCampaignWorldDefaultSql: 'UPDATE campaigns SET world_default = ?, updated_at = ? WHERE id = ?',
-    CopyWorldDefaultsOptionKeys: Object.freeze(['worldDefault']),
-    CopyWorldDefaultsOptionsMessage: 'copyWorldDefaults options must be a plain object with no key but worldDefault.',
+    UpdateCampaignWorldDefaultSql: 'UPDATE campaigns SET world_default = ?, world_default_explicit = ?, updated_at = ? WHERE id = ?',
+    CopyWorldDefaultsOptionKeys: Object.freeze(['worldDefault', 'worldDefaultExplicit']),
+    CopyWorldDefaultsOptionsMessage: 'copyWorldDefaults options must be a plain object with only allowed keys: worldDefault, worldDefaultExplicit.',
     CopyWorldDefaultsKeyTypeMessage: 'worldDefault must be a string.',
     EmptyFrozenArray: Object.freeze([]),
     SceneAmbienceFields: Object.freeze({
@@ -364,7 +368,8 @@ export class SqliteStore {
     CreateCampaignOptionKeys: Object.freeze(['copyWorldDefaults']),
     CreateCampaignOptionsMessage: 'createCampaign options must be a plain object with no key but copyWorldDefaults.',
     CopyWorldDefaultsTypeMessage: 'copyWorldDefaults must be a boolean.',
-    SelectUsedWorldDefaultHeadingsSql: 'SELECT DISTINCT world_default_heading FROM glossary_entries WHERE campaign_id = ?',
+    SelectWorldDefaultGlossaryRowsSql: 'SELECT id, world_default_heading, definition FROM glossary_entries WHERE campaign_id = ? AND world_default_heading IS NOT NULL',
+    UpdateGlossaryDefinitionSql: 'UPDATE glossary_entries SET definition = ?, updated_at = ? WHERE id = ? AND campaign_id = ?',
     SelectGlossaryTermsSql: 'SELECT id, term FROM glossary_entries WHERE campaign_id = ?',
     ResetWorldDefaultOptionKeys: Object.freeze(['variantKey']),
     ResetWorldDefaultOptionsMessage: 'resetWorldDefaultEntry options must be a plain object with no key but variantKey.',
@@ -479,6 +484,7 @@ export class SqliteStore {
       CampaignModelSettings.Settings.ModelsKey,
       CampaignModelSettings.Settings.SamplingKey,
       'worldDefault',
+      'worldDefaultExplicit',
       'ambienceCadence',
       'streetLifePools',
     ]),
@@ -949,9 +955,9 @@ export class SqliteStore {
       prose_sample, content_ceiling, refusal_policy, director_initiative, player_character_id, scene_state_json,
       encounter_public_odds, encounter_private_odds, scribe_interval, brain_auto_apply, time_roll_odds,
       campaign_type, encounter_config_json, models_json, sampling_json, visual_style_json,
-      world_state_migrated_at, relationships_restructured_at, world_default,
+      world_state_migrated_at, relationships_restructured_at, world_default, world_default_explicit,
       ambience_cadence, street_life_pools_json, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     UpdateCampaignWorldStateMigratedAtSql:
       'UPDATE campaigns SET world_state_migrated_at = ?, updated_at = ? WHERE id = ?',
     UpdateCampaignRelationshipsRestructuredAtSql:
@@ -986,7 +992,7 @@ export class SqliteStore {
           refusal_policy = ?, director_initiative = ?, player_character_id = ?, scene_state_json = ?,
           encounter_config_json = ?, encounter_public_odds = ?, encounter_private_odds = ?,
           scribe_interval = ?, brain_auto_apply = ?, time_roll_odds = ?, models_json = ?, sampling_json = ?,
-          visual_style_json = ?, world_default = ?, ambience_cadence = ?, street_life_pools_json = ?,
+          visual_style_json = ?, world_default = ?, world_default_explicit = ?, ambience_cadence = ?, street_life_pools_json = ?,
           updated_at = ?
       WHERE id = ?`,
     SelectSummaryCharacterSql: `SELECT id AS character_id, campaign_id, name, tier, is_player, archived
@@ -1882,13 +1888,18 @@ export class SqliteStore {
       : CampaignModelSettings.mergeSamplingPatch(settings.sampling, dto.sampling).sampling;
     const visualStyle = CampaignVisualStyle.normalize(dto.visualStyle);
     const worldDefault = this.#worldDefaults.requireSetKey(dto.worldDefault ?? null);
+    const worldDefaultExplicit = this.#resolveWorldDefaultExplicit(
+      dto[SqliteStore.Settings.WorldDefaultExplicitKey],
+      worldDefault,
+      contentCeiling,
+    );
     const worldDefaultVariants = this.#worldDefaults.requireVariants(worldDefault, dto.worldDefaultVariants);
     const ambienceCadence = this.#validateAmbienceCadence(dto.ambienceCadence, AmbienceCadence.Default);
     let streetLifePools;
     if (dto.streetLifePools !== undefined) {
       streetLifePools = WorldDefaults.normalizePools(dto.streetLifePools);
     } else if (copyWorldDefaults && worldDefault !== null) {
-      streetLifePools = this.#worldDefaults.setByKey(worldDefault).pools;
+      streetLifePools = this.#worldDefaults.setByKey(worldDefault).poolsFor(worldDefaultExplicit);
     } else {
       streetLifePools = SqliteStore.Settings.EmptyFrozenArray;
     }
@@ -1924,6 +1935,7 @@ export class SqliteStore {
         now,
         now,
         worldDefault,
+        worldDefaultExplicit ? SqliteStore.Settings.One : SqliteStore.Settings.Zero,
         ambienceCadence,
         JSON.stringify(streetLifePools),
         now,
@@ -1932,7 +1944,7 @@ export class SqliteStore {
       CampaignProtocolCopy.insertRules(this.#db, campaignId, campaignRules, now);
       CampaignProtocolCopy.insertStyles(this.#db, campaignId, settings.sceneStyles, now);
       if (copyWorldDefaults && worldDefault !== null) {
-        this.#copyWorldDefaultHeadings(campaignId, worldDefault, worldDefaultVariants);
+        this.#copyWorldDefaultHeadings(campaignId, worldDefault, worldDefaultVariants, worldDefaultExplicit);
       }
       this.#bumpChangeSeq();
       const insertedRow = this.#db.prepare('SELECT * FROM campaigns WHERE id = ?').get(campaignId);
@@ -2094,6 +2106,7 @@ export class SqliteStore {
       CampaignModelSettings.Settings.ModelsKey,
       CampaignModelSettings.Settings.SamplingKey,
       SqliteStore.Settings.WorldDefaultKey,
+      SqliteStore.Settings.WorldDefaultExplicitKey,
       SqliteStore.Settings.AmbienceCadenceKey,
       SqliteStore.Settings.StreetLifePoolsKey,
     ]);
@@ -2234,6 +2247,14 @@ export class SqliteStore {
       if (patch.worldDefault !== undefined) {
         worldDefault = this.#worldDefaults.requireSetKey(patch.worldDefault);
       }
+      const rawNextWorldDefaultExplicit = patch[SqliteStore.Settings.WorldDefaultExplicitKey] !== undefined
+        ? patch[SqliteStore.Settings.WorldDefaultExplicitKey]
+        : (patch.worldDefault === null ? false : existing.worldDefaultExplicit);
+      const worldDefaultExplicit = this.#resolveWorldDefaultExplicit(
+        rawNextWorldDefaultExplicit,
+        worldDefault,
+        contentCeiling,
+      );
       const ambienceCadence = this.#validateAmbienceCadence(patch.ambienceCadence, existing.ambienceCadence);
       let streetLifePools = existing.streetLifePools;
       if (patch.streetLifePools !== undefined) {
@@ -2277,6 +2298,7 @@ export class SqliteStore {
         JSON.stringify(sampling),
         JSON.stringify(visualStyle),
         worldDefault,
+        worldDefaultExplicit ? SqliteStore.Settings.One : SqliteStore.Settings.Zero,
         ambienceCadence,
         JSON.stringify(streetLifePools),
         now,
@@ -8529,8 +8551,8 @@ export class SqliteStore {
 
   /**
    * @param {string} campaignId
-   * @param {{worldDefault?: string}} [options]
-   * @returns {{copied: number, skippedWorldDefaultHeadings: string[], poolsCopied: number, campaign: object} | null}
+   * @param {{worldDefault?: string, worldDefaultExplicit?: boolean}} [options]
+   * @returns {{copied: number, updated: number, skippedWorldDefaultHeadings: string[], poolsCopied: number, campaign: object} | null}
    * @throws {TypeError | RangeError | Error}
    */
   copyWorldDefaults(campaignId, options = {}) {
@@ -8540,6 +8562,12 @@ export class SqliteStore {
       settings.CopyWorldDefaultsOptionKeys,
       settings.CopyWorldDefaultsOptionsMessage,
     );
+    if (
+      options.worldDefaultExplicit !== undefined &&
+      typeof options.worldDefaultExplicit !== settings.BooleanType
+    ) {
+      throw new TypeError(settings.WorldDefaultExplicitTypeError);
+    }
     const campaign = this.getCampaign(campaignId);
     if (campaign === null) {
       return null;
@@ -8556,34 +8584,69 @@ export class SqliteStore {
         throw new RangeError(settings.NoWorldDefaultMessage);
       }
     }
+    const useExplicit = options.worldDefaultExplicit !== undefined
+      ? options.worldDefaultExplicit
+      : campaign.worldDefaultExplicit;
     return this.#runTransaction(() => {
       const now = new Date().toISOString();
-      if (setKey !== campaign.worldDefault) {
-        this.#db.prepare(settings.UpdateCampaignWorldDefaultSql).run(setKey, now, campaignId);
+      let didBumpChangeSeq = false;
+      if (setKey !== campaign.worldDefault || useExplicit !== campaign.worldDefaultExplicit) {
+        this.#db.prepare(settings.UpdateCampaignWorldDefaultSql).run(
+          setKey,
+          useExplicit ? settings.One : settings.Zero,
+          now,
+          campaignId,
+        );
         this.#bumpChangeSeq();
+        didBumpChangeSeq = true;
       }
-      const { copied, skippedWorldDefaultHeadings } = this.#copyWorldDefaultHeadings(
+      const { copied, updated, skippedWorldDefaultHeadings } = this.#copyWorldDefaultHeadings(
         campaignId,
         setKey,
         this.#worldDefaults.requireVariants(setKey, undefined),
+        useExplicit,
+        true,
       );
+      if (copied > settings.ZeroValue) {
+        didBumpChangeSeq = true;
+      }
       let poolsCopied = settings.ZeroValue;
-      if (campaign.streetLifePools.length === settings.ZeroValue) {
-        const defaultPools = this.#worldDefaults.setByKey(setKey).pools;
-        if (defaultPools.length > settings.ZeroValue) {
-          const nextSceneState = this.#clearMismatchedCampaignSceneState(campaign.sceneState, defaultPools);
+      const targetSet = this.#worldDefaults.setByKey(setKey);
+      const targetPools = targetSet.poolsFor(useExplicit);
+      if (targetPools.length > settings.ZeroValue) {
+        const priorSet = campaign.worldDefault === null ? null : this.#worldDefaults.setByKey(campaign.worldDefault);
+        const matchesOppositeStock = WorldDefaults.poolsEqual(
+          campaign.streetLifePools,
+          targetSet.poolsFor(!useExplicit),
+        );
+        const matchesPriorSetStock =
+          priorSet !== null &&
+          setKey !== campaign.worldDefault &&
+          (WorldDefaults.poolsEqual(campaign.streetLifePools, priorSet.poolsFor(false)) ||
+            WorldDefaults.poolsEqual(campaign.streetLifePools, priorSet.poolsFor(true)));
+        const shouldReplacePools =
+          campaign.streetLifePools.length === settings.ZeroValue ||
+          matchesOppositeStock ||
+          matchesPriorSetStock;
+        if (shouldReplacePools && !WorldDefaults.poolsEqual(campaign.streetLifePools, targetPools)) {
+          const nextSceneState = this.#clearMismatchedCampaignSceneState(campaign.sceneState, targetPools);
           this.#db.prepare(settings.UpdateCampaignStreetLifePoolsSql).run(
-            JSON.stringify(defaultPools),
+            JSON.stringify(targetPools),
             JSON.stringify(nextSceneState),
             now,
             campaignId,
           );
           this.#bumpChangeSeq();
-          poolsCopied = defaultPools.length;
+          didBumpChangeSeq = true;
+          poolsCopied = targetPools.length;
         }
+      }
+      if (updated > settings.ZeroValue && !didBumpChangeSeq) {
+        this.#bumpChangeSeq();
       }
       return {
         copied,
+        updated,
         skippedWorldDefaultHeadings,
         poolsCopied,
         campaign: this.getCampaign(campaignId),
@@ -8614,7 +8677,10 @@ export class SqliteStore {
       throw new RangeError(settings.NoWorldDefaultHeadingMessage);
     }
     const set = this.#worldDefaults.setByKey(campaign.worldDefault);
-    const heading = set === null ? null : set.headingByKey(entry.worldDefaultHeading);
+    const heading = set === null
+      ? null
+      : (set.headingByKey(entry.worldDefaultHeading, campaign.worldDefaultExplicit) ??
+        set.headingByKey(entry.worldDefaultHeading, !campaign.worldDefaultExplicit));
     if (heading === null) {
       throw new RangeError(settings.UnknownCampaignHeadingMessage);
     }
@@ -9234,6 +9300,11 @@ export class SqliteStore {
     const settings = SqliteStore.Settings;
     this.#assertPlainObject(payload, 'Wizard payload', settings.WizardAllowedKeys);
     const worldDefault = this.#worldDefaults.requireSetKey(payload.worldDefault ?? null);
+    this.#resolveWorldDefaultExplicit(
+      payload[settings.WorldDefaultExplicitKey],
+      worldDefault,
+      payload.contentCeiling ?? settings.ProseDefaults.contentCeiling,
+    );
     const worldDefaultVariants = this.#worldDefaults.requireVariants(
       worldDefault,
       payload[settings.WorldDefaultVariantsKey],
@@ -9618,10 +9689,15 @@ export class SqliteStore {
 
       const skippedWorldDefaultHeadings = worldDefault === null
         ? []
-        : this.#copyWorldDefaultHeadings(campaignId, worldDefault, worldDefaultVariants).skippedWorldDefaultHeadings;
+        : this.#copyWorldDefaultHeadings(
+          campaignId,
+          worldDefault,
+          worldDefaultVariants,
+          createdCampaign.worldDefaultExplicit,
+        ).skippedWorldDefaultHeadings;
       let wizardSceneState = updatedCampaign.sceneState;
       if (payload.streetLifePools === undefined && worldDefault !== null) {
-        const defaultPools = this.#worldDefaults.setByKey(worldDefault).pools;
+        const defaultPools = this.#worldDefaults.setByKey(worldDefault).poolsFor(createdCampaign.worldDefaultExplicit);
         wizardSceneState = this.#clearMismatchedCampaignSceneState(wizardSceneState, defaultPools);
         this.#db.prepare(settings.UpdateCampaignStreetLifePoolsSql).run(
           JSON.stringify(defaultPools),
@@ -11374,6 +11450,7 @@ export class SqliteStore {
       worldStateLastTurnSeq: Number(row.world_state_last_turn_seq ?? SqliteStore.Settings.Zero),
       relationshipsRestructuredAt: row.relationships_restructured_at ?? null,
       worldDefault: row.world_default,
+      worldDefaultExplicit: Boolean(row.world_default_explicit),
       ambienceCadence,
       streetLifePools,
       createdAt: row.created_at,
@@ -12748,20 +12825,72 @@ export class SqliteStore {
   }
 
   /**
+   * @param {unknown} rawValue
+   * @param {string | null} worldDefault
+   * @param {string} contentCeiling
+   * @returns {boolean}
+   * @throws {TypeError | RangeError}
+   */
+  #resolveWorldDefaultExplicit(rawValue, worldDefault, contentCeiling) {
+    const settings = SqliteStore.Settings;
+    if (rawValue !== undefined) {
+      if (typeof rawValue !== settings.BooleanType) {
+        throw new TypeError(settings.WorldDefaultExplicitTypeError);
+      }
+      if (rawValue && worldDefault === null) {
+        throw new RangeError(settings.WorldDefaultExplicitRequiresSetError);
+      }
+      return rawValue;
+    }
+    return worldDefault !== null && ContentCeiling.usesExplicitWorldDefaults(contentCeiling);
+  }
+
+  /**
    * @param {string} campaignId
    * @param {string} setKey
    * @param {Readonly<Record<string, string>>} variants
-   * @returns {{copied: number, skippedWorldDefaultHeadings: string[]}}
+   * @param {boolean} [useExplicit]
+   * @param {boolean} [upgradeOppositeMode]
+   * @returns {{copied: number, updated: number, skippedWorldDefaultHeadings: string[]}}
    * @throws {Error}
    */
-  #copyWorldDefaultHeadings(campaignId, setKey, variants) {
+  #copyWorldDefaultHeadings(campaignId, setKey, variants, useExplicit = false, upgradeOppositeMode = false) {
     const settings = SqliteStore.Settings;
-    const usedRows = this.#db.prepare(settings.SelectUsedWorldDefaultHeadingsSql).all(campaignId);
-    const usedHeadingKeys = new Set(usedRows.map((row) => row.world_default_heading));
+    const set = this.#worldDefaults.setByKey(setKey);
+    const targetHeadings = set.headingsFor(useExplicit);
+    const existingRows = this.#db.prepare(settings.SelectWorldDefaultGlossaryRowsSql).all(campaignId);
+    const existingByHeading = new Map();
+    for (const row of existingRows) {
+      if (!existingByHeading.has(row.world_default_heading)) {
+        existingByHeading.set(row.world_default_heading, []);
+      }
+      existingByHeading.get(row.world_default_heading).push(row);
+    }
     const skippedWorldDefaultHeadings = [];
     let copied = settings.ZeroValue;
-    for (const heading of this.#worldDefaults.setByKey(setKey).headings) {
-      if (usedHeadingKeys.has(heading.key)) {
+    let updated = settings.ZeroValue;
+    const updateDefinitionStmt = upgradeOppositeMode
+      ? this.#db.prepare(settings.UpdateGlossaryDefinitionSql)
+      : null;
+    const now = upgradeOppositeMode ? new Date().toISOString() : null;
+    for (const heading of targetHeadings) {
+      const rowsForHeading = existingByHeading.get(heading.key);
+      if (rowsForHeading !== undefined) {
+        if (upgradeOppositeMode && heading.variants.length === settings.ZeroValue) {
+          const oppositeHeading = set.headingByKey(heading.key, !useExplicit);
+          if (oppositeHeading !== null && oppositeHeading.variants.length === settings.ZeroValue) {
+            const targetText = heading.textFor(variants[heading.key] ?? null);
+            const oppositeText = oppositeHeading.textFor(null);
+            if (targetText !== oppositeText) {
+              for (const existingRow of rowsForHeading) {
+                if (existingRow.definition === oppositeText) {
+                  updateDefinitionStmt.run(targetText, now, existingRow.id, campaignId);
+                  updated += settings.StepOne;
+                }
+              }
+            }
+          }
+        }
         continue;
       }
       const term = this.#worldDefaults.entryTerm(heading);
@@ -12778,7 +12907,7 @@ export class SqliteStore {
       });
       copied += settings.StepOne;
     }
-    return { copied, skippedWorldDefaultHeadings };
+    return { copied, updated, skippedWorldDefaultHeadings };
   }
 
   /**

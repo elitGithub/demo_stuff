@@ -22,7 +22,7 @@ const Fixture = Object.freeze({
   TempPrefix: 'worlds-builder-drafts-store-test-',
   FreshDbName: 'fresh-v16.sqlite',
   UpgradeDbName: 'upgrade-v15.sqlite',
-  ExpectedLatestVersion: 31,
+  ExpectedLatestVersion: 32,
   VersionSixteen: 16,
   Zero: 0,
   One: 1,
@@ -1585,5 +1585,65 @@ describe('createCampaignFromWizard ruleToggles, template avatar copy & atomic dr
       { toLabel: suite.ValidTheOne, bond: suite.BondText },
     ];
     assert.equal(BuilderDraftState.validateFullDraft(validTheNamesDraft).valid, true);
+  });
+
+  it('defaults, persists, and validates boolean worldDefaultExplicit on BuilderDraft', () => {
+    const explicitFixture = Object.freeze({
+      Title: 'Explicit Draft Check',
+      WorldDefault: 'modern_day',
+      BadBooleans: Object.freeze(['true', 1, null, {}]),
+    });
+
+    const empty = BuilderDraft.emptyDraft();
+    assert.equal(empty.worldDefaultExplicit, false);
+
+    const validatedTrue = BuilderDraft.validateInput({
+      title: explicitFixture.Title,
+      draft: {
+        ...empty,
+        worldDefault: explicitFixture.WorldDefault,
+        worldDefaultExplicit: true,
+      },
+    });
+    assert.equal(validatedTrue.draft.worldDefaultExplicit, true);
+
+    const store = new SqliteStore(Fixture.MemoryDb);
+    try {
+      const saved = store.createBuilderDraft({
+        title: explicitFixture.Title,
+        draft: {
+          ...empty,
+          worldDefault: explicitFixture.WorldDefault,
+          worldDefaultExplicit: true,
+        },
+      });
+      assert.equal(saved.draft.worldDefaultExplicit, true);
+
+      const loaded = store.getBuilderDraft(saved.id);
+      assert.equal(loaded.draft.worldDefaultExplicit, true);
+
+      const updated = store.updateBuilderDraft(saved.id, {
+        draft: {
+          ...loaded.draft,
+          worldDefaultExplicit: false,
+        },
+      });
+      assert.equal(updated.draft.worldDefaultExplicit, false);
+    } finally {
+      store.close();
+    }
+
+    for (const badValue of explicitFixture.BadBooleans) {
+      assert.throws(
+        () => BuilderDraft.validateInput({
+          title: explicitFixture.Title,
+          draft: {
+            ...empty,
+            worldDefaultExplicit: badValue,
+          },
+        }),
+        TypeError,
+      );
+    }
   });
 });

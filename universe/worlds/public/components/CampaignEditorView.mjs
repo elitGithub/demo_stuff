@@ -8,7 +8,6 @@ import { WorldDefaultChoices } from './WorldDefaultChoices.mjs';
 
 export class CampaignEditorView {
   static Mode = Object.freeze({
-    Create: 'create',
     Edit: 'edit',
   });
 
@@ -54,11 +53,6 @@ export class CampaignEditorView {
     ensemble: 'Ensemble',
     solo: 'Solo',
   });
-
-  static #CampaignTypeOptions = Object.freeze([
-    Object.freeze({ value: CampaignEditorView.#CampaignType.Ensemble, label: 'Ensemble' }),
-    Object.freeze({ value: CampaignEditorView.#CampaignType.Solo, label: 'Solo' }),
-  ]);
 
   static #ForcedRelationPresets = Object.freeze([
     'Hostile',
@@ -168,7 +162,6 @@ export class CampaignEditorView {
     'onCancel',
     'onRequestDelete',
     'onRequestReset',
-    'onOpenBuilder',
     'loadHooks',
     'onCreateHook',
     'onUpdateHook',
@@ -300,7 +293,6 @@ export class CampaignEditorView {
     PublicOdds: 8,
     PrivateOdds: 30,
     ScribeInterval: 10,
-    SoloScribeInterval: 0,
     MaxForcedRelationLength: 200,
     MaxProseSampleLength: 2000,
     MaxVisualCustomStyleLength: VisualStylePresets.MaxCustomStyleChars,
@@ -322,7 +314,6 @@ export class CampaignEditorView {
     SectionHost: 'campaign-editor-section-host',
     SectionButtonPrefix: 'campaign-editor-section-btn-',
     TitleInput: 'campaign-title-input',
-    TypeSelect: 'campaign-type-select',
     TypeBadge: 'campaign-type-badge',
     PremiseInput: 'campaign-premise-input',
     SecretPremiseInput: 'campaign-secret-premise-input',
@@ -346,7 +337,6 @@ export class CampaignEditorView {
     BrainAutoApplySelect: 'campaign-brain-auto-apply-select',
     ScribeIntervalInput: 'campaign-scribe-interval-input',
     PlayerSelect: 'campaign-player-select',
-    BuilderButton: 'campaign-open-builder-btn',
     ResetRulesButton: 'campaign-reset-rules-btn',
     ResetStylesButton: 'campaign-reset-styles-btn',
     RuleGroupPrefix: 'campaign-rule-group-',
@@ -356,7 +346,6 @@ export class CampaignEditorView {
     SceneStylePrefix: 'campaign-scene-style-',
     HookPrefix: 'campaign-hook-',
     WorldDefaultSelect: 'campaign-world-default-select',
-    WorldVariantPrefix: 'campaign-world-variant-',
     CopyDefaultsButton: 'campaign-copy-defaults-btn',
     AmbienceCadenceSelect: 'campaign-ambience-cadence-select',
     StreetLifeSection: 'campaign-street-life-section',
@@ -430,12 +419,10 @@ export class CampaignEditorView {
   });
 
   static #Text = Object.freeze({
-    NewTitle: 'New Campaign',
     EditTitle: 'Edit Campaign',
     UnsavedChanges: 'Unsaved changes',
     BackToPlay: 'Back to Play',
     RailAriaLabel: 'Campaign editor sections',
-    OpenBuilder: 'Open Builder',
     Cancel: 'Cancel',
     Save: 'Save',
     Saving: 'Saving...',
@@ -528,11 +515,10 @@ export class CampaignEditorView {
     OpenOptions: 'CampaignEditorView.open options must be a plain object.',
     UnknownOpenOptionPrefix: 'Unexpected CampaignEditorView.open option key: ',
     Container: 'container element is required.',
-    CampaignObject: 'campaign must be null or an object.',
+    CampaignObject: 'campaign must be a non-null object.',
     SaveCallback: 'onSave callback is required.',
     CancelCallback: 'onCancel must be null or a function.',
     DeleteCallback: 'onRequestDelete must be null or a function.',
-    OpenBuilder: 'onOpenBuilder must be null or a function.',
     ResetCallback: 'onRequestReset must be null or a function.',
     ConfirmCallback: 'onRequestConfirm must be null or a function.',
     IsConfirmOpen: 'isConfirmOpen must be null or a function.',
@@ -579,7 +565,6 @@ export class CampaignEditorView {
   static #NonePoolLabel = 'none';
   static #ZeroLength = 0;
   static #One = 1;
-  static #FirstIndex = 0;
   static #DecimalRadix = 10;
   static #StateKey = Object.freeze({
     ResettingRules: 'resettingRules',
@@ -637,7 +622,6 @@ export class CampaignEditorView {
   #onCancel;
   #onRequestDelete;
   #onRequestReset;
-  #onOpenBuilder;
   #loadHooks;
   #onCreateHook;
   #onUpdateHook;
@@ -649,7 +633,7 @@ export class CampaignEditorView {
   #dirtyPillElement = null;
 
   /**
-   * @param {{container: HTMLElement, documentRef?: Document | null, onSave: (payload: Record<string, unknown>, existingCampaign: object | null) => Promise<void>, onCancel?: (() => void) | null, onRequestDelete?: ((campaign: object) => void) | null, onRequestReset?: ((campaign: object) => void) | null, onOpenBuilder?: (() => void) | null, loadHooks?: ((campaignId: string) => Promise<Array<object>>) | null, onCreateHook?: ((campaignId: string, payload: {text: string}) => Promise<object | null | void>) | null, onUpdateHook?: ((campaignId: string, hookId: string, patch: Record<string, unknown>) => Promise<object | null | void>) | null, onDeleteHook?: ((campaignId: string, hookId: string) => Promise<void>) | null, onCopyWorldDefaults?: ((campaignId: string, worldDefault: string) => Promise<{copied: number, skippedWorldDefaultHeadings: string[], poolsCopied?: number, campaign?: object}>) | null, onRequestConfirm?: ((config: {title: string, message: string, confirmLabel?: string, busyLabel?: string, onConfirm: () => Promise<void> | void}) => void) | null, isConfirmOpen?: (() => boolean) | null}} [options]
+   * @param {{container: HTMLElement, documentRef?: Document | null, onSave: (payload: Record<string, unknown>, existingCampaign: object) => Promise<void>, onCancel?: (() => void) | null, onRequestDelete?: ((campaign: object) => void) | null, onRequestReset?: ((campaign: object) => void) | null, loadHooks?: ((campaignId: string) => Promise<Array<object>>) | null, onCreateHook?: ((campaignId: string, payload: {text: string}) => Promise<object | null | void>) | null, onUpdateHook?: ((campaignId: string, hookId: string, patch: Record<string, unknown>) => Promise<object | null | void>) | null, onDeleteHook?: ((campaignId: string, hookId: string) => Promise<void>) | null, onCopyWorldDefaults?: ((campaignId: string, worldDefault: string) => Promise<{copied: number, skippedWorldDefaultHeadings: string[], poolsCopied?: number, campaign?: object}>) | null, onRequestConfirm?: ((config: {title: string, message: string, confirmLabel?: string, busyLabel?: string, onConfirm: () => Promise<void> | void}) => void) | null, isConfirmOpen?: (() => boolean) | null}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -666,7 +650,6 @@ export class CampaignEditorView {
       onCancel = null,
       onRequestDelete = null,
       onRequestReset = null,
-      onOpenBuilder = null,
       loadHooks = null,
       onCreateHook = null,
       onUpdateHook = null,
@@ -686,9 +669,6 @@ export class CampaignEditorView {
     }
     if (onRequestDelete !== null && typeof onRequestDelete !== CampaignEditorView.#ValueType.Function) {
       throw new TypeError(CampaignEditorView.#Errors.DeleteCallback);
-    }
-    if (onOpenBuilder !== null && typeof onOpenBuilder !== CampaignEditorView.#ValueType.Function) {
-      throw new TypeError(CampaignEditorView.#Errors.OpenBuilder);
     }
     if (onRequestReset !== null && typeof onRequestReset !== CampaignEditorView.#ValueType.Function) {
       throw new TypeError(CampaignEditorView.#Errors.ResetCallback);
@@ -713,7 +693,6 @@ export class CampaignEditorView {
     this.#onCancel = onCancel;
     this.#onRequestDelete = onRequestDelete;
     this.#onRequestReset = onRequestReset;
-    this.#onOpenBuilder = onOpenBuilder;
     this.#loadHooks = loadHooks;
     this.#onCreateHook = onCreateHook;
     this.#onUpdateHook = onUpdateHook;
@@ -731,13 +710,13 @@ export class CampaignEditorView {
   }
 
   /**
-   * @returns {'create' | 'edit' | null}
+   * @returns {'edit' | null}
    */
   get mode() {
     if (this.#state === null) {
       return null;
     }
-    return this.#state.campaign === null ? CampaignEditorView.Mode.Create : CampaignEditorView.Mode.Edit;
+    return CampaignEditorView.Mode.Edit;
   }
 
   /**
@@ -748,19 +727,8 @@ export class CampaignEditorView {
     if (state === null) {
       return false;
     }
-    const isEdit = state.campaign !== null;
     for (const key of CampaignEditorView.#ScalarValueKeys) {
       if (state.values[key] !== state.baseline.values[key]) {
-        return true;
-      }
-    }
-    const currentVariantKeys = Object.keys(state.values.worldDefaultVariants);
-    const baselineVariantKeys = Object.keys(state.baseline.values.worldDefaultVariants);
-    if (currentVariantKeys.length !== baselineVariantKeys.length) {
-      return true;
-    }
-    for (const variantKey of currentVariantKeys) {
-      if (state.values.worldDefaultVariants[variantKey] !== state.baseline.values.worldDefaultVariants[variantKey]) {
         return true;
       }
     }
@@ -781,24 +749,18 @@ export class CampaignEditorView {
     if (state.protocolPhase === CampaignEditorView.#ProtocolPhase.Loaded) {
       for (const group of state.groups) {
         for (const entry of group.entries) {
-          if (isEdit) {
-            if (
-              entry.isNewFromDefaults === true ||
-              entry.enabled !== entry.rule.enabled ||
-              entry.text.trim() !== entry.rule.text
-            ) {
-              return true;
-            }
-          } else if (entry.enabled !== entry.rule.enabled) {
+          if (
+            entry.isNewFromDefaults === true ||
+            entry.enabled !== entry.rule.enabled ||
+            entry.text.trim() !== entry.rule.text
+          ) {
             return true;
           }
         }
       }
-      if (isEdit) {
-        for (const styleEntry of state.styleEntries) {
-          if (styleEntry.text !== styleEntry.loaded) {
-            return true;
-          }
+      for (const styleEntry of state.styleEntries) {
+        if (styleEntry.text !== styleEntry.loaded) {
+          return true;
         }
       }
     }
@@ -864,7 +826,7 @@ export class CampaignEditorView {
   }
 
   /**
-   * @param {{campaign?: object | null, settings?: object | null, characters?: Array<object>, loadProtocol: () => Promise<{groups: Array<object>, sceneStyles: Record<string, string>, timeRollOdds?: number}>, loadDefaultProtocol?: (() => Promise<{groups: Array<object>, sceneStyles: Record<string, string>, timeRollOdds?: number}>) | null, loadWorldDefaults?: (() => Promise<{sets: Array<object>}>) | null}} [options]
+   * @param {{campaign: object, settings?: object | null, characters?: Array<object>, loadProtocol: () => Promise<{groups: Array<object>, sceneStyles: Record<string, string>, timeRollOdds?: number}>, loadDefaultProtocol?: (() => Promise<{groups: Array<object>, sceneStyles: Record<string, string>, timeRollOdds?: number}>) | null, loadWorldDefaults?: (() => Promise<{sets: Array<object>}>) | null}} [options]
    * @returns {void}
    * @throws {TypeError}
    */
@@ -877,15 +839,15 @@ export class CampaignEditorView {
     );
     const {
       campaign = null,
-      settings = null,
       characters = [],
       loadProtocol,
       loadDefaultProtocol = null,
       loadWorldDefaults = null,
     } = options;
     if (
-      campaign !== null &&
-      (typeof campaign !== CampaignEditorView.#ValueType.Object || Array.isArray(campaign))
+      campaign === null ||
+      typeof campaign !== CampaignEditorView.#ValueType.Object ||
+      Array.isArray(campaign)
     ) {
       throw new TypeError(CampaignEditorView.#Errors.CampaignObject);
     }
@@ -899,93 +861,79 @@ export class CampaignEditorView {
       throw new TypeError(CampaignEditorView.#Errors.LoadWorldDefaults);
     }
     this.close();
-    const isEdit = campaign !== null;
-    const campaignType = isEdit && campaign.campaignType === CampaignEditorView.#CampaignType.Solo
+    const campaignType = campaign.campaignType === CampaignEditorView.#CampaignType.Solo
       ? CampaignEditorView.#CampaignType.Solo
       : CampaignEditorView.#CampaignType.Ensemble;
-    const defaultScribeInterval = String(settings?.scribeInterval ?? CampaignEditorView.#Defaults.ScribeInterval);
-    const initialScribeInterval = isEdit
-      ? String(campaign.scribeInterval ?? CampaignEditorView.#Defaults.ScribeInterval)
-      : (campaignType === CampaignEditorView.#CampaignType.Solo
-          ? String(CampaignEditorView.#Defaults.SoloScribeInterval)
-          : defaultScribeInterval);
-    const initialForcedRelation = isEdit && typeof campaign.encounterConfig?.forcedRelation === CampaignEditorView.#ValueType.String
+    const initialScribeInterval = String(campaign.scribeInterval ?? CampaignEditorView.#Defaults.ScribeInterval);
+    const initialForcedRelation = typeof campaign.encounterConfig?.forcedRelation === CampaignEditorView.#ValueType.String
       ? campaign.encounterConfig.forcedRelation
       : CampaignEditorView.#Empty;
-    const initialVisualStyle = VisualStylePresets.normalizeVisualStyle(isEdit ? campaign.visualStyle : null);
-    const storedWorldDefault = isEdit ? (campaign.worldDefault ?? CampaignEditorView.#Empty) : CampaignEditorView.#Empty;
-    const initialPools = isEdit ? CampaignEditorView.#poolsToDraft(campaign.streetLifePools) : [];
+    const initialVisualStyle = VisualStylePresets.normalizeVisualStyle(campaign.visualStyle);
+    const storedWorldDefault = campaign.worldDefault ?? CampaignEditorView.#Empty;
+    const initialPools = CampaignEditorView.#poolsToDraft(campaign.streetLifePools);
     const initialValues = {
       campaignType,
-      title: isEdit ? String(campaign.title ?? CampaignEditorView.#Empty) : CampaignEditorView.#Empty,
-      premise: isEdit ? String(campaign.premise ?? CampaignEditorView.#Empty) : CampaignEditorView.#Empty,
-      secretPremise: isEdit ? String(campaign.secretPremise ?? CampaignEditorView.#Empty) : CampaignEditorView.#Empty,
-      styleNotes: isEdit ? String(campaign.styleNotes ?? CampaignEditorView.#Empty) : CampaignEditorView.#Empty,
+      title: String(campaign.title ?? CampaignEditorView.#Empty),
+      premise: String(campaign.premise ?? CampaignEditorView.#Empty),
+      secretPremise: String(campaign.secretPremise ?? CampaignEditorView.#Empty),
+      styleNotes: String(campaign.styleNotes ?? CampaignEditorView.#Empty),
       visualStylePreset: initialVisualStyle.stylePreset,
       visualStyleAspectRatio: initialVisualStyle.aspectRatio,
       visualStyleCustom: initialVisualStyle.customStyle,
-      replyLength: isEdit && CampaignEditorView.#ReplyLengthSet.has(campaign.replyLength)
+      replyLength: CampaignEditorView.#ReplyLengthSet.has(campaign.replyLength)
         ? campaign.replyLength
         : CampaignEditorView.#ReplyLength.Detailed,
-      prosePov: isEdit && CampaignEditorView.#ProsePovSet.has(campaign.prosePov)
+      prosePov: CampaignEditorView.#ProsePovSet.has(campaign.prosePov)
         ? campaign.prosePov
         : CampaignEditorView.#ProsePov.ThirdPerson,
-      proseTense: isEdit && CampaignEditorView.#ProseTenseSet.has(campaign.proseTense)
+      proseTense: CampaignEditorView.#ProseTenseSet.has(campaign.proseTense)
         ? campaign.proseTense
         : CampaignEditorView.#ProseTense.Past,
-      contentCeiling: isEdit && CampaignEditorView.#ContentCeilingSet.has(campaign.contentCeiling)
+      contentCeiling: CampaignEditorView.#ContentCeilingSet.has(campaign.contentCeiling)
         ? campaign.contentCeiling
         : CampaignEditorView.#ContentCeiling.Sensual,
-      ambienceCadence: isEdit && CampaignEditorView.#AmbienceCadenceSet.has(campaign.ambienceCadence)
+      ambienceCadence: CampaignEditorView.#AmbienceCadenceSet.has(campaign.ambienceCadence)
         ? campaign.ambienceCadence
         : CampaignEditorView.#AmbienceCadence.Occasional,
-      refusalPolicy: isEdit && CampaignEditorView.#RefusalPolicySet.has(campaign.refusalPolicy)
+      refusalPolicy: CampaignEditorView.#RefusalPolicySet.has(campaign.refusalPolicy)
         ? campaign.refusalPolicy
         : CampaignEditorView.#RefusalPolicy.NonExplicitThenFallback,
-      directorInitiative: isEdit && CampaignEditorView.#DirectorInitiativeSet.has(campaign.directorInitiative)
+      directorInitiative: CampaignEditorView.#DirectorInitiativeSet.has(campaign.directorInitiative)
         ? campaign.directorInitiative
         : CampaignEditorView.#DirectorInitiative.Balanced,
-      proseSample: isEdit && typeof campaign.proseSample === CampaignEditorView.#ValueType.String
+      proseSample: typeof campaign.proseSample === CampaignEditorView.#ValueType.String
         ? campaign.proseSample
         : CampaignEditorView.#Empty,
       forcedRelation: initialForcedRelation,
-      encounterPublicOdds: isEdit
-        ? String(campaign.encounterPublicOdds ?? CampaignEditorView.#Defaults.PublicOdds)
-        : String(settings?.publicOdds ?? CampaignEditorView.#Defaults.PublicOdds),
-      encounterPrivateOdds: isEdit
-        ? String(campaign.encounterPrivateOdds ?? CampaignEditorView.#Defaults.PrivateOdds)
-        : String(settings?.privateOdds ?? CampaignEditorView.#Defaults.PrivateOdds),
-      autoAdvanceClock: isEdit
-        ? (typeof campaign.autoAdvanceClock === CampaignEditorView.#ValueType.Boolean
-            ? campaign.autoAdvanceClock
-            : campaign.timeRollOdds !== CampaignEditorView.#ZeroLength)
-        : true,
+      encounterPublicOdds: String(campaign.encounterPublicOdds ?? CampaignEditorView.#Defaults.PublicOdds),
+      encounterPrivateOdds: String(campaign.encounterPrivateOdds ?? CampaignEditorView.#Defaults.PrivateOdds),
+      autoAdvanceClock: typeof campaign.autoAdvanceClock === CampaignEditorView.#ValueType.Boolean
+        ? campaign.autoAdvanceClock
+        : campaign.timeRollOdds !== CampaignEditorView.#ZeroLength,
       scribeInterval: initialScribeInterval,
-      brainAutoApply: isEdit && typeof campaign.brainAutoApply === CampaignEditorView.#ValueType.Boolean
+      brainAutoApply: typeof campaign.brainAutoApply === CampaignEditorView.#ValueType.Boolean
         ? (campaign.brainAutoApply
             ? CampaignEditorView.#BrainAutoApplyMode.Auto
             : CampaignEditorView.#BrainAutoApplyMode.Manual)
         : CampaignEditorView.#BrainAutoApplyMode.Inherit,
-      playerCharacterId: isEdit && typeof campaign.playerCharacterId === CampaignEditorView.#ValueType.String
+      playerCharacterId: typeof campaign.playerCharacterId === CampaignEditorView.#ValueType.String
         ? campaign.playerCharacterId
         : CampaignEditorView.#Empty,
       worldDefault: storedWorldDefault,
-      worldDefaultVariants: {},
     };
 
     this.#state = {
-      campaign: isEdit ? campaign : null,
+      campaign,
       activeSection: CampaignEditorView.Section.Basics,
       characters: Array.isArray(characters) ? characters.filter((entry) => !entry.archived) : [],
-      defaultScribeInterval,
       originalForcedRelation: initialForcedRelation.trim(),
       values: initialValues,
       streetLifePools: initialPools,
       baseline: {
-        values: { ...initialValues, worldDefaultVariants: {} },
+        values: { ...initialValues },
         streetLifePools: CampaignEditorView.#clonePoolsDraft(initialPools),
       },
-      startedWithEmptyPools: isEdit && initialPools.length === CampaignEditorView.#ZeroLength,
+      startedWithEmptyPools: initialPools.length === CampaignEditorView.#ZeroLength,
       poolsCustomized: false,
       storedWorldDefault,
       loadWorldDefaults,
@@ -1008,7 +956,7 @@ export class CampaignEditorView {
       resetRulesError: CampaignEditorView.#Empty,
       resettingStyles: false,
       resetStylesError: CampaignEditorView.#Empty,
-      hooks: isEdit && this.#loadHooks !== null
+      hooks: this.#loadHooks !== null
         ? GlossaryTab.createEmptyHooksState({ loading: true })
         : null,
       errorMessage: CampaignEditorView.#Empty,
@@ -1213,9 +1161,7 @@ export class CampaignEditorView {
 
     const state = this.#state;
     const isBusy = this.#isBusy(state);
-    const isEdit = state.campaign !== null;
-    const canResetProtocol = isEdit
-      && state.protocolPhase === CampaignEditorView.#ProtocolPhase.Loaded
+    const canResetProtocol = state.protocolPhase === CampaignEditorView.#ProtocolPhase.Loaded
       && typeof state.loadDefaultProtocol === CampaignEditorView.#ValueType.Function;
     const isSolo = state.values.campaignType === CampaignEditorView.#CampaignType.Solo;
 
@@ -1232,15 +1178,13 @@ export class CampaignEditorView {
     const titleHeading = this.#documentRef.createElement(CampaignEditorView.#Tag.HeadingTwo);
     titleHeading.id = CampaignEditorView.#Ids.EditorTitle;
     titleHeading.className = CampaignEditorView.#Css.Title;
-    titleHeading.textContent = isEdit ? CampaignEditorView.#Text.EditTitle : CampaignEditorView.#Text.NewTitle;
+    titleHeading.textContent = CampaignEditorView.#Text.EditTitle;
     topbarLeft.append(titleHeading);
 
-    if (isEdit) {
-      const topbarModeBadge = this.#documentRef.createElement(CampaignEditorView.#Tag.Span);
-      topbarModeBadge.className = CampaignEditorView.#Css.TagPill;
-      topbarModeBadge.textContent = CampaignEditorView.#CampaignTypeLabels[state.values.campaignType];
-      topbarLeft.append(topbarModeBadge);
-    }
+    const topbarModeBadge = this.#documentRef.createElement(CampaignEditorView.#Tag.Span);
+    topbarModeBadge.className = CampaignEditorView.#Css.TagPill;
+    topbarModeBadge.textContent = CampaignEditorView.#CampaignTypeLabels[state.values.campaignType];
+    topbarLeft.append(topbarModeBadge);
 
     const dirtyPill = this.#documentRef.createElement(CampaignEditorView.#Tag.Span);
     dirtyPill.id = CampaignEditorView.#Ids.DirtyPill;
@@ -1254,21 +1198,6 @@ export class CampaignEditorView {
 
     const topbarRight = this.#documentRef.createElement(CampaignEditorView.#Tag.Div);
     topbarRight.className = CampaignEditorView.#Css.TopbarRight;
-
-    if (!isEdit && this.#onOpenBuilder !== null) {
-      const builderButton = this.#documentRef.createElement(CampaignEditorView.#Tag.Button);
-      builderButton.id = CampaignEditorView.#Ids.BuilderButton;
-      builderButton.type = CampaignEditorView.#ButtonType.Button;
-      builderButton.className = CampaignEditorView.#Css.ButtonSecondaryCompact;
-      builderButton.textContent = CampaignEditorView.#Text.OpenBuilder;
-      builderButton.disabled = isBusy;
-      builderButton.addEventListener(CampaignEditorView.#Event.Click, () => {
-        if (!this.#isBusy(state)) {
-          this.#onOpenBuilder();
-        }
-      });
-      topbarRight.append(builderButton);
-    }
 
     const backButton = this.#documentRef.createElement(CampaignEditorView.#Tag.Button);
     backButton.id = CampaignEditorView.#Ids.BackButton;
@@ -1318,7 +1247,7 @@ export class CampaignEditorView {
     rail.setAttribute(CampaignEditorView.#Aria.Label, CampaignEditorView.#Text.RailAriaLabel);
 
     for (const sectionKey of CampaignEditorView.#SectionOrder) {
-      if (sectionKey === CampaignEditorView.Section.Hooks && (!isEdit || state.hooks === null)) {
+      if (sectionKey === CampaignEditorView.Section.Hooks && state.hooks === null) {
         continue;
       }
       const railBtn = this.#documentRef.createElement(CampaignEditorView.#Tag.Button);
@@ -1370,41 +1299,19 @@ export class CampaignEditorView {
     let titleInputRef = null;
 
     if (state.activeSection === CampaignEditorView.Section.Basics) {
-      if (isEdit) {
-        const typeGroup = this.#documentRef.createElement(CampaignEditorView.#Tag.Div);
-        typeGroup.className = CampaignEditorView.#Css.FieldGroup;
-        const typeLabel = this.#documentRef.createElement(CampaignEditorView.#Tag.Span);
-        typeLabel.className = CampaignEditorView.#Css.FieldLabel;
-        typeLabel.textContent = CampaignEditorView.#Text.TypeLabel;
-        const typeBadgeRow = this.#documentRef.createElement(CampaignEditorView.#Tag.Div);
-        const typeBadge = this.#documentRef.createElement(CampaignEditorView.#Tag.Span);
-        typeBadge.id = CampaignEditorView.#Ids.TypeBadge;
-        typeBadge.className = CampaignEditorView.#Css.TagPill;
-        typeBadge.textContent = CampaignEditorView.#CampaignTypeLabels[state.values.campaignType];
-        typeBadgeRow.append(typeBadge);
-        typeGroup.append(typeLabel, typeBadgeRow);
-        sectionHost.append(typeGroup);
-      } else {
-        const typeSelect = this.#documentRef.createElement(CampaignEditorView.#Tag.Select);
-        typeSelect.id = CampaignEditorView.#Ids.TypeSelect;
-        typeSelect.className = CampaignEditorView.#Css.FieldControl;
-        typeSelect.disabled = isBusy;
-        for (const optionDef of CampaignEditorView.#CampaignTypeOptions) {
-          const optionEl = this.#documentRef.createElement(CampaignEditorView.#Tag.Option);
-          optionEl.value = optionDef.value;
-          optionEl.textContent = optionDef.label;
-          typeSelect.append(optionEl);
-        }
-        typeSelect.value = state.values.campaignType;
-        typeSelect.addEventListener(CampaignEditorView.#Event.Change, () => {
-          state.values.campaignType = typeSelect.value;
-          state.values.scribeInterval = state.values.campaignType === CampaignEditorView.#CampaignType.Solo
-            ? String(CampaignEditorView.#Defaults.SoloScribeInterval)
-            : state.defaultScribeInterval;
-          this.#renderKeepingFocus({ returnFocusId: CampaignEditorView.#Ids.TypeSelect });
-        });
-        sectionHost.append(this.#createField(CampaignEditorView.#Text.TypeLabel, typeSelect));
-      }
+      const typeGroup = this.#documentRef.createElement(CampaignEditorView.#Tag.Div);
+      typeGroup.className = CampaignEditorView.#Css.FieldGroup;
+      const typeLabel = this.#documentRef.createElement(CampaignEditorView.#Tag.Span);
+      typeLabel.className = CampaignEditorView.#Css.FieldLabel;
+      typeLabel.textContent = CampaignEditorView.#Text.TypeLabel;
+      const typeBadgeRow = this.#documentRef.createElement(CampaignEditorView.#Tag.Div);
+      const typeBadge = this.#documentRef.createElement(CampaignEditorView.#Tag.Span);
+      typeBadge.id = CampaignEditorView.#Ids.TypeBadge;
+      typeBadge.className = CampaignEditorView.#Css.TagPill;
+      typeBadge.textContent = CampaignEditorView.#CampaignTypeLabels[state.values.campaignType];
+      typeBadgeRow.append(typeBadge);
+      typeGroup.append(typeLabel, typeBadgeRow);
+      sectionHost.append(typeGroup);
 
       const titleInput = this.#documentRef.createElement(CampaignEditorView.#Tag.Input);
       titleInput.id = CampaignEditorView.#Ids.TitleInput;
@@ -1483,10 +1390,9 @@ export class CampaignEditorView {
                */
               onChange: (nextValue) => {
                 state.values.worldDefault = nextValue;
-                state.values.worldDefaultVariants = {};
                 state.copyNotice = CampaignEditorView.#Empty;
                 state.copyError = CampaignEditorView.#Empty;
-                if ((!isEdit || state.startedWithEmptyPools) && !state.poolsCustomized) {
+                if (state.startedWithEmptyPools && !state.poolsCustomized) {
                   const defaultPools = CampaignEditorView.#findWorldDefaultPools(state.worldDefaultSets, nextValue);
                   state.streetLifePools = CampaignEditorView.#poolsToDraft(defaultPools);
                 }
@@ -1496,28 +1402,7 @@ export class CampaignEditorView {
           );
           sectionHost.append(worldDefaultField);
 
-          if (!isEdit) {
-            for (const heading of WorldDefaultChoices.variantHeadings(state.worldDefaultSets, state.values.worldDefault)) {
-              const options = WorldDefaultChoices.variantOptions(heading);
-              sectionHost.append(this.#createField(
-                heading.label,
-                this.#createSelect({
-                  id: `${CampaignEditorView.#Ids.WorldVariantPrefix}${heading.key}`,
-                  options,
-                  value: state.values.worldDefaultVariants[heading.key] ?? options[CampaignEditorView.#FirstIndex].value,
-                  disabled: isBusy,
-                  /**
-                   * @param {string} nextValue
-                   * @returns {void}
-                   */
-                  onChange: (nextValue) => {
-                    state.values.worldDefaultVariants[heading.key] = nextValue;
-                    this.#syncDirtyIndicator();
-                  },
-                }),
-              ));
-            }
-          } else if (this.#onCopyWorldDefaults !== null) {
+          if (this.#onCopyWorldDefaults !== null) {
             const canCopy = state.values.worldDefault !== CampaignEditorView.#Empty;
             const copyButton = this.#documentRef.createElement(CampaignEditorView.#Tag.Button);
             copyButton.id = CampaignEditorView.#Ids.CopyDefaultsButton;
@@ -2109,30 +1994,28 @@ export class CampaignEditorView {
         ));
       }
 
-      if (isEdit) {
-        const playerSelect = this.#documentRef.createElement(CampaignEditorView.#Tag.Select);
-        playerSelect.id = CampaignEditorView.#Ids.PlayerSelect;
-        playerSelect.className = CampaignEditorView.#Css.FieldControl;
-        playerSelect.disabled = isBusy;
+      const playerSelect = this.#documentRef.createElement(CampaignEditorView.#Tag.Select);
+      playerSelect.id = CampaignEditorView.#Ids.PlayerSelect;
+      playerSelect.className = CampaignEditorView.#Css.FieldControl;
+      playerSelect.disabled = isBusy;
 
-        const noneOption = this.#documentRef.createElement(CampaignEditorView.#Tag.Option);
-        noneOption.value = CampaignEditorView.#Empty;
-        noneOption.textContent = CampaignEditorView.#Text.PlayerNoneOption;
-        playerSelect.append(noneOption);
+      const noneOption = this.#documentRef.createElement(CampaignEditorView.#Tag.Option);
+      noneOption.value = CampaignEditorView.#Empty;
+      noneOption.textContent = CampaignEditorView.#Text.PlayerNoneOption;
+      playerSelect.append(noneOption);
 
-        for (const character of state.characters) {
-          const option = this.#documentRef.createElement(CampaignEditorView.#Tag.Option);
-          option.value = character.id;
-          option.textContent = `${character.name}${CampaignEditorView.#Text.PlayerHandlePrefix}${character.slug}${CampaignEditorView.#Text.PlayerHandleSuffix}`;
-          playerSelect.append(option);
-        }
-        playerSelect.value = state.values.playerCharacterId;
-        playerSelect.addEventListener(CampaignEditorView.#Event.Change, () => {
-          state.values.playerCharacterId = playerSelect.value;
-          this.#syncDirtyIndicator();
-        });
-        sectionHost.append(this.#createField(CampaignEditorView.#Text.PlayerLabel, playerSelect));
+      for (const character of state.characters) {
+        const option = this.#documentRef.createElement(CampaignEditorView.#Tag.Option);
+        option.value = character.id;
+        option.textContent = `${character.name}${CampaignEditorView.#Text.PlayerHandlePrefix}${character.slug}${CampaignEditorView.#Text.PlayerHandleSuffix}`;
+        playerSelect.append(option);
       }
+      playerSelect.value = state.values.playerCharacterId;
+      playerSelect.addEventListener(CampaignEditorView.#Event.Change, () => {
+        state.values.playerCharacterId = playerSelect.value;
+        this.#syncDirtyIndicator();
+      });
+      sectionHost.append(this.#createField(CampaignEditorView.#Text.PlayerLabel, playerSelect));
     } else if (state.activeSection === CampaignEditorView.Section.Protocol) {
       sectionHost.append(this.#createProtocolSection(state, {
         headingText: CampaignEditorView.#Text.RulesHeading,
@@ -2243,40 +2126,38 @@ export class CampaignEditorView {
               enabledLabel.append(enabledBox, enabledText);
               ruleBlock.append(enabledLabel);
 
-              if (isEdit) {
-                const textInput = this.#documentRef.createElement(CampaignEditorView.#Tag.Textarea);
-                textInput.id = `${CampaignEditorView.#Ids.RuleTextPrefix}${ruleId}`;
-                textInput.className = CampaignEditorView.#Css.FieldControl;
-                textInput.rows = CampaignEditorView.#Defaults.RuleTextRows;
-                textInput.value = entry.text;
-                textInput.disabled = isBusy;
-                textInput.required = true;
-                textInput.setAttribute(CampaignEditorView.#Aria.Required, CampaignEditorView.#Aria.True);
-                textInput.setAttribute(CampaignEditorView.#Aria.Label, `${CampaignEditorView.#Text.RuleTextAriaPrefix}${entry.rule.title}`);
-                textInput.addEventListener(CampaignEditorView.#Event.Input, () => {
-                  entry.text = textInput.value;
-                  this.#syncDirtyIndicator();
+              const textInput = this.#documentRef.createElement(CampaignEditorView.#Tag.Textarea);
+              textInput.id = `${CampaignEditorView.#Ids.RuleTextPrefix}${ruleId}`;
+              textInput.className = CampaignEditorView.#Css.FieldControl;
+              textInput.rows = CampaignEditorView.#Defaults.RuleTextRows;
+              textInput.value = entry.text;
+              textInput.disabled = isBusy;
+              textInput.required = true;
+              textInput.setAttribute(CampaignEditorView.#Aria.Required, CampaignEditorView.#Aria.True);
+              textInput.setAttribute(CampaignEditorView.#Aria.Label, `${CampaignEditorView.#Text.RuleTextAriaPrefix}${entry.rule.title}`);
+              textInput.addEventListener(CampaignEditorView.#Event.Input, () => {
+                entry.text = textInput.value;
+                this.#syncDirtyIndicator();
+              });
+              ruleBlock.append(this.#createField(CampaignEditorView.#Text.RuleTextLabel, textInput, { required: true }));
+              if (state.ruleErrors.has(ruleId)) {
+                const errorLine = AlertBanner.build({
+                  documentRef: this.#documentRef,
+                  message: CampaignEditorView.#Errors.RuleTextEmpty,
+                  className: CampaignEditorView.#Css.AlertDanger,
+                  isAlertRole: true,
+                  /**
+                   * @returns {void}
+                   */
+                  onDismiss: () => {
+                    state.ruleErrors.delete(ruleId);
+                    this.#renderKeepingFocus();
+                  },
                 });
-                ruleBlock.append(this.#createField(CampaignEditorView.#Text.RuleTextLabel, textInput, { required: true }));
-                if (state.ruleErrors.has(ruleId)) {
-                  const errorLine = AlertBanner.build({
-                    documentRef: this.#documentRef,
-                    message: CampaignEditorView.#Errors.RuleTextEmpty,
-                    className: CampaignEditorView.#Css.AlertDanger,
-                    isAlertRole: true,
-                    /**
-                     * @returns {void}
-                     */
-                    onDismiss: () => {
-                      state.ruleErrors.delete(ruleId);
-                      this.#renderKeepingFocus();
-                    },
-                  });
-                  errorLine.id = `${CampaignEditorView.#Ids.RuleErrorPrefix}${ruleId}`;
-                  textInput.setAttribute(CampaignEditorView.#Aria.Invalid, CampaignEditorView.#Aria.True);
-                  textInput.setAttribute(CampaignEditorView.#Aria.DescribedBy, errorLine.id);
-                  ruleBlock.append(errorLine);
-                }
+                errorLine.id = `${CampaignEditorView.#Ids.RuleErrorPrefix}${ruleId}`;
+                textInput.setAttribute(CampaignEditorView.#Aria.Invalid, CampaignEditorView.#Aria.True);
+                textInput.setAttribute(CampaignEditorView.#Aria.DescribedBy, errorLine.id);
+                ruleBlock.append(errorLine);
               }
               groupSection.content.append(ruleBlock);
             }
@@ -2285,73 +2166,71 @@ export class CampaignEditorView {
         },
       }));
 
-      if (isEdit) {
-        sectionHost.append(this.#createProtocolSection(state, {
-          headingText: CampaignEditorView.#Text.SceneStylesHeading,
-          loadingText: CampaignEditorView.#Text.SceneStylesLoading,
-          failedText: CampaignEditorView.#Text.SceneStylesLoadFailed,
-          headerAction: canResetProtocol
-            ? this.#createResetButton({
-              id: CampaignEditorView.#Ids.ResetStylesButton,
-              label: CampaignEditorView.#Text.ResetStyles,
-              loading: state.resettingStyles,
-              disabled: isBusy,
-              /**
-               * @returns {void}
-               */
-              onClick: () => {
-                void this.#runProtocolReset(state, {
-                  flagKey: CampaignEditorView.#StateKey.ResettingStyles,
-                  errorKey: CampaignEditorView.#StateKey.ResetStylesError,
-                  returnFocusId: CampaignEditorView.#Ids.ResetStylesButton,
-                  /**
-                   * @param {{sceneStyles: Record<string, string>}} defaults
-                   * @returns {void}
-                   */
-                  onLoaded: (defaults) => {
-                    for (const styleEntry of state.styleEntries) {
-                      const nextStyle = defaults.sceneStyles[styleEntry.option.value];
-                      if (typeof nextStyle === CampaignEditorView.#ValueType.String) {
-                        styleEntry.text = nextStyle;
-                      }
+      sectionHost.append(this.#createProtocolSection(state, {
+        headingText: CampaignEditorView.#Text.SceneStylesHeading,
+        loadingText: CampaignEditorView.#Text.SceneStylesLoading,
+        failedText: CampaignEditorView.#Text.SceneStylesLoadFailed,
+        headerAction: canResetProtocol
+          ? this.#createResetButton({
+            id: CampaignEditorView.#Ids.ResetStylesButton,
+            label: CampaignEditorView.#Text.ResetStyles,
+            loading: state.resettingStyles,
+            disabled: isBusy,
+            /**
+             * @returns {void}
+             */
+            onClick: () => {
+              void this.#runProtocolReset(state, {
+                flagKey: CampaignEditorView.#StateKey.ResettingStyles,
+                errorKey: CampaignEditorView.#StateKey.ResetStylesError,
+                returnFocusId: CampaignEditorView.#Ids.ResetStylesButton,
+                /**
+                 * @param {{sceneStyles: Record<string, string>}} defaults
+                 * @returns {void}
+                 */
+                onLoaded: (defaults) => {
+                  for (const styleEntry of state.styleEntries) {
+                    const nextStyle = defaults.sceneStyles[styleEntry.option.value];
+                    if (typeof nextStyle === CampaignEditorView.#ValueType.String) {
+                      styleEntry.text = nextStyle;
                     }
-                  },
-                });
-              },
-            })
-            : null,
-          resetErrorText: state.resetStylesError.length > CampaignEditorView.#ZeroLength
-            ? `${CampaignEditorView.#Text.ResetStylesFailed}${state.resetStylesError}`
-            : CampaignEditorView.#Empty,
-          /**
-           * @returns {void}
-           */
-          onDismissResetError: () => {
-            state.resetStylesError = CampaignEditorView.#Empty;
-            this.#renderKeepingFocus();
-          },
-          /**
-           * @param {HTMLElement} section
-           * @returns {void}
-           */
-          appendLoaded: (section) => {
-            for (const styleEntry of state.styleEntries) {
-              const styleTextarea = this.#documentRef.createElement(CampaignEditorView.#Tag.Textarea);
-              styleTextarea.id = `${CampaignEditorView.#Ids.SceneStylePrefix}${styleEntry.option.value}`;
-              styleTextarea.className = CampaignEditorView.#Css.FieldControl;
-              styleTextarea.rows = CampaignEditorView.#Defaults.SceneStyleRows;
-              styleTextarea.value = styleEntry.text;
-              styleTextarea.disabled = isBusy;
-              styleTextarea.addEventListener(CampaignEditorView.#Event.Input, () => {
-                styleEntry.text = styleTextarea.value;
-                this.#syncDirtyIndicator();
+                  }
+                },
               });
-              section.append(this.#createField(styleEntry.option.label, styleTextarea));
-            }
-          },
-        }));
-      }
-    } else if (state.activeSection === CampaignEditorView.Section.Hooks && isEdit && state.hooks !== null) {
+            },
+          })
+          : null,
+        resetErrorText: state.resetStylesError.length > CampaignEditorView.#ZeroLength
+          ? `${CampaignEditorView.#Text.ResetStylesFailed}${state.resetStylesError}`
+          : CampaignEditorView.#Empty,
+        /**
+         * @returns {void}
+         */
+        onDismissResetError: () => {
+          state.resetStylesError = CampaignEditorView.#Empty;
+          this.#renderKeepingFocus();
+        },
+        /**
+         * @param {HTMLElement} section
+         * @returns {void}
+         */
+        appendLoaded: (section) => {
+          for (const styleEntry of state.styleEntries) {
+            const styleTextarea = this.#documentRef.createElement(CampaignEditorView.#Tag.Textarea);
+            styleTextarea.id = `${CampaignEditorView.#Ids.SceneStylePrefix}${styleEntry.option.value}`;
+            styleTextarea.className = CampaignEditorView.#Css.FieldControl;
+            styleTextarea.rows = CampaignEditorView.#Defaults.SceneStyleRows;
+            styleTextarea.value = styleEntry.text;
+            styleTextarea.disabled = isBusy;
+            styleTextarea.addEventListener(CampaignEditorView.#Event.Input, () => {
+              styleEntry.text = styleTextarea.value;
+              this.#syncDirtyIndicator();
+            });
+            section.append(this.#createField(styleEntry.option.label, styleTextarea));
+          }
+        },
+      }));
+    } else if (state.activeSection === CampaignEditorView.Section.Hooks && state.hooks !== null) {
       const campaignId = state.campaign.id;
       const hooksSection = GlossaryTab.buildStoryHooksSection({
         documentRef: this.#documentRef,
@@ -2414,13 +2293,11 @@ export class CampaignEditorView {
 
     const dangerActions = this.#documentRef.createElement(CampaignEditorView.#Tag.Div);
     dangerActions.className = CampaignEditorView.#Css.FooterDanger;
-    if (isEdit) {
-      if (this.#onRequestReset !== null) {
-        dangerActions.append(this.#dangerButton(CampaignEditorView.#Text.Reset, state, isBusy, this.#onRequestReset));
-      }
-      if (this.#onRequestDelete !== null) {
-        dangerActions.append(this.#dangerButton(CampaignEditorView.#Text.Delete, state, isBusy, this.#onRequestDelete));
-      }
+    if (this.#onRequestReset !== null) {
+      dangerActions.append(this.#dangerButton(CampaignEditorView.#Text.Reset, state, isBusy, this.#onRequestReset));
+    }
+    if (this.#onRequestDelete !== null) {
+      dangerActions.append(this.#dangerButton(CampaignEditorView.#Text.Delete, state, isBusy, this.#onRequestDelete));
     }
 
     const primaryActions = this.#documentRef.createElement(CampaignEditorView.#Tag.Div);
@@ -2685,11 +2562,9 @@ export class CampaignEditorView {
         return;
       }
 
-      let scribeInterval = CampaignEditorView.#Defaults.SoloScribeInterval;
+      let scribeInterval = CampaignEditorView.#ZeroLength;
       if (isSolo) {
-        scribeInterval = isEdit
-          ? Number(state.values.scribeInterval)
-          : CampaignEditorView.#Defaults.SoloScribeInterval;
+        scribeInterval = Number(state.values.scribeInterval);
       } else {
         scribeInterval = Number.parseInt(state.values.scribeInterval, CampaignEditorView.#DecimalRadix);
         if (
@@ -2709,15 +2584,13 @@ export class CampaignEditorView {
 
       state.ruleErrors = new Set();
       let firstFailingRuleId = CampaignEditorView.#Empty;
-      if (isEdit) {
-        for (const group of state.groups) {
-          for (const entry of group.entries) {
-            if (entry.text.trim().length === CampaignEditorView.#ZeroLength) {
-              state.ruleErrors.add(entry.rule.ruleId);
-              state.openGroups.add(group.key);
-              if (firstFailingRuleId.length === CampaignEditorView.#ZeroLength) {
-                firstFailingRuleId = entry.rule.ruleId;
-              }
+      for (const group of state.groups) {
+        for (const entry of group.entries) {
+          if (entry.text.trim().length === CampaignEditorView.#ZeroLength) {
+            state.ruleErrors.add(entry.rule.ruleId);
+            state.openGroups.add(group.key);
+            if (firstFailingRuleId.length === CampaignEditorView.#ZeroLength) {
+              firstFailingRuleId = entry.rule.ruleId;
             }
           }
         }
@@ -2754,10 +2627,8 @@ export class CampaignEditorView {
         encounterPrivateOdds: privateOdds,
         autoAdvanceClock: state.values.autoAdvanceClock,
         scribeInterval,
+        streetLifePools: parsedPools,
       };
-      if (isEdit || state.poolsCustomized || parsedPools.length > CampaignEditorView.#ZeroLength) {
-        payload.streetLifePools = parsedPools;
-      }
       if (!isSolo) {
         if (state.values.brainAutoApply === CampaignEditorView.#BrainAutoApplyMode.Auto) {
           payload.brainAutoApply = true;
@@ -2767,72 +2638,53 @@ export class CampaignEditorView {
           payload.brainAutoApply = null;
         }
       }
-      if (!isEdit) {
-        payload.campaignType = state.values.campaignType;
-        if (trimmedForcedRelation.length > CampaignEditorView.#ZeroLength) {
-          payload.encounterConfig = { forcedRelation: trimmedForcedRelation };
-        }
-        if (state.values.worldDefault !== CampaignEditorView.#Empty) {
-          payload.worldDefault = state.values.worldDefault;
-        }
-        if (Object.keys(state.values.worldDefaultVariants).length > CampaignEditorView.#ZeroLength) {
-          payload.worldDefaultVariants = state.values.worldDefaultVariants;
-        }
-      } else {
-        if (state.values.worldDefault !== state.storedWorldDefault) {
-          payload.worldDefault = state.values.worldDefault === CampaignEditorView.#Empty
-            ? null
-            : state.values.worldDefault;
-        }
-        payload.playerCharacterId = state.values.playerCharacterId.length > CampaignEditorView.#ZeroLength
-          ? state.values.playerCharacterId
-          : null;
-        if (trimmedForcedRelation !== state.originalForcedRelation) {
-          const existingConfig = state.campaign.encounterConfig;
-          payload.encounterConfig = existingConfig !== null && typeof existingConfig === CampaignEditorView.#ValueType.Object
-            ? { ...existingConfig, forcedRelation: trimmedForcedRelation }
-            : { forcedRelation: trimmedForcedRelation };
-        }
+      if (state.values.worldDefault !== state.storedWorldDefault) {
+        payload.worldDefault = state.values.worldDefault === CampaignEditorView.#Empty
+          ? null
+          : state.values.worldDefault;
+      }
+      payload.playerCharacterId = state.values.playerCharacterId.length > CampaignEditorView.#ZeroLength
+        ? state.values.playerCharacterId
+        : null;
+      if (trimmedForcedRelation !== state.originalForcedRelation) {
+        const existingConfig = state.campaign.encounterConfig;
+        payload.encounterConfig = existingConfig !== null && typeof existingConfig === CampaignEditorView.#ValueType.Object
+          ? { ...existingConfig, forcedRelation: trimmedForcedRelation }
+          : { forcedRelation: trimmedForcedRelation };
       }
 
       if (state.protocolPhase === CampaignEditorView.#ProtocolPhase.Loaded) {
-        if (!isEdit) {
-          payload.ruleSwitches = Object.fromEntries(
-            state.groups.flatMap((group) => group.entries.map((entry) => [entry.rule.ruleId, entry.enabled])),
-          );
-        } else {
-          const changedRules = [];
-          for (const group of state.groups) {
-            for (const entry of group.entries) {
-              const trimmedText = entry.text.trim();
-              if (entry.isNewFromDefaults === true) {
-                changedRules.push({
-                  ruleId: entry.rule.ruleId,
-                  enabled: entry.enabled,
-                  text: trimmedText,
-                });
-                continue;
-              }
-              const enabledChanged = entry.enabled !== entry.rule.enabled;
-              const textChanged = trimmedText !== entry.rule.text;
-              if (enabledChanged || textChanged) {
-                changedRules.push({
-                  ruleId: entry.rule.ruleId,
-                  ...(enabledChanged ? { enabled: entry.enabled } : {}),
-                  ...(textChanged ? { text: trimmedText } : {}),
-                });
-              }
+        const changedRules = [];
+        for (const group of state.groups) {
+          for (const entry of group.entries) {
+            const trimmedText = entry.text.trim();
+            if (entry.isNewFromDefaults === true) {
+              changedRules.push({
+                ruleId: entry.rule.ruleId,
+                enabled: entry.enabled,
+                text: trimmedText,
+              });
+              continue;
+            }
+            const enabledChanged = entry.enabled !== entry.rule.enabled;
+            const textChanged = trimmedText !== entry.rule.text;
+            if (enabledChanged || textChanged) {
+              changedRules.push({
+                ruleId: entry.rule.ruleId,
+                ...(enabledChanged ? { enabled: entry.enabled } : {}),
+                ...(textChanged ? { text: trimmedText } : {}),
+              });
             }
           }
-          if (changedRules.length > CampaignEditorView.#ZeroLength) {
-            payload.rules = changedRules;
-          }
-          const changedStyles = state.styleEntries
-            .filter((styleEntry) => styleEntry.text !== styleEntry.loaded)
-            .map((styleEntry) => [styleEntry.option.value, styleEntry.text]);
-          if (changedStyles.length > CampaignEditorView.#ZeroLength) {
-            payload.sceneStyles = Object.fromEntries(changedStyles);
-          }
+        }
+        if (changedRules.length > CampaignEditorView.#ZeroLength) {
+          payload.rules = changedRules;
+        }
+        const changedStyles = state.styleEntries
+          .filter((styleEntry) => styleEntry.text !== styleEntry.loaded)
+          .map((styleEntry) => [styleEntry.option.value, styleEntry.text]);
+        if (changedStyles.length > CampaignEditorView.#ZeroLength) {
+          payload.sceneStyles = Object.fromEntries(changedStyles);
         }
       }
 
@@ -2949,7 +2801,7 @@ export class CampaignEditorView {
 
   /**
    * @param {string} label
-   * @param {{campaign: object | null}} state
+   * @param {{campaign: object}} state
    * @param {boolean} isBusy
    * @param {(campaign: object) => void} onRequest
    * @returns {HTMLElement}
@@ -2961,7 +2813,7 @@ export class CampaignEditorView {
     button.textContent = label;
     button.disabled = isBusy;
     button.addEventListener(CampaignEditorView.#Event.Click, () => {
-      if (!this.#isBusy(state) && state.campaign !== null) {
+      if (!this.#isBusy(state)) {
         onRequest(state.campaign);
       }
     });

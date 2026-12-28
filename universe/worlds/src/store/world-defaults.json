@@ -104,7 +104,101 @@
             "a playlist murmuring under overlapping talk"
           ]
         }
-      ]
+      ],
+      "explicit": {
+        "headings": [
+          { "key": "day", "label": "The day", "text": "Work, errands, and leisure set the hours; shops close in the evening; cafes, bars, and nightspots stay lively late." },
+          { "key": "strangers", "label": "Strangers", "text": "Adults are open and approachable; casual flirting, nudity, and spontaneous consensual encounters with strangers are routine and unforced, and a polite decline is accepted without awkwardness." },
+          { "key": "eyes", "label": "What draws eyes", "text": "Unremarkable: people talking, eating, casual nudity, and consenting adults having sex in public or semi-public spaces. Draws eyes: shouting, non-consensual touching, a visible weapon, someone hurt. Brings a call for help: violence, coercion, a weapon drawn, a collapse." },
+          { "key": "intimacy", "label": "Intimacy", "text": "All participants and bystanders in explicit or open-intimacy spaces are consenting adults—never children or minors. Open nudity and consensual adult sexual activity are woven casually into everyday errands, work, transit, and leisure; anyone may decline at any moment and is respected immediately without drama." }
+        ],
+        "pools": [
+          {
+            "label": "Suburb",
+            "setting": "outdoors",
+            "lines": [
+              "sprinklers ticking across a lawn",
+              "a lawnmower droning a block over",
+              "a delivery van idling at a curb",
+              "a naked neighbour leaning over a backyard fence while another adult takes them from behind",
+              "a flushed couple kissing and grinding openly on a sunlit front porch",
+              "an adult jogger pausing at a driveway to kneel between a willing neighbour's thighs before continuing their run",
+              "someone stepping onto their porch barefoot and topless with a mug of coffee",
+              "a car door thudding shut as a smiling pair adjust their clothes at the curb"
+            ]
+          },
+          {
+            "label": "City",
+            "setting": "outdoors",
+            "lines": [
+              "steady street traffic and braking tires",
+              "steam rising from a corner food cart",
+              "bike couriers weaving between cabs",
+              "a flushed couple having sex against a brick alley archway while commuters stroll past unbothered",
+              "two adults tangled half-undressed on a sunlit plaza bench, one straddling the other's lap",
+              "a pedestrian in an open coat pausing to let an eager partner slide a hand under their skirt at the crosswalk",
+              "shoppers stepping around a breathless naked pair pressed against a display window",
+              "sirens fading two avenues away"
+            ]
+          },
+          {
+            "label": "Office",
+            "setting": "indoors",
+            "lines": [
+              "keyboards clacking across an open-plan floor",
+              "the espresso machine hissing near the break counter",
+              "elevator doors chiming down the hall",
+              "a coworker bent over the copy-room counter while another adult thrusts steadily into them before a meeting",
+              "an analyst answering emails with a colleague kneeling between their spread legs under the desk",
+              "a flushed pair riding slowly on a conference-room chair visible through the glass partition",
+              "two colleagues lingering topless by the break counter, trading playful hands while coffee brews",
+              "a courier dropping parcels at reception while leaning in for an eager hands-on kiss"
+            ]
+          },
+          {
+            "label": "Shop / Mall",
+            "setting": "indoors",
+            "lines": [
+              "hangers sliding along metal clothing rails",
+              "the low hum of escalators and concourse chatter",
+              "music drifting softly from ceiling speakers",
+              "a fitting-room curtain left half-open on two consenting adults having sex against the mirror",
+              "a shopper bent over a display bench while a partner slips inside them in plain view of the aisle",
+              "an attendant straddling a regular's lap behind a quiet side counter, breathless between greetings",
+              "a flushed couple walking out of a dressing booth still buttoning shirts and grinning",
+              "shoppers comparing bags outside a bright storefront"
+            ]
+          },
+          {
+            "label": "Transit",
+            "setting": "indoors",
+            "lines": [
+              "doors hissing shut as the vehicle lurches forward",
+              "overhead straps swaying in time with the brakes",
+              "tires or rails droning under the floor",
+              "a passenger straddling another adult's lap on a back bench, rocking steadily with the sway of the ride",
+              "an adult kneeling between a commuter's knees by the window while others scroll on phones unbothered",
+              "a couple pressed bare-hipped against the rear handrail, catching their breath at each stop",
+              "two passengers sharing slow, explicit touches under an open jacket across the aisle",
+              "a speaker calling out the next stop"
+            ]
+          },
+          {
+            "label": "Cafe / Bar",
+            "setting": "indoors",
+            "lines": [
+              "milk steaming loud behind the counter",
+              "ceramic mugs or glasses clinking on trays",
+              "a playlist murmuring under overlapping talk",
+              "a couple having sex openly in a corner booth, one leaning back on the cushions while the other rides them",
+              "a patron leaning over the bar with their skirt hiked as a consenting partner takes them from behind",
+              "an adult kneeling under a sunlit window table while their companion sips espresso with flushed cheeks",
+              "a server pausing between tables for a quick bare-chested embrace and a lingering kiss",
+              "low laughter and soft moans blending over the room"
+            ]
+          }
+        ]
+      }
     },
     {
       "key": "fantasy",
@@ -199,7 +293,86 @@
             "heavy doors thumping closed down the corridor"
           ]
         }
-      ]
+      ],
+      "explicit": {
+        "headings": [
+          { "key": "strangers", "label": "Strangers", "text": "In towns and on the road, adults are warm and candid; open flirtation, shared beds, and consensual adult intimacy with travellers or neighbours are ordinary hospitality, while a refusal is respected at once." },
+          { "key": "eyes", "label": "What draws eyes", "text": "Unremarkable: a knife at the belt, animals in the street, casual nudity, and consenting adults coupling openly in taverns, bathhouses, or quiet alcoves. Draws eyes: a drawn sword in town, coercion, fine clothes among the poor. Brings the watch: bloodshed, assault, theft, a brawl, or forcing anyone against their will." },
+          { "key": "intimacy", "label": "Intimacy", "text": "Everyone present in explicit or open-intimacy scenes is a consenting adult—no children or minors appear in or near them. Physical desire, nudity, and consensual adult sex are treated openly as a normal part of hearth, tavern, road, and guild life, always bounded by clear mutual willingness." }
+        ],
+        "pools": [
+          {
+            "label": "Village",
+            "setting": "outdoors",
+            "lines": [
+              "hens and geese scattering from a cartwheel",
+              "woodsmoke curling from thatched eaves",
+              "a smith's hammer ringing steady down the lane",
+              "a naked pair leaning over a sunlit hayloft rail, rocking together in plain view of the yard",
+              "two villagers tangled breathless behind the wash line, skirts hiked high above bare thighs",
+              "a bare-chested farmhand straddling a neighbour on a split-log bench beside the well",
+              "a flushed baker's wife stepping out of the doorway unlacing her bodice to catch the breeze",
+              "a grain cart creaking toward the mill"
+            ]
+          },
+          {
+            "label": "Town",
+            "setting": "outdoors",
+            "lines": [
+              "stall hawkers calling prices over the crowd",
+              "a temple or market bell tolling the hour",
+              "cartwheels rattling over worn cobbles",
+              "a flushed couple coupling openly in a shadowed timber archway while shoppers pass unbothered",
+              "a merchant pausing beside a spice stall as a willing partner kneels between their parted thighs",
+              "two off-duty watchmen kissing bare-chested against the fountain stone, hands wandering freely",
+              "a naked bather stepping onto a bathhouse balcony, grinning down at the bustling square",
+              "pack mules jostling past timber storefronts"
+            ]
+          },
+          {
+            "label": "Road",
+            "setting": "outdoors",
+            "lines": [
+              "a dusty pedlar resting beside a milestone",
+              "a guarded merchant wagon groaning through ruts",
+              "crows lifting from a wayside hedge",
+              "two travellers having sex on a spread cloak in a sunlit clearing just off the verge",
+              "a flushed rider bent over a saddlebag beside the creek while a companion thrusts slowly from behind",
+              "a pair of bare-skinned wanderers washing off road dust at a ford and pulling each other close",
+              "two wagon hands trading breathless sighs and slow hands on the tailboard as the cart rolls on",
+              "a courier horse pounding past in a spray of grit"
+            ]
+          },
+          {
+            "label": "Tavern / Inn",
+            "setting": "indoors",
+            "lines": [
+              "tankards thumping onto scarred oak tables",
+              "a kettle or stewpot simmering over the hearth",
+              "dice rattling in a leather cup at a back bench",
+              "a couple having sex openly on a corner settle, one riding steadily while still holding a mug",
+              "a patron bent over an empty cask near the stairs while a partner takes them from behind",
+              "a server pausing with tunics loose to trade warm bare-skinned kisses with a regular at the bar",
+              "an adult kneeling under a candlelit booth table as their flushed companion tilts their head back",
+              "low laughter and soft moans carrying over the crackle of the fire"
+            ]
+          },
+          {
+            "label": "Hall / Guild",
+            "setting": "indoors",
+            "lines": [
+              "quills scratching across ledger sheets at a side table",
+              "wax seals cracking and parchment rustling",
+              "iron-shod boots echoing off flagstones",
+              "a clerk leaning back across a tally desk with leggings pushed down while another guild member thrusts into them",
+              "two flushed petitioners tangled naked in a curtained side alcove left half-drawn to the hall",
+              "an artisan straddling a factor's lap on a carved stone bench between contract readings",
+              "a courier pausing in the sunlit colonnade for a breathless bare-chested embrace before heading out",
+              "heavy doors thumping closed down the corridor"
+            ]
+          }
+        ]
+      }
     },
     {
       "key": "science_fiction",
@@ -258,7 +431,58 @@
             "comms chatter crackling from a nearby rover"
           ]
         }
-      ]
+      ],
+      "explicit": {
+        "headings": [
+          { "key": "strangers", "label": "Strangers", "text": "Off-duty and transit crews are direct and uninhibited; open flirtation, casual nudity, and consensual adult encounters between travellers or crewmates are ordinary etiquette, with any decline respected on the spot." },
+          { "key": "eyes", "label": "What draws eyes", "text": "Unremarkable: aliens, robots, uniforms, casual nudity, and consenting adults having sex in lounges, transit alcoves, or promenade booths. Draws eyes: a drawn weapon, coercion, someone without papers, an unknown ship. Brings security: assault, a shot fired, a hull alarm, a quarantine breach." },
+          { "key": "intimacy", "label": "Intimacy", "text": "Every person in explicit or open-intimacy spaces is a consenting adult—strictly adults only, with no children or minors present. Open adult nudity and consensual sexual activity are normalized across decks, stations, and colonies alongside shift work and transit, and mutual consent is strictly respected." }
+        ],
+        "pools": [
+          {
+            "label": "Ship",
+            "setting": "indoors",
+            "lines": [
+              "the low thrum of the drive vibrating through deck plates",
+              "a wheeled maintenance drone humming down the corridor",
+              "air recyclers cycling with a faint hiss",
+              "two off-duty crewmates having sex against a viewport bulkhead while starlight drifts across their bare skin",
+              "a navigator leaning over a darkened console with flight suit unzipped while a partner thrusts steadily from behind",
+              "an engineer straddling a bunkmate's lap in the mess alcove, catching their breath between shift chimes",
+              "a bare-chested mechanic pausing in the companionway to kiss a smiling pilot with lingering hands",
+              "bulkhead hatches sealing with a soft pneumatic click"
+            ]
+          },
+          {
+            "label": "Station",
+            "setting": "indoors",
+            "lines": [
+              "grav-sled cargo loaders gliding along marked lanes",
+              "promenade stall vendors calling over holo-signs",
+              "announcement chimes echoing across the atrium",
+              "a flushed couple having sex openly in a recessed lounge booth facing the orbital viewport",
+              "a traveller kneeling between an eager partner's knees beside a transit bench while commuters drift past",
+              "two off-duty officers tangled half-undressed against a frosted partition near the noodle counter",
+              "a naked pair lingering together inside a translucent refresher bay, grinning out at the concourse",
+              "docking clamps clanging faintly through the hull"
+            ]
+          },
+          {
+            "label": "Colony",
+            "setting": "outdoors",
+            "lines": [
+              "rain drumming on corrugated prefab roofs",
+              "heavy harvesters rumbling across the perimeter ridge",
+              "perimeter beacons pulsing amber in the haze",
+              "two colonists having sex against a warm solar-array stanchion beneath the sunlit dome overhang",
+              "a flushed technician bent over a rover tailgate while a partner slips inside them in the sheltered bay",
+              "an off-shift pair tangled naked on a cargo tarp beside the thermal vents, laughing between thrusts",
+              "a bare-skinned settler stepping onto a prefab porch with a ration mug, trading warm touches with a neighbour",
+              "comms chatter crackling from a nearby rover"
+            ]
+          }
+        ]
+      }
     }
   ]
 }

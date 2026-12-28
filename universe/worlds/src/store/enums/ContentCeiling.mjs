@@ -5,8 +5,9 @@ export const ContentCeiling = Object.freeze({
   Sensual: 'sensual',
   Explicit: 'explicit',
   ExplicitOpen: 'explicit_open',
+  ExplicitNsfw: 'explicit_nsfw',
   Default: 'sensual',
-  AllValues: Object.freeze(['fade_to_black', 'sensual', 'explicit', 'explicit_open']),
+  AllValues: Object.freeze(['fade_to_black', 'sensual', 'explicit', 'explicit_open', 'explicit_nsfw']),
   Settings: Object.freeze({
     StringType: 'string',
     UnknownMessage: 'Unknown ContentCeiling: ',
@@ -15,6 +16,7 @@ export const ContentCeiling = Object.freeze({
       Sensual: 'Sensual (non-graphic)',
       Explicit: 'Explicit (player-led)',
       ExplicitOpen: 'Explicit (world-driven)',
+      ExplicitNsfw: 'Explicit / NSFW',
     }),
   }),
 
@@ -49,6 +51,9 @@ export const ContentCeiling = Object.freeze({
       case ContentCeiling.ExplicitOpen: {
         return labels.ExplicitOpen;
       }
+      case ContentCeiling.ExplicitNsfw: {
+        return labels.ExplicitNsfw;
+      }
       default: {
         throw new RangeError(`${ContentCeiling.Settings.UnknownMessage}${String(value)}`);
       }
@@ -60,7 +65,19 @@ export const ContentCeiling = Object.freeze({
    * @returns {boolean}
    */
   allowsExplicit(value) {
-    return value === ContentCeiling.Explicit || value === ContentCeiling.ExplicitOpen;
+    return (
+      value === ContentCeiling.Explicit ||
+      value === ContentCeiling.ExplicitOpen ||
+      value === ContentCeiling.ExplicitNsfw
+    );
+  },
+
+  /**
+   * @param {unknown} value
+   * @returns {boolean}
+   */
+  usesExplicitWorldDefaults(value) {
+    return value === ContentCeiling.ExplicitOpen || value === ContentCeiling.ExplicitNsfw;
   },
 
   /**

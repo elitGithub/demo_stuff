@@ -214,12 +214,13 @@ const Fixtures = Object.freeze({
     LibraryViewClass: 'library-view is-hidden',
     CampaignEditorViewId: 'campaign-editor-view',
     CampaignEditorViewClass: 'campaign-editor-view is-hidden',
+    CharacterEditorViewId: 'character-editor-view',
+    CharacterEditorViewClass: 'character-editor-view is-hidden',
     ModalRootId: 'modal-root',
     TopBarNodes: Object.freeze([
       Object.freeze(['img', 'campaign-icon-badge']),
       Object.freeze(['select', 'campaign-select']),
       Object.freeze(['button', 'load-more-campaigns-btn']),
-      Object.freeze(['button', 'new-campaign-btn']),
       Object.freeze(['button', 'campaign-builder-btn']),
       Object.freeze(['button', 'library-view-btn']),
       Object.freeze(['button', 'edit-campaign-btn']),
@@ -246,7 +247,6 @@ const Fixtures = Object.freeze({
     WorkspaceGrid: '.workspace-grid',
     CampaignSelect: '#campaign-select',
     LoadMoreCampaignsBtn: '#load-more-campaigns-btn',
-    NewCampaignBtn: '#new-campaign-btn',
     EditCampaignBtn: '#edit-campaign-btn',
     InspectorToggleBtn: '#inspector-toggle-btn',
     DrawerBackdrop: '#drawer-backdrop',
@@ -255,7 +255,6 @@ const Fixtures = Object.freeze({
     ComposerInput: '.composer-textarea',
     ChatView: '#chat-view',
     ModalRoot: '#modal-root',
-    CampaignModalOpenBuilderBtn: '#campaign-open-builder-btn',
     DraftTitle: '#builder-draft-title',
     AutoSaveStatus: '#builder-autosave-status',
     AutoSaveRetryBtn: '#builder-autosave-retry-btn',
@@ -1110,10 +1109,14 @@ function createFakeDom() {
     campaignEditorView.id = Fixtures.Dom.CampaignEditorViewId;
     campaignEditorView.className = Fixtures.Dom.CampaignEditorViewClass;
 
+    const characterEditorView = new FakeElement(Fixtures.Dom.HtmlSection);
+    characterEditorView.id = Fixtures.Dom.CharacterEditorViewId;
+    characterEditorView.className = Fixtures.Dom.CharacterEditorViewClass;
+
     const modalRoot = new FakeElement(Fixtures.Dom.HtmlDiv);
     modalRoot.id = Fixtures.Dom.ModalRootId;
 
-    appRoot.append(workspaceGrid, builderView, libraryView, campaignEditorView, modalRoot);
+    appRoot.append(workspaceGrid, builderView, libraryView, campaignEditorView, characterEditorView, modalRoot);
     bodyElement.replaceChildren(appRoot);
     return appRoot;
   };
@@ -1474,7 +1477,6 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       assert.equal(libraryBtn.disabled, false);
       assert.equal(root.querySelector(Fixtures.Selector.LoadMoreCampaignsBtn).disabled, true);
       assert.equal(root.querySelector(Fixtures.Selector.CampaignSelect).disabled, true);
-      assert.equal(root.querySelector(Fixtures.Selector.NewCampaignBtn).disabled, true);
       assert.equal(root.querySelector(Fixtures.Selector.EditCampaignBtn).disabled, true);
       assert.equal(inspectorBtn.disabled, true);
       assert.equal(documentRef.title, Fixtures.BuilderTitle);
@@ -1509,11 +1511,9 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       assert.ok(root.querySelector(Fixtures.Selector.ChatView).textContent.includes(Fixtures.TurnText));
 
       const campaignEditorViewEl = root.querySelector(Fixtures.Selector.CampaignEditorView);
-      root.querySelector(Fixtures.Selector.NewCampaignBtn).click();
+      root.querySelector(Fixtures.Selector.EditCampaignBtn).click();
       assert.equal(campaignEditorViewEl.classList.contains(Fixtures.HiddenClass), false);
-      const openBuilderFromEditor = campaignEditorViewEl.querySelector(Fixtures.Selector.CampaignModalOpenBuilderBtn);
-      assert.ok(openBuilderFromEditor !== null);
-      openBuilderFromEditor.click();
+      builderBtn.click();
       await waitUntil(() => !builderViewEl.classList.contains(Fixtures.HiddenClass));
       assert.equal(campaignEditorViewEl.classList.contains(Fixtures.HiddenClass), true);
       assert.equal(root.querySelector(Fixtures.Selector.ModalRoot).children.length, Fixtures.Zero);

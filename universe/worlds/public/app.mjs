@@ -319,7 +319,6 @@ export class WorldsApp {
     CampaignEditor: 'campaign_editor',
     BuilderTitle: 'Campaign Builder — Worlds',
     LibraryTitle: 'Library — Worlds',
-    NewCampaignTitle: 'New Campaign — Worlds',
     EditCampaignTitleSuffix: ' — Edit Campaign — Worlds',
     EditCampaignFallbackTitle: 'Edit Campaign — Worlds',
     BuilderViewSelector: '#builder-view',
@@ -420,7 +419,6 @@ export class WorldsApp {
   #campaignIconBadge;
   #campaignSelect;
   #loadMoreCampaignsBtn;
-  #newCampaignBtn;
   #campaignBuilderBtn;
   #libraryViewBtn;
   #editCampaignBtn;
@@ -568,7 +566,6 @@ export class WorldsApp {
     this.#campaignIconBadge = this.#rootElement.querySelector(WorldsApp.#Identity.BadgeSelector);
     this.#campaignSelect = this.#rootElement.querySelector('#campaign-select');
     this.#loadMoreCampaignsBtn = this.#rootElement.querySelector('#load-more-campaigns-btn');
-    this.#newCampaignBtn = this.#rootElement.querySelector('#new-campaign-btn');
     this.#campaignBuilderBtn = this.#rootElement.querySelector('#campaign-builder-btn');
     this.#libraryViewBtn = this.#rootElement.querySelector(WorldsApp.#WorkspaceView.LibraryButtonSelector);
     this.#editCampaignBtn = this.#rootElement.querySelector('#edit-campaign-btn');
@@ -870,9 +867,6 @@ export class WorldsApp {
           onCancel: () => {
             void this.#setWorkspaceView(WorldsApp.#WorkspaceView.Play);
           },
-          onOpenBuilder: () => {
-            this.#openCampaignBuilder();
-          },
           loadHooks: async (campaignId) => {
             const result = await this.#api.listHooks(campaignId);
             const items = Array.isArray(result?.items) ? result.items : [];
@@ -916,16 +910,9 @@ export class WorldsApp {
           },
           isConfirmOpen: () => this.#confirmModal.isOpen(),
           onSave: async (payload, existingCampaign) => {
-            if (existingCampaign === null) {
-              const created = await this.#api.createCampaign(payload);
-              this.#campaigns = [created, ...this.#campaigns];
-              this.#campaignsTotal += 1;
-              await this.selectCampaign(created.id);
-            } else {
-              const updated = await this.#api.updateCampaign(existingCampaign.id, payload);
-              this.#requestBrainRefresh(existingCampaign.id);
-              this.#applyUpdatedCampaign(updated);
-            }
+            const updated = await this.#api.updateCampaign(existingCampaign.id, payload);
+            this.#requestBrainRefresh(existingCampaign.id);
+            this.#applyUpdatedCampaign(updated);
             this.#campaignEditorView?.close();
             if (this.#activeWorkspaceView === WorldsApp.#WorkspaceView.CampaignEditor) {
               this.#enterWorkspaceView(WorldsApp.#WorkspaceView.Play);
@@ -3068,32 +3055,15 @@ export class WorldsApp {
       }
     });
 
-    this.#newCampaignBtn.addEventListener('click', () => {
-      if (this.#newCampaignBtn.disabled) {
-        return;
-      }
-      this.#setMobileMenuOpen(false);
-      if (
-        this.#activeWorkspaceView === WorldsApp.#WorkspaceView.CampaignEditor &&
-        this.#campaignEditorView?.mode === CampaignEditorView.Mode.Create
-      ) {
-        void this.#setWorkspaceView(WorldsApp.#WorkspaceView.Play);
-        return;
-      }
-      void this.#setWorkspaceView(WorldsApp.#WorkspaceView.CampaignEditor, {
-        campaign: null,
-        settings: this.#settings,
-        loadProtocol: () => this.#api.getProtocolDefaults(),
-        /**
-         * @returns {Promise<{sets: Array<object>}>}
-         */
-        loadWorldDefaults: () => this.#api.getWorldDefaultSets(),
-      });
-    });
-
     this.#campaignBuilderBtn.addEventListener('click', () => {
       this.#setMobileMenuOpen(false);
-      this.#openCampaignBuilder();
+      if (this.#builderView === null) {
+        return;
+      }
+      const targetView = this.#activeWorkspaceView === WorldsApp.#WorkspaceView.Builder
+        ? WorldsApp.#WorkspaceView.Play
+        : WorldsApp.#WorkspaceView.Builder;
+      void this.#setWorkspaceView(targetView);
     });
 
     this.#libraryViewBtn?.addEventListener(WorldsApp.#WorkspaceView.ClickEvent, () => {
@@ -3109,10 +3079,7 @@ export class WorldsApp {
         return;
       }
       this.#setMobileMenuOpen(false);
-      if (
-        this.#activeWorkspaceView === WorldsApp.#WorkspaceView.CampaignEditor &&
-        this.#campaignEditorView?.mode === CampaignEditorView.Mode.Edit
-      ) {
+      if (this.#activeWorkspaceView === WorldsApp.#WorkspaceView.CampaignEditor) {
         void this.#setWorkspaceView(WorldsApp.#WorkspaceView.Play);
         return;
       }
@@ -3984,11 +3951,9 @@ export class WorldsApp {
       const activeTitle = typeof activeCampaign?.title === WorldsApp.#ValueType.String
         ? activeCampaign.title.trim()
         : WorldsApp.#EmptyText;
-      const editorTitle = this.#campaignEditorView?.mode === CampaignEditorView.Mode.Edit
-        ? (activeTitle.length > WorldsApp.#Zero
-            ? `${activeTitle}${viewSpec.EditCampaignTitleSuffix}`
-            : viewSpec.EditCampaignFallbackTitle)
-        : viewSpec.NewCampaignTitle;
+      const editorTitle = activeTitle.length > WorldsApp.#Zero
+        ? `${activeTitle}${viewSpec.EditCampaignTitleSuffix}`
+        : viewSpec.EditCampaignFallbackTitle;
       if (
         this.#documentRef !== null &&
         (this.#lastDocumentTitle !== editorTitle || this.#documentRef.title !== editorTitle)
@@ -4036,8 +4001,6 @@ export class WorldsApp {
     const isBuilderView = this.#activeWorkspaceView === viewSpec.Builder;
     const isLibraryView = this.#activeWorkspaceView === viewSpec.Library;
     const isCampaignEditorView = this.#activeWorkspaceView === viewSpec.CampaignEditor;
-    const isCreatingCampaign = isCampaignEditorView && this.#campaignEditorView?.mode === CampaignEditorView.Mode.Create;
-    const isEditingCampaign = isCampaignEditorView && this.#campaignEditorView?.mode === CampaignEditorView.Mode.Edit;
 
     const options = [];
     if (this.#campaigns.length === 0) {
@@ -4070,14 +4033,6 @@ export class WorldsApp {
       this.#loadMoreCampaignsBtn.disabled = !isPlayView;
     }
 
-    this.#newCampaignBtn.disabled = isTurnRunning || (!isPlayView && !isCreatingCampaign);
-    this.#newCampaignBtn.setAttribute(
-      viewSpec.AriaPressedAttr,
-      isCreatingCampaign ? viewSpec.TrueValue : viewSpec.FalseValue,
-    );
-    this.#newCampaignBtn.className = isCreatingCampaign
-      ? viewSpec.LibraryBtnActiveClass
-      : viewSpec.LibraryBtnInactiveClass;
     this.#campaignBuilderBtn.disabled = isTurnRunning || (this.#builderView === null && !isPlayView);
     this.#campaignBuilderBtn.setAttribute(
       viewSpec.AriaPressedAttr,
@@ -4089,12 +4044,12 @@ export class WorldsApp {
     this.#campaignBuilderBtn.textContent = isBuilderView
       ? viewSpec.BackToPlayLabel
       : viewSpec.BuilderLabel;
-    this.#editCampaignBtn.disabled = isTurnRunning || activeCampaign === null || (!isPlayView && !isEditingCampaign);
+    this.#editCampaignBtn.disabled = isTurnRunning || activeCampaign === null || (!isPlayView && !isCampaignEditorView);
     this.#editCampaignBtn.setAttribute(
       viewSpec.AriaPressedAttr,
-      isEditingCampaign ? viewSpec.TrueValue : viewSpec.FalseValue,
+      isCampaignEditorView ? viewSpec.TrueValue : viewSpec.FalseValue,
     );
-    this.#editCampaignBtn.className = isEditingCampaign
+    this.#editCampaignBtn.className = isCampaignEditorView
       ? viewSpec.LibraryBtnActiveClass
       : viewSpec.LibraryBtnInactiveClass;
     if (this.#topBar !== null) {
@@ -5344,19 +5299,6 @@ export class WorldsApp {
         this.#inspectorDrawer.setEncountersError(ErrorText.of(loadError));
       }
     }
-  }
-
-  /**
-   * @returns {void}
-   */
-  #openCampaignBuilder() {
-    if (this.#builderView === null) {
-      return;
-    }
-    const targetView = this.#activeWorkspaceView === WorldsApp.#WorkspaceView.Builder
-      ? WorldsApp.#WorkspaceView.Play
-      : WorldsApp.#WorkspaceView.Builder;
-    void this.#setWorkspaceView(targetView);
   }
 
   /**

@@ -26,7 +26,8 @@ export class WorldDefaults {
     NoneLabel: 'none',
     OptionKeys: Object.freeze(['filePath']),
     RootKeys: Object.freeze(['entryNamePrefix', 'openingDealCount', 'turnDealCount', 'sets']),
-    SetKeys: Object.freeze(['key', 'label', 'headings', 'pools']),
+    SetKeys: Object.freeze(['key', 'label', 'headings', 'pools', 'explicit']),
+    ExplicitOverlayKeys: Object.freeze(['headings', 'pools']),
     PoolKeys: Object.freeze(['label', 'setting', 'lines']),
     NormalizePoolsOptionKeys: Object.freeze(['requireNonEmpty']),
     TextHeadingKeys: Object.freeze(['key', 'label', 'text']),
@@ -45,6 +46,12 @@ export class WorldDefaults {
     DuplicateSetMessage: 'World defaults file repeats a set key: ',
     DuplicateHeadingKeyMessage: 'World defaults set repeats a heading key: ',
     DuplicateHeadingLabelMessage: 'World defaults set repeats a heading label: ',
+    ExplicitDuplicateHeadingKeyMessage: 'World defaults explicit overlay repeats a heading key: ',
+    ExplicitDuplicateHeadingLabelMessage: 'World defaults explicit overlay repeats a heading label: ',
+    ExplicitVariantOverrideMessage: 'World defaults explicit overlay must not override a heading with versions: ',
+    ExplicitOverrideLabelMismatchMessage: 'World defaults explicit overlay heading label must match base heading: ',
+    ExplicitLabelCollisionMessage: 'World defaults explicit overlay heading label collides with base heading: ',
+    ExplicitPoolParityMessage: 'World defaults explicit pools must match base pools in length, label, and setting: ',
     DuplicateVariantMessage: 'World defaults heading repeats a version key: ',
     PositiveIntTypeSuffix: ' must be a number.',
     PositiveIntRangeSuffix: ' must be a positive integer.',
@@ -72,6 +79,7 @@ export class WorldDefaults {
     TurnDealCountName: 'turnDealCount',
     SetsName: 'sets',
     HeadingsName: 'headings',
+    ExplicitHeadingsName: 'explicit.headings',
     KeyName: 'key',
     LabelName: 'label',
     TextName: 'text',
@@ -131,6 +139,7 @@ export class WorldDefaults {
       WorldDefaults.#requireUnique(setKeys, set.key, settings.DuplicateSetMessage);
 
       const headings = [];
+      const baseHeadingsByKey = new Map();
       const headingKeys = new Set();
       const headingLabels = new Set();
       for (const heading of set.headings) {
@@ -153,10 +162,64 @@ export class WorldDefaults {
           ArgumentCheck.requireNonEmptyString(heading.text, settings.TextName);
           text = heading.text;
         }
-        headings.push(new WorldDefaultHeading({ key: heading.key, label: heading.label, text, variants }));
+        const builtHeading = new WorldDefaultHeading({ key: heading.key, label: heading.label, text, variants });
+        headings.push(builtHeading);
+        baseHeadingsByKey.set(builtHeading.key, builtHeading);
       }
       const pools = WorldDefaults.normalizePools(set.pools, { requireNonEmpty: true });
-      sets.push(new WorldDefaultSet({ key: set.key, label: set.label, headings, pools }));
+
+      WorldDefaults.#requireShape(set.explicit, settings.ExplicitOverlayKeys);
+      WorldDefaults.#requireList(set.explicit.headings, settings.ExplicitHeadingsName);
+      const explicitHeadings = [];
+      const explicitHeadingKeys = new Set();
+      const explicitHeadingLabels = new Set();
+      for (const explicitHeading of set.explicit.headings) {
+        WorldDefaults.#requireEntry(explicitHeading, settings.TextHeadingKeys);
+        ArgumentCheck.requireNonEmptyString(explicitHeading.text, settings.TextName);
+        WorldDefaults.#requireUnique(
+          explicitHeadingKeys,
+          explicitHeading.key,
+          settings.ExplicitDuplicateHeadingKeyMessage,
+        );
+        const foldedExplicitLabel = explicitHeading.label.toLowerCase();
+        WorldDefaults.#requireUnique(
+          explicitHeadingLabels,
+          foldedExplicitLabel,
+          settings.ExplicitDuplicateHeadingLabelMessage,
+        );
+        const baseHeading = baseHeadingsByKey.get(explicitHeading.key) ?? null;
+        if (baseHeading !== null) {
+          if (baseHeading.variants.length > settings.EmptyLength) {
+            throw new RangeError(`${settings.ExplicitVariantOverrideMessage}${explicitHeading.key}`);
+          }
+          if (baseHeading.label !== explicitHeading.label) {
+            throw new RangeError(`${settings.ExplicitOverrideLabelMismatchMessage}${explicitHeading.key}`);
+          }
+        } else if (headingLabels.has(foldedExplicitLabel)) {
+          throw new RangeError(`${settings.ExplicitLabelCollisionMessage}${explicitHeading.label}`);
+        }
+        explicitHeadings.push(
+          new WorldDefaultHeading({
+            key: explicitHeading.key,
+            label: explicitHeading.label,
+            text: explicitHeading.text,
+            variants: [],
+          }),
+        );
+      }
+      const explicitPools = WorldDefaults.normalizePools(set.explicit.pools, { requireNonEmpty: true });
+      if (explicitPools.length !== pools.length) {
+        throw new RangeError(`${settings.ExplicitPoolParityMessage}${set.key}`);
+      }
+      for (let poolIndex = settings.EmptyLength; poolIndex < pools.length; poolIndex += settings.MinPositiveInteger) {
+        if (
+          explicitPools[poolIndex].label !== pools[poolIndex].label ||
+          explicitPools[poolIndex].setting !== pools[poolIndex].setting
+        ) {
+          throw new RangeError(`${settings.ExplicitPoolParityMessage}${set.key}`);
+        }
+      }
+      sets.push(new WorldDefaultSet({ key: set.key, label: set.label, headings, pools, explicitHeadings, explicitPools }));
     }
     this.#entryNamePrefix = parsed.entryNamePrefix;
     this.#openingDealCount = openingDealCount;
@@ -281,6 +344,50 @@ export class WorldDefaults {
   }
 
   /**
+   * @param {ReadonlyArray<{label: string, setting: string, lines: ReadonlyArray<string>}>} leftPools
+   * @param {ReadonlyArray<{label: string, setting: string, lines: ReadonlyArray<string>}>} rightPools
+   * @returns {boolean}
+   */
+  static poolsEqual(leftPools, rightPools) {
+    const settings = WorldDefaults.Settings;
+    if (!Array.isArray(leftPools) || !Array.isArray(rightPools)) {
+      return false;
+    }
+    if (leftPools.length !== rightPools.length) {
+      return false;
+    }
+    for (let poolIndex = settings.EmptyLength; poolIndex < leftPools.length; poolIndex += settings.MinPositiveInteger) {
+      const leftPool = leftPools[poolIndex];
+      const rightPool = rightPools[poolIndex];
+      if (
+        !leftPool ||
+        !rightPool ||
+        typeof leftPool.label !== settings.StringType ||
+        typeof rightPool.label !== settings.StringType ||
+        leftPool.label.trim() !== rightPool.label.trim() ||
+        leftPool.setting !== rightPool.setting ||
+        !Array.isArray(leftPool.lines) ||
+        !Array.isArray(rightPool.lines) ||
+        leftPool.lines.length !== rightPool.lines.length
+      ) {
+        return false;
+      }
+      for (let lineIndex = settings.EmptyLength; lineIndex < leftPool.lines.length; lineIndex += settings.MinPositiveInteger) {
+        const leftLine = leftPool.lines[lineIndex];
+        const rightLine = rightPool.lines[lineIndex];
+        if (
+          typeof leftLine !== settings.StringType ||
+          typeof rightLine !== settings.StringType ||
+          leftLine.trim() !== rightLine.trim()
+        ) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  /**
    * @returns {ReadonlyArray<WorldDefaultSet>}
    */
   list() {
@@ -301,7 +408,7 @@ export class WorldDefaults {
    */
   headingByKey(headingKey) {
     for (const set of this.#sets) {
-      const heading = set.headingByKey(headingKey);
+      const heading = set.headingByKey(headingKey) ?? set.headingByKey(headingKey, true);
       if (heading !== null) {
         return heading;
       }

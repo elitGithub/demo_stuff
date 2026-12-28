@@ -1,13 +1,13 @@
 {
   "defaultSlots": {
-    "director": "deepseek/deepseek-v4.1-flash-1017",
-    "composer": "google/gemini-3.8-flash",
-    "main": "google/gemini-3.8-flash",
+    "director": "x-ai/grok-4.7",
+    "composer": "deepseek/deepseek-v4.1-flash-1214",
+    "main": "deepseek/deepseek-v4.1-flash-1214",
     "recurring": "deepseek/deepseek-v4.1-flash-1017",
     "scribe": "deepseek/deepseek-v4.1-flash-1017",
     "pedant": "deepseek/deepseek-v4.1-flash-1017",
-    "muse": "google/gemini-3.8-flash",
-    "bookPass": "google/gemini-3.8-flash",
+    "muse": "x-ai/grok-4.7",
+    "bookPass": "deepseek/deepseek-v4.1-flash-1214",
     "brainRound": "deepseek/deepseek-v4.1-flash-1017",
     "proseFallback": "",
     "logicFallback": ""

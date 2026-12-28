@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
+import { CampaignProtocolCopy } from '../src/store/CampaignProtocolCopy.mjs';
 import { CampaignRule } from '../src/store/CampaignRule.mjs';
 import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
 import { RuleGroup } from '../src/store/RuleGroup.mjs';
@@ -72,7 +73,7 @@ const Suite = Object.freeze({
   }),
   ExpectedStyleDefaults: Object.freeze({
     explicit:
-      "Rhythm: follows the people in it; pacing and initiative are shaped by who is present. Carried by: what each person wants right now and how they go about it, written explicitly and plainly, in the words these people would use. Talk: they still sound like themselves, practical, teasing, distracted, shy or blunt, and not every line is about the act. When it drifts: favour the physical details that belong to this person and this moment; keep the mood the world sets, matter-of-fact where it is everyday, tender or charged where it is not; follow the campaign's premise, tone, and content ceiling—when the ceiling is world-driven, let active characters and NPCs initiate or escalate naturally rather than waiting on the player.",
+      "Rhythm: follows the people in it; pacing and initiative are shaped by who is present. Carried by: what each person wants right now and how they go about it, written explicitly and plainly, in the words these people would use. Talk: they still sound like themselves, practical, teasing, distracted, shy or blunt, and not every line is about the act. When it drifts: favour the physical details that belong to this person and this moment; keep the mood the world sets, matter-of-fact where it is everyday, tender or charged where it is not; follow the campaign's premise, tone, and content ceiling—when the ceiling is world-driven or Explicit / NSFW, let active characters and NPCs initiate or escalate naturally rather than waiting on the player, and write physical intimacy directly and concretely rather than softening it into vague euphemisms.",
     combat:
       "Rhythm: fast; blow by blow, cause and then effect, short, punchy sentences at the peaks. Carried by: position and consequence: where everyone stands, who is hurt or tiring, what just changed. Talk: what people get out in a fight: a warning, an order, a curse. When it drifts: build each move on what this fighter has (skill, gear, wounds, build); follow what the player declared and never decide the outcome of the player's own action; show the opening the last exchange left.",
     tension:
@@ -88,7 +89,7 @@ const Suite = Object.freeze({
   }),
   ReplacedStyleDefaults: Object.freeze({
     explicit:
-      "Rhythm: follows the people in it; pacing and initiative are shaped by who is present. Carried by: what each person wants right now and how they go about it, written explicitly and plainly, in the words these people would use. Talk: they still sound like themselves, practical, teasing, distracted, shy or blunt, and not every line is about the act. When it drifts: favour the physical details that belong to this person and this moment; keep the mood the world sets, matter-of-fact where it is everyday, tender or charged where it is not; stay with what the player began; everything strictly within the campaign's premise, tone and boundaries.",
+      "Rhythm: follows the people in it; pacing and initiative are shaped by who is present. Carried by: what each person wants right now and how they go about it, written explicitly and plainly, in the words these people would use. Talk: they still sound like themselves, practical, teasing, distracted, shy or blunt, and not every line is about the act. When it drifts: favour the physical details that belong to this person and this moment; keep the mood the world sets, matter-of-fact where it is everyday, tender or charged where it is not; follow the campaign's premise, tone, and content ceiling—when the ceiling is world-driven, let active characters and NPCs initiate or escalate naturally rather than waiting on the player.",
     combat:
       "Write a fluent, exciting fight, blow by blow: footing, distance, weapons, injuries, shifts in momentum. Build every move on what you know about the character: skills, gear, wounds, build. Follow what the player declared, and never decide the outcome of the player's own action. Use short, punchy sentences at the peaks.",
     tension:
@@ -102,6 +103,7 @@ const Suite = Object.freeze({
     investigation:
       'Focus on detail and clues: what can be seen, read, overheard or worked out. Characters reason aloud only from what they actually know and never reveal more than the scene supports. Leave the conclusions for the player to draw.',
   }),
+  CustomExplicitStyleText: 'Custom explicit style override authored by the operator.',
   LastIndex: -1,
   ForbiddenExplicitPhrases: Object.freeze([
     'sexual tension',
@@ -315,6 +317,20 @@ describe('RuleDefaults shipped file', () => {
       assert.equal(SceneStyle.isStockDefaultText(styleKey, replacedText), true, styleKey);
       assert.equal(SceneStyle.LegacyDefaults[styleKey].at(Suite.LastIndex), replacedText);
     }
+  });
+
+  it('upgrades stored legacy stock explicit text via CampaignProtocolCopy.styleTextsFrom while keeping custom text', () => {
+    const upgraded = CampaignProtocolCopy.styleTextsFrom({
+      [SceneStyle.Explicit]: Suite.ReplacedStyleDefaults.explicit,
+      [SceneStyle.Combat]: Suite.CustomExplicitStyleText,
+    });
+    assert.equal(upgraded[SceneStyle.Explicit], SceneStyle.Defaults[SceneStyle.Explicit]);
+    assert.equal(upgraded[SceneStyle.Combat], Suite.CustomExplicitStyleText);
+
+    const preservedCustom = CampaignProtocolCopy.styleTextsFrom({
+      [SceneStyle.Explicit]: Suite.CustomExplicitStyleText,
+    });
+    assert.equal(preservedCustom[SceneStyle.Explicit], Suite.CustomExplicitStyleText);
   });
 
   it('keeps D2 and N12 free of forced counter-offer or escalate wording', () => {

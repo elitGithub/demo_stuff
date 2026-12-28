@@ -69,7 +69,7 @@ const Suite = Object.freeze({
     PRAGMA user_version = 27;
   `,
   ReadUserVersionSql: 'PRAGMA user_version',
-  UpgradedVersion: 31,
+  UpgradedVersion: 32,
   FantasyHeadingKeys: Object.freeze(['world', 'money', 'day', 'order', 'word', 'mending', 'strangers', 'eyes', 'magic']),
   EntryTermStart: 'World default: ',
   SkippedKey: 'skippedWorldDefaultHeadings',
@@ -144,6 +144,27 @@ const Suite = Object.freeze({
   CustomStrokeOnly: Object.freeze(['A lone bell tolls']),
   ModernPoolCount: 6,
   HumLine: 'Hum',
+  ExplicitOverlay: Object.freeze({
+    IntimacyKey: 'intimacy',
+    DayKey: 'day',
+    StrangersKey: 'strangers',
+    EyesKey: 'eyes',
+    ExpectedExplicitPoolLineCount: 8,
+    ExpectedTotalExplicitLines: 112,
+    ForbiddenMinorPattern: /\b(?:kid|kids|child|children|school|schools|teen|teens|teenager|teenagers|minor|minors|youth|youths|toddler|toddlers|baby|babies)\b/i,
+    ConsentingAdultsPattern: /consenting adults?/i,
+    NoMinorsPattern: /(?:never|no)\s+children\s+or\s+minors/i,
+    ExtraOverlayKey: 'extraOverlay',
+    MismatchedLabel: 'Different Label',
+    CollidingKey: 'fresh_key',
+    CollidingLabel: 'World',
+    MismatchedPoolLabel: 'Unmatched Place',
+    VariantText: 'Variant text.',
+    CustomPoolLine: 'A custom tavern song.',
+    ModernExplicitHeadingKeys: Object.freeze(['world', 'money', 'day', 'order', 'word', 'mending', 'strangers', 'eyes', 'intimacy']),
+    FantasyExplicitHeadingKeys: Object.freeze(['world', 'money', 'day', 'order', 'word', 'mending', 'strangers', 'eyes', 'magic', 'intimacy']),
+    ScienceExplicitHeadingKeys: Object.freeze(['world', 'money', 'day', 'order', 'word', 'mending', 'strangers', 'eyes', 'machines', 'intimacy']),
+  }),
 });
 
 const tempDirs = [];
@@ -522,6 +543,186 @@ describe('WorldDefaults', () => {
       Suite.ExpectedPoolLabelsBySet.modern_day,
     );
   });
+
+  it('ships filter-safe consenting-adult explicit overlays with exact pool parity and strict validation', () => {
+    const overlay = Suite.ExplicitOverlay;
+    const defaults = new WorldDefaults();
+
+    assert.ok(defaults.headingByKey(overlay.IntimacyKey) !== null);
+    assert.equal(defaults.requireHeadingKey(overlay.IntimacyKey), overlay.IntimacyKey);
+
+    let totalExplicitLines = Suite.NoEntries;
+    for (const set of defaults.list()) {
+      assert.equal(Object.isFrozen(set.explicitHeadings), true);
+      assert.equal(Object.isFrozen(set.explicitPools), true);
+      assert.ok(set.explicitHeadings.length > Suite.NoEntries);
+      assert.equal(set.explicitPools.length, set.pools.length);
+      assert.equal(set.poolsFor(false), set.pools);
+      assert.equal(set.poolsFor(true), set.explicitPools);
+      assert.equal(set.headingsFor(false), set.headings);
+      assert.equal(WorldDefaults.poolsEqual(set.poolsFor(false), set.pools), true);
+      assert.equal(WorldDefaults.poolsEqual(set.poolsFor(true), set.explicitPools), true);
+      assert.equal(WorldDefaults.poolsEqual(set.poolsFor(false), set.poolsFor(true)), false);
+
+      const explicitMerged = set.headingsFor(true);
+      assert.equal(Object.isFrozen(explicitMerged), true);
+      assert.equal(set.headingByKey(overlay.IntimacyKey, false), null);
+      const intimacyHeading = set.headingByKey(overlay.IntimacyKey, true);
+      assert.ok(intimacyHeading !== null);
+      assert.equal(overlay.ConsentingAdultsPattern.test(intimacyHeading.text), true, set.key);
+      assert.equal(overlay.NoMinorsPattern.test(intimacyHeading.text), true, set.key);
+
+      for (const heading of explicitMerged) {
+        if (heading.key === overlay.IntimacyKey) {
+          continue;
+        }
+        if (heading.variants.length > Suite.NoEntries) {
+          for (const variant of heading.variants) {
+            assert.equal(
+              overlay.ForbiddenMinorPattern.test(variant.text),
+              false,
+              `${set.key}.${heading.key}.${variant.key}`,
+            );
+          }
+        } else {
+          assert.equal(
+            overlay.ForbiddenMinorPattern.test(heading.text),
+            false,
+            `${set.key}.${heading.key}`,
+          );
+        }
+      }
+
+      for (let poolIndex = Suite.FirstIndex; poolIndex < set.pools.length; poolIndex += Suite.OneEntry) {
+        const basePool = set.pools[poolIndex];
+        const explicitPool = set.explicitPools[poolIndex];
+        assert.equal(explicitPool.label, basePool.label, set.key);
+        assert.equal(explicitPool.setting, basePool.setting, set.key);
+        assert.equal(explicitPool.lines.length, overlay.ExpectedExplicitPoolLineCount, `${set.key}.${explicitPool.label}`);
+        for (const line of explicitPool.lines) {
+          assert.equal(
+            overlay.ForbiddenMinorPattern.test(line),
+            false,
+            `${set.key}.${explicitPool.label}: ${line}`,
+          );
+          totalExplicitLines += Suite.OneEntry;
+        }
+      }
+    }
+    assert.equal(totalExplicitLines, overlay.ExpectedTotalExplicitLines);
+
+    assert.deepEqual(
+      defaults.setByKey(Suite.ModernSetKey).headingsFor(true).map((heading) => heading.key),
+      overlay.ModernExplicitHeadingKeys,
+    );
+    assert.deepEqual(
+      defaults.setByKey(Suite.FantasySetKey).headingsFor(true).map((heading) => heading.key),
+      overlay.FantasyExplicitHeadingKeys,
+    );
+    assert.deepEqual(
+      defaults.setByKey(Suite.ScienceSetKey).headingsFor(true).map((heading) => heading.key),
+      overlay.ScienceExplicitHeadingKeys,
+    );
+    assert.notEqual(
+      defaults.setByKey(Suite.ModernSetKey).headingByKey(overlay.DayKey, true).text,
+      defaults.setByKey(Suite.ModernSetKey).headingByKey(overlay.DayKey, false).text,
+    );
+    assert.notEqual(
+      defaults.setByKey(Suite.ModernSetKey).headingByKey(overlay.StrangersKey, true).text,
+      defaults.setByKey(Suite.ModernSetKey).headingByKey(overlay.StrangersKey, false).text,
+    );
+    assert.notEqual(
+      defaults.setByKey(Suite.ModernSetKey).headingByKey(overlay.EyesKey, true).text,
+      defaults.setByKey(Suite.ModernSetKey).headingByKey(overlay.EyesKey, false).text,
+    );
+
+    const modernPools = defaults.setByKey(Suite.ModernSetKey).pools;
+    const editedPools = [
+      { ...modernPools[Suite.FirstIndex], lines: [overlay.CustomPoolLine] },
+      ...modernPools.slice(Suite.OneEntry),
+    ];
+    assert.equal(WorldDefaults.poolsEqual(modernPools, editedPools), false);
+    assert.equal(WorldDefaults.poolsEqual(modernPools, null), false);
+
+    const malformedExplicitCases = [
+      {
+        errorClass: TypeError,
+        change: (content) => {
+          delete content.sets[Suite.ModernSetIndex].explicit;
+        },
+      },
+      {
+        errorClass: TypeError,
+        change: (content) => {
+          content.sets[Suite.ModernSetIndex].explicit[overlay.ExtraOverlayKey] = true;
+        },
+      },
+      {
+        errorClass: RangeError,
+        change: (content) => {
+          content.sets[Suite.ModernSetIndex].explicit.headings = [];
+        },
+      },
+      {
+        errorClass: TypeError,
+        change: (content) => {
+          content.sets[Suite.ModernSetIndex].explicit.headings[Suite.FirstIndex] = {
+            key: overlay.StrangersKey,
+            label: content.sets[Suite.ModernSetIndex].explicit.headings[Suite.OneEntry].label,
+            variants: [{ key: Suite.WithVariantKey, label: Suite.OtherHeadingLabel, text: overlay.VariantText }],
+          };
+        },
+      },
+      {
+        errorClass: RangeError,
+        change: (content) => {
+          content.sets[Suite.FantasySetIndex].explicit.headings.push({
+            key: Suite.MagicKey,
+            label: Suite.MagicEntryTerm.slice(Suite.EntryTermStart.length),
+            text: Suite.ExtraText,
+          });
+        },
+      },
+      {
+        errorClass: RangeError,
+        change: (content) => {
+          content.sets[Suite.ModernSetIndex].explicit.headings[Suite.FirstIndex].label = overlay.MismatchedLabel;
+        },
+      },
+      {
+        errorClass: RangeError,
+        change: (content) => {
+          content.sets[Suite.ModernSetIndex].explicit.headings.push({
+            key: overlay.CollidingKey,
+            label: overlay.CollidingLabel,
+            text: Suite.ExtraText,
+          });
+        },
+      },
+      {
+        errorClass: RangeError,
+        change: (content) => {
+          content.sets[Suite.ModernSetIndex].explicit.pools.pop();
+        },
+      },
+      {
+        errorClass: RangeError,
+        change: (content) => {
+          content.sets[Suite.ModernSetIndex].explicit.pools[Suite.FirstIndex].label = overlay.MismatchedPoolLabel;
+        },
+      },
+      {
+        errorClass: RangeError,
+        change: (content) => {
+          content.sets[Suite.ModernSetIndex].explicit.pools[Suite.FirstIndex].setting = SceneSetting.Indoors;
+        },
+      },
+    ];
+    for (const { change, errorClass } of malformedExplicitCases) {
+      const filePath = writeChangedCopy(change);
+      assert.throws(() => new WorldDefaults({ filePath }), errorClass);
+    }
+  });
 });
 
 describe('World default entries in the glossary matcher', () => {
@@ -735,6 +936,7 @@ describe('World default stored fields', () => {
       const copyResult = store.copyWorldDefaults(campaign.id);
       assert.deepEqual(copyResult, {
         copied: Suite.OneEntry,
+        updated: Suite.NoEntries,
         skippedWorldDefaultHeadings: [],
         poolsCopied: Suite.NoEntries,
         campaign: store.getCampaign(campaign.id),
@@ -813,16 +1015,35 @@ describe('World default stored fields', () => {
       const seqBeforeSwitch = store.getLocalChangeSeq();
       const switchResult = store.copyWorldDefaults(nullDefaultCampaign.id, { worldDefault: Suite.FantasySetKey });
       assert.equal(switchResult.campaign.worldDefault, Suite.FantasySetKey);
-      assert.equal(switchResult.poolsCopied, oneClick.ZeroCount);
-      assert.equal(switchResult.campaign.streetLifePools.length, Suite.ModernPoolCount);
+      assert.equal(switchResult.poolsCopied, Suite.FantasyPoolCount);
+      assert.equal(switchResult.campaign.streetLifePools.length, Suite.FantasyPoolCount);
       assert.ok(store.getLocalChangeSeq() > seqBeforeSwitch);
 
       const seqBeforeWorldOnlySwitch = store.getLocalChangeSeq();
       const worldOnlyResult = store.copyWorldDefaults(nullDefaultCampaign.id, { worldDefault: Suite.ModernSetKey });
       assert.equal(worldOnlyResult.campaign.worldDefault, Suite.ModernSetKey);
       assert.equal(worldOnlyResult.copied, oneClick.ZeroCount);
-      assert.equal(worldOnlyResult.poolsCopied, oneClick.ZeroCount);
+      assert.equal(worldOnlyResult.poolsCopied, Suite.ModernPoolCount);
+      assert.equal(worldOnlyResult.campaign.streetLifePools.length, Suite.ModernPoolCount);
       assert.ok(store.getLocalChangeSeq() > seqBeforeWorldOnlySwitch);
+
+      store.updateCampaign(nullDefaultCampaign.id, {
+        streetLifePools: [
+          {
+            label: Suite.CustomPoolSecondLabel,
+            setting: SceneSetting.Outdoors,
+            lines: [...Suite.CustomStrokeOnly],
+          },
+        ],
+      });
+      const customPoolSwitchResult = store.copyWorldDefaults(nullDefaultCampaign.id, {
+        worldDefault: Suite.FantasySetKey,
+      });
+      assert.equal(customPoolSwitchResult.poolsCopied, oneClick.ZeroCount);
+      assert.deepEqual(
+        customPoolSwitchResult.campaign.streetLifePools.map((pool) => pool.label),
+        [Suite.CustomPoolSecondLabel],
+      );
 
       const staleCampaign = store.createCampaign({
         title: Suite.RenamedTitle,

@@ -101,7 +101,6 @@ const Suite = Object.freeze({
     Object.freeze(['img', 'campaign-icon-badge']),
     Object.freeze(['select', 'campaign-select']),
     Object.freeze(['button', 'load-more-campaigns-btn']),
-    Object.freeze(['button', 'new-campaign-btn']),
     Object.freeze(['button', 'campaign-builder-btn']),
     Object.freeze(['button', 'edit-campaign-btn']),
     Object.freeze(['button', 'theme-toggle-btn']),
@@ -120,6 +119,7 @@ const Suite = Object.freeze({
     Object.freeze(['section', 'composer-bar']),
     Object.freeze(['div', 'drawer-backdrop']),
     Object.freeze(['aside', 'inspector-drawer']),
+    Object.freeze(['section', 'character-editor-view']),
     Object.freeze(['div', 'modal-root']),
   ]),
   Selector: Object.freeze({

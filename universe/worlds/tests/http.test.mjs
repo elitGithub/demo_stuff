@@ -2417,6 +2417,9 @@ async function waitUntil(predicate, timeoutMs = 3000) {
 }
 
 describe('Model availability over HTTP', () => {
+  const ModelAvailabilityFixture = Object.freeze({
+    DefaultDirectorModel: 'x-ai/grok-4.7',
+  });
   const cleanups = [];
   /**
    * @param {string} modelId
@@ -2513,7 +2516,7 @@ describe('Model availability over HTTP', () => {
     assert.deepEqual(plain.json.openrouter.map((model) => model.id), ['a/one', 'b/two']);
     assert.equal(plain.json.stale, false);
     assert.equal(plain.json.warning, null);
-    assert.equal(plain.json.defaults.director, 'x-ai/grok-4.7');
+    assert.equal(plain.json.defaults.director, ModelAvailabilityFixture.DefaultDirectorModel);
     assert.equal('recommended' in plain.json, false);
 
     const withQuery = await send(context, 'GET', '/api/models?includeAll=maybe&refresh=true&x=1');

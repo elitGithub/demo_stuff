@@ -16683,4 +16683,137 @@ describe('ContentCeiling.ExplicitNsfw, worldDefaultExplicit, and v32 schema upgr
       store.close();
     }
   });
+
+  it('upgrades cross-set stock headings and pools on single-call and two-step switches while clearing stale ambience decks on matching pools', () => {
+    const crossSet = Object.freeze({
+      FantasySetKey: 'fantasy',
+      FantasyPoolCount: 5,
+      ExpectedUpdatedAll: 8,
+      ExpectedUpdatedWithCustom: 7,
+      ExpectedCopiedFantasyExplicit: 2,
+      MagicKey: 'magic',
+      SchoolPattern: /\bschool\b/i,
+      KidsBusPattern: /\b(?:kids|school\s+bus)\b/i,
+      PlaceSuburb: 'Suburb',
+      LocationSuburb: 'Maple Lane',
+      StaleKidsStroke: 'kids weaving past on bikes',
+      StaleSchoolBusStroke: 'a school bus braking at the corner',
+      FlashbackId: 'fb-suburb-1',
+      FlashbackEra: 'Earlier that afternoon',
+      TitleSingleCall: 'Cross-Set Single Call',
+      TitleSingleCallCustom: 'Cross-Set Single Call Custom',
+      TitleTwoStep: 'Cross-Set Two Step',
+      TitleStaleAmbience: 'Same-Place Stale Ambience',
+    });
+    const defaults = new WorldDefaults();
+    const fantasySet = defaults.setByKey(crossSet.FantasySetKey);
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const singleCall = store.createCampaign({
+        title: crossSet.TitleSingleCall,
+        contentCeiling: ContentCeiling.Sensual,
+        worldDefault: suite.ModernSetKey,
+      });
+      const singleCallResult = store.copyWorldDefaults(singleCall.id, {
+        worldDefault: crossSet.FantasySetKey,
+        worldDefaultExplicit: true,
+      });
+      assert.equal(singleCallResult.updated, crossSet.ExpectedUpdatedAll);
+      assert.equal(singleCallResult.copied, crossSet.ExpectedCopiedFantasyExplicit);
+      assert.equal(singleCallResult.poolsCopied, crossSet.FantasyPoolCount);
+      assert.equal(WorldDefaults.poolsEqual(singleCallResult.campaign.streetLifePools, fantasySet.poolsFor(true)), true);
+      const singleEntries = store.listAllGlossaryEntries(singleCall.id);
+      assert.equal(singleEntries.some((entry) => entry.worldDefaultHeading === crossSet.MagicKey), true);
+      assert.equal(singleEntries.some((entry) => entry.worldDefaultHeading === suite.IntimacyKey), true);
+      for (const entry of singleEntries) {
+        if (entry.worldDefaultHeading !== suite.IntimacyKey) {
+          assert.equal(crossSet.SchoolPattern.test(entry.definition), false, entry.worldDefaultHeading);
+        }
+      }
+
+      const withCustom = store.createCampaign({
+        title: crossSet.TitleSingleCallCustom,
+        contentCeiling: ContentCeiling.Sensual,
+        worldDefault: suite.ModernSetKey,
+      });
+      const customTarget = store.listAllGlossaryEntries(withCustom.id)
+        .find((entry) => entry.worldDefaultHeading === suite.StrangersKey);
+      store.updateGlossaryEntry(withCustom.id, customTarget.id, { definition: suite.CustomStrangersDef });
+      const withCustomResult = store.copyWorldDefaults(withCustom.id, {
+        worldDefault: crossSet.FantasySetKey,
+        worldDefaultExplicit: true,
+      });
+      assert.equal(withCustomResult.updated, crossSet.ExpectedUpdatedWithCustom);
+      assert.equal(withCustomResult.copied, crossSet.ExpectedCopiedFantasyExplicit);
+      assert.equal(store.getGlossaryEntry(withCustom.id, customTarget.id).definition, suite.CustomStrangersDef);
+
+      const twoStep = store.createCampaign({
+        title: crossSet.TitleTwoStep,
+        contentCeiling: ContentCeiling.Sensual,
+        worldDefault: suite.ModernSetKey,
+      });
+      store.updateCampaign(twoStep.id, {
+        worldDefault: crossSet.FantasySetKey,
+        worldDefaultExplicit: true,
+      });
+      const twoStepResult = store.copyWorldDefaults(twoStep.id);
+      assert.equal(twoStepResult.poolsCopied, crossSet.FantasyPoolCount);
+      assert.equal(twoStepResult.updated, crossSet.ExpectedUpdatedAll);
+      assert.equal(twoStepResult.copied, crossSet.ExpectedCopiedFantasyExplicit);
+      assert.equal(WorldDefaults.poolsEqual(twoStepResult.campaign.streetLifePools, fantasySet.poolsFor(true)), true);
+      for (const pool of twoStepResult.campaign.streetLifePools) {
+        for (const line of pool.lines) {
+          assert.equal(crossSet.KidsBusPattern.test(line), false, line);
+        }
+      }
+
+      const staleAmbienceCampaign = store.createCampaign({
+        title: crossSet.TitleStaleAmbience,
+        contentCeiling: ContentCeiling.Sensual,
+        worldDefault: suite.ModernSetKey,
+        sceneState: {
+          location: crossSet.LocationSuburb,
+          setting: SceneSetting.Outdoors,
+          placeType: crossSet.PlaceSuburb,
+          dealtStreetLife: [crossSet.StaleKidsStroke, crossSet.StaleSchoolBusStroke],
+          ambienceDeck: [crossSet.StaleSchoolBusStroke],
+          lastTurnAmbience: [crossSet.StaleKidsStroke],
+          flashback: {
+            id: crossSet.FlashbackId,
+            mode: FlashbackMode.Private,
+            povCharacterId: null,
+            povName: suite.PlayerName,
+            eraLabel: crossSet.FlashbackEra,
+            startedAfterSeq: suite.Zero,
+            listenerIds: [],
+            suspendedScene: {
+              ...singleCall.sceneState,
+              location: crossSet.LocationSuburb,
+              setting: SceneSetting.Outdoors,
+              placeType: crossSet.PlaceSuburb,
+              dealtStreetLife: [crossSet.StaleKidsStroke],
+              ambienceDeck: [crossSet.StaleSchoolBusStroke],
+              lastTurnAmbience: [crossSet.StaleKidsStroke],
+            },
+            suspendedEncounterNpcs: [],
+          },
+        },
+      });
+      const upgradedAmbience = store.copyWorldDefaults(staleAmbienceCampaign.id, {
+        worldDefault: suite.ModernSetKey,
+        worldDefaultExplicit: true,
+      });
+      assert.equal(upgradedAmbience.poolsCopied, suite.ModernPoolCount);
+      assert.equal(upgradedAmbience.campaign.sceneState.placeType, crossSet.PlaceSuburb);
+      assert.deepEqual(upgradedAmbience.campaign.sceneState.dealtStreetLife, []);
+      assert.deepEqual(upgradedAmbience.campaign.sceneState.ambienceDeck, []);
+      assert.deepEqual(upgradedAmbience.campaign.sceneState.lastTurnAmbience, []);
+      assert.equal(upgradedAmbience.campaign.sceneState.flashback.suspendedScene.placeType, crossSet.PlaceSuburb);
+      assert.deepEqual(upgradedAmbience.campaign.sceneState.flashback.suspendedScene.dealtStreetLife, []);
+      assert.deepEqual(upgradedAmbience.campaign.sceneState.flashback.suspendedScene.ambienceDeck, []);
+      assert.deepEqual(upgradedAmbience.campaign.sceneState.flashback.suspendedScene.lastTurnAmbience, []);
+    } finally {
+      store.close();
+    }
+  });
 });

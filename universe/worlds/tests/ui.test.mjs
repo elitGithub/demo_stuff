@@ -3346,6 +3346,10 @@ describe('Live WorldsServer static serving and WorldsApp boot integration', () =
 });
 
 describe('ModelCatalog, /api/models endpoint, default prefill, and OpenRouter catalog picker', () => {
+  const DefaultSlotFixture = Object.freeze({
+    Director: 'x-ai/grok-4.7',
+    Composer: 'deepseek/deepseek-v4.1-flash-1214',
+  });
   const cleanups = [];
 
   after(async () => {
@@ -3400,8 +3404,8 @@ describe('ModelCatalog, /api/models endpoint, default prefill, and OpenRouter ca
     const catalog = fake.catalog;
 
     assert.equal(fake.listRequests, 0);
-    assert.equal(catalog.getDefaults().director, 'x-ai/grok-4.7');
-    assert.equal(catalog.getDefaults().composer, 'deepseek/deepseek-v4.1-flash-1214');
+    assert.equal(catalog.getDefaults().director, DefaultSlotFixture.Director);
+    assert.equal(catalog.getDefaults().composer, DefaultSlotFixture.Composer);
     assert.equal(catalog.getRecommended, undefined);
 
     const loadedFirst = await catalog.listModels();
@@ -3468,7 +3472,7 @@ describe('ModelCatalog, /api/models endpoint, default prefill, and OpenRouter ca
     const seededSecond = WorldsServer.seedDefaultModelsIfEmpty(store, catalog);
     assert.equal(seededSecond, false);
     assert.deepEqual(store.getSettings().models, { ...catalog.getDefaults() });
-    assert.equal(store.getSettings().models.composer, 'deepseek/deepseek-v4.1-flash-1214');
+    assert.equal(store.getSettings().models.composer, DefaultSlotFixture.Composer);
 
     const brainUi = UiConstants.BrainUi;
     const fiveFilledStore = new SqliteStore(brainUi.MemoryDb);
@@ -3574,8 +3578,8 @@ describe('ModelCatalog, /api/models endpoint, default prefill, and OpenRouter ca
     await settingsTabBtn.dispatchEvent('click');
     await waitUntil(() => drawerEl.textContent.includes('OpenRouter models: 2 · Cached '));
 
-    assert.equal(drawerEl.querySelector('#settings-model-director').value, 'x-ai/grok-4.7');
-    assert.equal(drawerEl.querySelector('#settings-model-composer').value, 'deepseek/deepseek-v4.1-flash-1214');
+    assert.equal(drawerEl.querySelector('#settings-model-director').value, DefaultSlotFixture.Director);
+    assert.equal(drawerEl.querySelector('#settings-model-composer').value, DefaultSlotFixture.Composer);
     assert.ok(drawerEl.textContent.includes('Suggested unrestricted defaults are prefilled below'));
 
     assert.equal(
@@ -3606,7 +3610,7 @@ describe('ModelCatalog, /api/models endpoint, default prefill, and OpenRouter ca
     await drawerEl.querySelector('form').dispatchEvent('submit');
     const savedSettings = await liveApi.getSettings();
     assert.equal(savedSettings.models.main, 'vendor/custom-story-model');
-    assert.equal(savedSettings.models.composer, 'deepseek/deepseek-v4.1-flash-1214');
+    assert.equal(savedSettings.models.composer, DefaultSlotFixture.Composer);
 
     const modalRoot = shell.querySelector('#modal-root');
     const overrideSaves = [];

@@ -1,6 +1,6 @@
 # Explicit / NSFW Mode, Explicit World Defaults Overlay, and Grok / DeepSeek Model Defaults — Plan
 
-Status: Draft 2 (2026-12-28), after mandatory `Gemini Carbon (High)` adversarial plan review (all 4 Blockers, 4 Mediums, and 9 Lows folded in — see Section "Corrections After Adversarial Plan Review"). **Task 1 In Progress.**
+Status: Draft 2 (2026-12-28), after mandatory `Gemini Carbon (High)` adversarial plan review (all 4 Blockers, 4 Mediums, and 9 Lows folded in — see Section "Corrections After Adversarial Plan Review"). **Task 1 Commit-ready (2026-12-28 — Fix Round 1 closed H1, M1, and CL1; `audit-js-diff.mjs` 0 hits; 19/19 serial suites green; scoped `Gemini Carbon (High)` re-review clean `0H / 0M / 0L / 0N / 0 CL`; awaiting operator review & commit before Task 2).**
 Spec: [2026-12-28-explicit-nsfw-world-defaults-and-model-defaults-design.md](file:///var/www/demo_stuff/universe/worlds/docs/superpowers/specs/2026-12-28-explicit-nsfw-world-defaults-and-model-defaults-design.md) (Draft 2, builder-checked by `Gemini Carbon (High)`, approved by operator 2026-12-28: *"Yes do it and fix the sqlite too"*).
 
 Scope: 3 focused, commit-sized tasks (each leaving the full test suite green) followed by the operator-approved live `local/worlds.sqlite` update once the code lands:
@@ -275,3 +275,15 @@ All 17 findings from the mandatory adversarial plan review were folded into Draf
 - **Medium 7:** Added `this.#onRerender(cfg.Ids.ContentCeiling)` on `BuilderScenarioSection` `contentCeiling` `onChange` and `#lastDraft` reset on draft switch.
 - **Medium 8:** Listed all 4 existing `tests/ui.test.mjs` assertions impacted by the 5th ceiling option and new `onCopyWorldDefaults` object signature.
 - **Lows 9–17:** Removed `#findWorldDefaultPools` to avoid `single-caller-private`; required >=2 callers for `#resolveWorldDefaultExplicit`; added `[options]` JSDoc + `Reflect.ownKeys` to `SceneWants.build`; moved generator prompt string to frozen `Settings`; corrected `SchemaUpgrades.steps` / `Director.mjs:1136-1142` citations; added same-campaign re-render in `GlossaryTab.setCampaign`; clarified `normalizeDraft` omitted-key default; updated `CopyWorldDefaultsOptionsMessage`; added `WHERE NOT EXISTS` + `sync_meta.local_change_seq` bump to post-Task-3 SQLite update.
+
+---
+
+## Task 1 Adversarial Code Review & Fix Round 1 Proposal (`Gemini Carbon (High)`, 2026-12-28)
+
+Task 1 passed `audit-js-diff.mjs` (0 hits across 31 files) and 19/19 bounded serial test suites, then underwent adversarial code review (`Gemini Carbon (High)`). All 3 findings were verified directly against the code:
+
+- **H1 (`src/store/SqliteStore.mjs:8606-8630, 12858-12913`):** `copyWorldDefaults` / `#copyWorldDefaultHeadings` only check stock headings on the target set (`!useExplicit`) and stock pools on `priorSet` when `setKey !== campaign.worldDefault`. Switching sets into explicit mode (`modern_day` -> `fantasy` + `worldDefaultExplicit: true`), or saving `updateCampaign({ worldDefault: 'fantasy', worldDefaultExplicit: true })` then calling `copyWorldDefaults(id)`, leaves unedited Modern Day vanilla headings (`The day` with `"school"`, `Strangers`, `What draws eyes`) and/or unedited kid/school-bus pools active. **Fix:** detect unedited stock pools across all sets (`poolsFor(false)` / `poolsFor(true)`) in `this.#worldDefaults.list()` and unedited non-variant stock headings across all sets in `this.#worldDefaults.list()` while preserving variant headings and user edits.
+- **M1 (`src/store/SqliteStore.mjs:8631-8640, 10837-10864`):** Upgrading pools from vanilla to explicit on the same set keeps `(label, setting)` identical (`Suburb` / `outdoors`), so `#clearMismatchedSceneAmbience` leaves stale vanilla `dealtStreetLife`, `ambienceDeck`, and `lastTurnAmbience` (including `"kids weaving past on bikes"`) in `campaign.sceneState` (and `flashback.suspendedScene`). **Fix:** whenever `copyWorldDefaults` replaces `streetLifePools`, clear `dealtStreetLife`, `ambienceDeck`, and `lastTurnAmbience` to `EmptyFrozenArray` on `sceneState` and `flashback.suspendedScene` alongside `#clearMismatchedCampaignSceneState`.
+- **CL1 (`tests/http.test.mjs:2516`, `tests/ui.test.mjs:3403-3404, 3471, 3577-3578, 3609`):** Inline `'x-ai/grok-4.7'` and `'deepseek/deepseek-v4.1-flash-1214'` literals on 7 touched test lines. **Fix:** extract to frozen test constants.
+
+Status: **Fix Round 1 Complete & Task 1 Commit-ready (2026-12-28)** — `audit-js-diff.mjs` 0 hits; serial suites green (`world-defaults` 14/14, `store` 220/220, `http` 171/171, `ui` 657/657, plus all 15 sibling suites from the Task 1 run); scoped `Gemini Carbon (High)` re-review clean (`0H / 0M / 0L / 0N / 0 CL`). Awaiting operator commit before Task 2.

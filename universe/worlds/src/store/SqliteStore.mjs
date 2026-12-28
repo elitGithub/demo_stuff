@@ -8614,22 +8614,16 @@ export class SqliteStore {
       const targetSet = this.#worldDefaults.setByKey(setKey);
       const targetPools = targetSet.poolsFor(useExplicit);
       if (targetPools.length > settings.ZeroValue) {
-        const priorSet = campaign.worldDefault === null ? null : this.#worldDefaults.setByKey(campaign.worldDefault);
-        const matchesOppositeStock = WorldDefaults.poolsEqual(
-          campaign.streetLifePools,
-          targetSet.poolsFor(!useExplicit),
+        const matchesAnyStockPools = this.#worldDefaults.list().some(
+          (candidateSet) =>
+            WorldDefaults.poolsEqual(campaign.streetLifePools, candidateSet.poolsFor(false)) ||
+            WorldDefaults.poolsEqual(campaign.streetLifePools, candidateSet.poolsFor(true)),
         );
-        const matchesPriorSetStock =
-          priorSet !== null &&
-          setKey !== campaign.worldDefault &&
-          (WorldDefaults.poolsEqual(campaign.streetLifePools, priorSet.poolsFor(false)) ||
-            WorldDefaults.poolsEqual(campaign.streetLifePools, priorSet.poolsFor(true)));
         const shouldReplacePools =
           campaign.streetLifePools.length === settings.ZeroValue ||
-          matchesOppositeStock ||
-          matchesPriorSetStock;
+          matchesAnyStockPools;
         if (shouldReplacePools && !WorldDefaults.poolsEqual(campaign.streetLifePools, targetPools)) {
-          const nextSceneState = this.#clearMismatchedCampaignSceneState(campaign.sceneState, targetPools);
+          const nextSceneState = this.#clearMismatchedCampaignSceneState(campaign.sceneState, targetPools, true);
           this.#db.prepare(settings.UpdateCampaignStreetLifePoolsSql).run(
             JSON.stringify(targetPools),
             JSON.stringify(nextSceneState),
@@ -10832,11 +10826,21 @@ export class SqliteStore {
   /**
    * @param {Record<string, unknown>} targetScene
    * @param {ReadonlyArray<WorldDefaultPool>} streetLifePools
+   * @param {boolean} [clearAllDecks]
    * @returns {Record<string, unknown>}
    */
-  #clearMismatchedSceneAmbience(targetScene, streetLifePools) {
+  #clearMismatchedSceneAmbience(targetScene, streetLifePools, clearAllDecks = false) {
+    const emptyList = SqliteStore.Settings.EmptyFrozenArray;
     if (targetScene.placeType === null || typeof targetScene.placeType !== SqliteStore.Settings.StringType) {
-      return targetScene;
+      if (!clearAllDecks) {
+        return targetScene;
+      }
+      return {
+        ...targetScene,
+        dealtStreetLife: emptyList,
+        ambienceDeck: emptyList,
+        lastTurnAmbience: emptyList,
+      };
     }
     const foldedPlaceType = targetScene.placeType.trim().toLowerCase();
     const matchedPool = streetLifePools.find(
@@ -10847,28 +10851,38 @@ export class SqliteStore {
       targetScene.setting !== null &&
       matchedPool.setting !== targetScene.setting;
     if (matchedPool !== null && !settingConflicts) {
-      return targetScene;
+      if (!clearAllDecks) {
+        return targetScene;
+      }
+      return {
+        ...targetScene,
+        dealtStreetLife: emptyList,
+        ambienceDeck: emptyList,
+        lastTurnAmbience: emptyList,
+      };
     }
     return {
       ...targetScene,
       placeType: null,
-      dealtStreetLife: SqliteStore.Settings.EmptyFrozenArray,
-      ambienceDeck: SqliteStore.Settings.EmptyFrozenArray,
-      lastTurnAmbience: SqliteStore.Settings.EmptyFrozenArray,
+      dealtStreetLife: emptyList,
+      ambienceDeck: emptyList,
+      lastTurnAmbience: emptyList,
     };
   }
 
   /**
    * @param {Record<string, unknown>} sceneState
    * @param {ReadonlyArray<WorldDefaultPool>} streetLifePools
+   * @param {boolean} [clearAllDecks]
    * @returns {Record<string, unknown>}
    */
-  #clearMismatchedCampaignSceneState(sceneState, streetLifePools) {
-    let nextSceneState = this.#clearMismatchedSceneAmbience(sceneState, streetLifePools);
+  #clearMismatchedCampaignSceneState(sceneState, streetLifePools, clearAllDecks = false) {
+    let nextSceneState = this.#clearMismatchedSceneAmbience(sceneState, streetLifePools, clearAllDecks);
     if (nextSceneState.flashback !== null && CharacterCard.isPlainObject(nextSceneState.flashback.suspendedScene)) {
       const nextSuspendedScene = this.#clearMismatchedSceneAmbience(
         nextSceneState.flashback.suspendedScene,
         streetLifePools,
+        clearAllDecks,
       );
       if (nextSuspendedScene !== nextSceneState.flashback.suspendedScene) {
         nextSceneState = {
@@ -12872,21 +12886,31 @@ export class SqliteStore {
     const updateDefinitionStmt = upgradeOppositeMode
       ? this.#db.prepare(settings.UpdateGlossaryDefinitionSql)
       : null;
+    const allWorldDefaultSets = upgradeOppositeMode ? this.#worldDefaults.list() : settings.EmptyFrozenArray;
     const now = upgradeOppositeMode ? new Date().toISOString() : null;
     for (const heading of targetHeadings) {
       const rowsForHeading = existingByHeading.get(heading.key);
       if (rowsForHeading !== undefined) {
         if (upgradeOppositeMode && heading.variants.length === settings.ZeroValue) {
-          const oppositeHeading = set.headingByKey(heading.key, !useExplicit);
-          if (oppositeHeading !== null && oppositeHeading.variants.length === settings.ZeroValue) {
-            const targetText = heading.textFor(variants[heading.key] ?? null);
-            const oppositeText = oppositeHeading.textFor(null);
-            if (targetText !== oppositeText) {
-              for (const existingRow of rowsForHeading) {
-                if (existingRow.definition === oppositeText) {
-                  updateDefinitionStmt.run(targetText, now, existingRow.id, campaignId);
-                  updated += settings.StepOne;
-                }
+          const targetText = heading.textFor(variants[heading.key] ?? null);
+          const stockDefinitions = new Set();
+          for (const candidateSet of allWorldDefaultSets) {
+            for (const candidateExplicit of [false, true]) {
+              const candidateHeading = candidateSet.headingByKey(heading.key, candidateExplicit);
+              if (
+                candidateHeading !== null &&
+                candidateHeading.variants.length === settings.ZeroValue &&
+                candidateHeading.text !== targetText
+              ) {
+                stockDefinitions.add(candidateHeading.text);
+              }
+            }
+          }
+          if (stockDefinitions.size > settings.ZeroValue) {
+            for (const existingRow of rowsForHeading) {
+              if (stockDefinitions.has(existingRow.definition)) {
+                updateDefinitionStmt.run(targetText, now, existingRow.id, campaignId);
+                updated += settings.StepOne;
               }
             }
           }

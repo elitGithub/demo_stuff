@@ -1,4 +1,5 @@
 import { AlertBanner } from './AlertBanner.mjs';
+import { CharacterCardSchema } from './CharacterCardSchema.mjs';
 
 export class LorebookSection {
   static #PageSize = 25;
@@ -7,12 +8,24 @@ export class LorebookSection {
   static #Zero = 0;
   static #Empty = '';
   static #StringType = 'string';
-  static #MaxAboutLength = 60;
-  static #SingleLineForbiddenPattern = /[\p{Cc}\p{Zl}\p{Zp}<>]/u;
+  static #MaxAboutLength = CharacterCardSchema.Limits.MaxLorebookAboutLength;
+  static #SingleLineForbiddenPattern = CharacterCardSchema.LorebookSingleLinePattern;
   static #EnterKey = 'Enter';
   static #AriaRequired = 'aria-required';
   static #AriaTrue = 'true';
   static #AriaFalse = 'false';
+  static #AllowedOptionKeys = Object.freeze(new Set([
+    'documentRef',
+    'api',
+    'campaignId',
+    'character',
+    'sectionId',
+    'requestRender',
+    'onChanged',
+    'isCurrent',
+    'isOpen',
+    'collapsible',
+  ]));
   static #AlertSource = Object.freeze({
     Form: 'form',
     Refresh: 'refresh',
@@ -56,18 +69,11 @@ export class LorebookSection {
   });
 
   static #Kinds = Object.freeze([
-    Object.freeze({ value: 'direction', label: 'Direction' }),
-    Object.freeze({ value: 'status', label: 'Status' }),
-    Object.freeze({ value: 'knowledge', label: 'Knowledge' }),
-    Object.freeze({ value: 'want', label: 'Want' }),
-    Object.freeze({ value: 'belief', label: 'Belief' }),
-    Object.freeze({ value: 'like', label: 'Like' }),
-    Object.freeze({ value: 'dislike', label: 'Dislike' }),
-    Object.freeze({ value: 'sexual_preference', label: 'Sexual preference' }),
-    Object.freeze({ value: 'trait', label: 'Trait' }),
-    Object.freeze({ value: 'habit', label: 'Habit' }),
-    Object.freeze({ value: 'ability', label: 'Ability' }),
-    Object.freeze({ value: 'other', label: 'Other' }),
+    Object.freeze({
+      value: LorebookSection.#KindValue.Direction,
+      label: CharacterCardSchema.LorebookKindLabels.direction,
+    }),
+    ...CharacterCardSchema.LorebookKinds,
   ]);
 
   static #AuthorLabels = Object.freeze({
@@ -136,6 +142,7 @@ export class LorebookSection {
 
   static #Errors = Object.freeze({
     Options: 'LorebookSection options must be a plain object.',
+    UnknownOptionPrefix: 'Unknown LorebookSection option: ',
     DocumentRef: 'documentRef is required.',
     Api: 'api client is required.',
     CampaignId: 'campaignId is required for a saved character.',
@@ -220,6 +227,7 @@ export class LorebookSection {
   #isCurrent;
   #element = null;
   #isRefreshing = false;
+  #collapsible;
   #isOpen;
   #phase = LorebookSection.#Phase.Idle;
   #loadError = '';
@@ -239,12 +247,17 @@ export class LorebookSection {
   #chain = Promise.resolve();
 
   /**
-   * @param {{documentRef: Document, api: object, campaignId?: string | null, character: {id: string} | null, sectionId: string, requestRender: (returnFocusId?: string, options?: {takeFocus?: boolean}) => void, onChanged: () => void, isCurrent: () => boolean, isOpen?: boolean}} options
+   * @param {{documentRef: Document, api: object, campaignId?: string | null, character?: {id: string} | null, sectionId: string, requestRender: (returnFocusId?: string, options?: {takeFocus?: boolean}) => void, onChanged: () => void, isCurrent: () => boolean, isOpen?: boolean, collapsible?: boolean}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
     if (options === null || typeof options !== 'object' || Array.isArray(options)) {
       throw new TypeError(LorebookSection.#Errors.Options);
+    }
+    for (const optionKey of Reflect.ownKeys(options)) {
+      if (!LorebookSection.#AllowedOptionKeys.has(optionKey)) {
+        throw new TypeError(`${LorebookSection.#Errors.UnknownOptionPrefix}${String(optionKey)}`);
+      }
     }
     const {
       documentRef,
@@ -256,6 +269,7 @@ export class LorebookSection {
       onChanged,
       isCurrent,
       isOpen = false,
+      collapsible = true,
     } = options;
     if (documentRef === null || typeof documentRef !== 'object') {
       throw new TypeError(LorebookSection.#Errors.DocumentRef);
@@ -286,7 +300,18 @@ export class LorebookSection {
     this.#requestRender = requestRender;
     this.#onChanged = onChanged;
     this.#isCurrent = isCurrent;
+    this.#collapsible = Boolean(collapsible);
     this.#isOpen = isOpen;
+  }
+
+  /**
+   * @returns {number | null}
+   */
+  getCurrentTotal() {
+    if (this.#phase !== LorebookSection.#Phase.Ready) {
+      return null;
+    }
+    return this.#lists[LorebookSection.#ListKey.Current].total;
   }
 
   /**
@@ -325,46 +350,48 @@ export class LorebookSection {
    */
   build() {
     const { Text, Css, Ids, KindValue, Kinds, Variant } = LorebookSection.#Parts;
-    const details = this.#documentRef.createElement('details');
-    details.id = this.#sectionId;
-    details.className = Css.Section;
-    if (this.#element !== null) {
+    if (this.#collapsible && this.#element !== null) {
       this.#isOpen = this.#element.open;
     }
-    this.#element = details;
-    details.open = this.#isOpen;
-    details.addEventListener('toggle', () => {
-      if (details !== this.#element) {
-        return;
-      }
-      this.#isOpen = details.open;
-      if (details.open) {
-        this.load();
-      }
-    });
+    const container = this.#documentRef.createElement(this.#collapsible ? 'details' : 'div');
+    container.id = this.#sectionId;
+    container.className = Css.Section;
+    this.#element = container;
+    if (this.#collapsible) {
+      container.open = this.#isOpen;
+      container.addEventListener('toggle', () => {
+        if (container !== this.#element) {
+          return;
+        }
+        this.#isOpen = container.open;
+        if (container.open) {
+          this.load();
+        }
+      });
+    }
 
-    const summary = this.#documentRef.createElement('summary');
-    summary.id = Ids.Summary;
-    summary.className = Css.SectionTitle;
-    summary.textContent = LorebookSection.#Title;
+    const heading = this.#documentRef.createElement(this.#collapsible ? 'summary' : 'h3');
+    heading.id = Ids.Summary;
+    heading.className = Css.SectionTitle;
+    heading.textContent = LorebookSection.#Title;
     const body = this.#documentRef.createElement('div');
     body.className = Css.SectionBody;
-    details.append(summary, body);
+    container.append(heading, body);
 
     if (this.#characterId === null) {
       body.append(this.#buildNote(Text.Unsaved));
-      return details;
+      return container;
     }
     if (this.#phase === LorebookSection.#Phase.Idle || this.#phase === LorebookSection.#Phase.Loading) {
       body.append(this.#buildNote(Text.Loading));
-      return details;
+      return container;
     }
     if (this.#phase === LorebookSection.#Phase.Failed) {
       body.append(
         this.#buildAlert(this.#loadError),
         this.#buildButton(Text.Retry, { id: Ids.Retry, onClick: () => this.#retry() }),
       );
-      return details;
+      return container;
     }
 
     const header = this.#documentRef.createElement('div');
@@ -564,7 +591,7 @@ export class LorebookSection {
         );
       }
     }
-    return details;
+    return container;
   }
 
   /**

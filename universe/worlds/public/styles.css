@@ -4349,30 +4349,6 @@ textarea.field-control {
   flex: 1 1 200px;
 }
 
-.character-template-editor {
-  gap: var(--space-4);
-}
-
-.ct-portrait-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3);
-  background-color: var(--bg-surface-elevated);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-}
-
-.ct-portrait-meta {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-  flex: 1 1 200px;
-  min-width: 0;
-}
-
 .ct-ai-bar {
   padding: var(--space-3);
   background-color: var(--bg-surface-elevated);
@@ -4381,12 +4357,6 @@ textarea.field-control {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-}
-
-.ct-fields-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-4);
 }
 
 .ct-field-header {
@@ -4913,19 +4883,6 @@ textarea.field-control {
 
 .builder-summary-error-pill {
   font-weight: 600;
-}
-
-.builder-portrait-preview {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.builder-card-groups {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
 }
 
 .builder-prose-counter {
@@ -6053,11 +6010,6 @@ textarea.field-control {
 @media (min-width: 900px) {
   .library-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .ct-fields-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
   }
 
   .builder-body,

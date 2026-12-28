@@ -1063,11 +1063,11 @@ export class WorldsApp {
           },
           onSaved: async (savedEntity, meta) => {
             if (meta?.sourceMode === CharacterEditorView.Mode.Builder) {
-              this.#builderView?.applyEditedCharacter(meta.draftTarget, savedEntity);
               this.#characterEditorView?.close();
               if (this.#activeWorkspaceView === WorldsApp.#WorkspaceView.CharacterEditor) {
                 this.#enterWorkspaceView(WorldsApp.#WorkspaceView.Builder, { resume: true });
               }
+              this.#builderView?.applyEditedCharacter(meta.draftTarget, savedEntity);
               return;
             }
             if (meta?.sourceMode === CharacterEditorView.Mode.Library) {
@@ -3961,7 +3961,7 @@ export class WorldsApp {
 
   /**
    * @param {string} targetView
-   * @param {{resume?: boolean, tab?: string | null, templateId?: string | null, characterTemplateId?: string | null, draftId?: string | null, onEnteredPlay?: (() => void) | null, campaign?: object | null, settings?: object | null, characters?: Array<object>, loadProtocol?: () => Promise<object>, loadDefaultProtocol?: (() => Promise<object>) | null, loadWorldDefaults?: (() => Promise<{sets: Array<object>}>) | null, sourceMode?: string, initialSection?: string, character?: object | null, castCharacters?: ReadonlyArray<object>, glossaryEntries?: ReadonlyArray<object>, presence?: string, showPresence?: boolean, bookHints?: Record<string, string> | null, modelCatalog?: object | null, modelCatalogLoading?: boolean, modelCatalogError?: string | null, onRefreshModels?: (() => Promise<void>) | null, onRelationshipsChanged?: (() => void) | null, draftTarget?: {kind: string, index: number | null, isNew: boolean}, characterDraft?: object | null, castNames?: ReadonlyArray<string>, worldContext?: object | null, campaignTitle?: string, modelOverride?: string | null, template?: object | null, defaultRole?: string}} [options]
+   * @param {{resume?: boolean, tab?: string | null, templateId?: string | null, characterTemplateId?: string | null, draftId?: string | null, onEnteredPlay?: (() => void) | null, campaign?: object | null, settings?: object | null, characters?: Array<object>, loadProtocol?: () => Promise<object>, loadDefaultProtocol?: (() => Promise<object>) | null, loadWorldDefaults?: (() => Promise<{sets: Array<object>}>) | null, sourceMode?: string, initialSection?: string, character?: object | null, castCharacters?: ReadonlyArray<object>, glossaryEntries?: ReadonlyArray<object>, presence?: string, showPresence?: boolean, bookHints?: Record<string, string> | null, modelCatalog?: object | null, modelCatalogLoading?: boolean, modelCatalogError?: string | null, onRefreshModels?: (() => Promise<void>) | null, onRelationshipsChanged?: (() => void) | null, draftTarget?: {kind: string, index: number | null, isNew: boolean}, characterDraft?: object | null, existingCast?: ReadonlyArray<object>, playerContext?: object | null, takenNames?: ReadonlyArray<string>, takenSlugs?: ReadonlyArray<string>, worldContext?: object | null, campaignTitle?: string, modelOverride?: string | null, template?: object | null, defaultRole?: string}} [options]
    * @returns {void}
    */
   #enterWorkspaceView(targetView, options = {}) {

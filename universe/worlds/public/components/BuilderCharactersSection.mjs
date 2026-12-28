@@ -192,9 +192,22 @@ export class BuilderCharactersSection {
     }),
     Errors: Object.freeze({
       Options: 'BuilderCharactersSection options must be a plain object.',
+      UnknownOptionPrefix: 'Unknown BuilderCharactersSection option: ',
+      CallbackInvalidPrefix: 'BuilderCharactersSection callback must be a function or null: ',
       Api: 'BuilderCharactersSection api instance is required.',
     }),
   });
+
+  static #AllowedOptionKeys = Object.freeze(new Set([
+    'documentRef',
+    'api',
+    'searchDebounceMs',
+    'onDraftMutated',
+    'onRerender',
+    'onAlert',
+    'onEditCharacter',
+    'isOpenCheck',
+  ]));
 
   #documentRef;
   #api;
@@ -226,6 +239,15 @@ export class BuilderCharactersSection {
     if (options === null || typeof options !== cfg.ValueType.Object || Array.isArray(options)) {
       throw new TypeError(cfg.Errors.Options);
     }
+    const prototype = Object.getPrototypeOf(options);
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw new TypeError(cfg.Errors.Options);
+    }
+    for (const optionKey of Reflect.ownKeys(options)) {
+      if (!BuilderCharactersSection.#AllowedOptionKeys.has(optionKey)) {
+        throw new TypeError(`${cfg.Errors.UnknownOptionPrefix}${String(optionKey)}`);
+      }
+    }
     const {
       documentRef = null,
       api,
@@ -239,21 +261,48 @@ export class BuilderCharactersSection {
     if (api === null || typeof api !== cfg.ValueType.Object) {
       throw new TypeError(cfg.Errors.Api);
     }
+    for (const [callbackName, callbackValue] of Object.entries({
+      onDraftMutated,
+      onRerender,
+      onAlert,
+      onEditCharacter,
+      isOpenCheck,
+    })) {
+      if (callbackValue !== null && typeof callbackValue !== cfg.ValueType.Function) {
+        throw new TypeError(`${cfg.Errors.CallbackInvalidPrefix}${callbackName}`);
+      }
+    }
     this.#documentRef = documentRef ?? (typeof document !== cfg.ValueType.Undefined ? document : null);
     this.#api = api;
     this.#searchDebounceMs = typeof searchDebounceMs === cfg.ValueType.Number && searchDebounceMs >= cfg.Zero
       ? searchDebounceMs
       : cfg.DefaultSearchDebounceMs;
-    this.#onDraftMutated = typeof onDraftMutated === cfg.ValueType.Function ? onDraftMutated : () => {};
-    this.#onRerender = typeof onRerender === cfg.ValueType.Function ? onRerender : () => {};
-    this.#onAlert = typeof onAlert === cfg.ValueType.Function ? onAlert : () => {};
-    this.#onEditCharacter = typeof onEditCharacter === cfg.ValueType.Function ? onEditCharacter : () => {};
-    this.#isOpenCheck = typeof isOpenCheck === cfg.ValueType.Function ? isOpenCheck : () => true;
+    this.#onDraftMutated = onDraftMutated ?? (() => {});
+    this.#onRerender = onRerender ?? (() => {});
+    this.#onAlert = onAlert ?? (() => {});
+    this.#onEditCharacter = onEditCharacter ?? (() => {});
+    this.#isOpenCheck = isOpenCheck ?? (() => true);
 
     this.#pickers = {
       [cfg.RolePlayer]: BuilderCharactersSection.#createPickerState(),
       [cfg.RoleCast]: BuilderCharactersSection.#createPickerState(),
     };
+  }
+
+  /**
+   * @param {unknown} rawList
+   * @returns {string}
+   */
+  static #joinNonEmptyStrings(rawList) {
+    const cfg = BuilderCharactersSection.Settings;
+    if (!Array.isArray(rawList)) {
+      return cfg.Empty;
+    }
+    return rawList
+      .filter((entry) => typeof entry === cfg.ValueType.String)
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > cfg.Zero)
+      .join(cfg.CommaSpace);
   }
 
   /**
@@ -515,6 +564,9 @@ export class BuilderCharactersSection {
               nextPlayer.aliasesText = Array.isArray(generated?.aliases)
                 ? generated.aliases.filter((aliasVal) => typeof aliasVal === cfg.ValueType.String).join(cfg.CommaSpace)
                 : cfg.Empty;
+              nextPlayer.knowledgeDomainsText = BuilderCharactersSection.#joinNonEmptyStrings(
+                generated?.knowledgeDomains,
+              );
               if (generated?.card !== null && typeof generated?.card === cfg.ValueType.Object) {
                 for (const fieldDef of BuilderDraftState.CardFieldDefs) {
                   if (typeof generated.card[fieldDef.name] === cfg.ValueType.String) {
@@ -850,6 +902,9 @@ export class BuilderCharactersSection {
               member.aliasesText = Array.isArray(generated?.aliases)
                 ? generated.aliases.filter((aliasVal) => typeof aliasVal === cfg.ValueType.String).join(cfg.CommaSpace)
                 : cfg.Empty;
+              member.knowledgeDomainsText = BuilderCharactersSection.#joinNonEmptyStrings(
+                generated?.knowledgeDomains,
+              );
               if (generated?.card !== null && typeof generated?.card === cfg.ValueType.Object) {
                 for (const fieldDef of BuilderDraftState.CardFieldDefs) {
                   if (typeof generated.card[fieldDef.name] === cfg.ValueType.String) {

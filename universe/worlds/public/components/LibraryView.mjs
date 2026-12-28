@@ -209,6 +209,8 @@ export class LibraryView {
     }),
     Errors: Object.freeze({
       Options: 'LibraryView options must be a plain object.',
+      UnknownOptionPrefix: 'Unknown LibraryView option: ',
+      OnOpenCharacterEditorInvalid: 'LibraryView onOpenCharacterEditor must be a function or null.',
       Container: 'LibraryView container element is required.',
       Api: 'LibraryView api instance is required.',
       ConfirmModal: 'LibraryView confirmModal instance is required.',
@@ -216,6 +218,16 @@ export class LibraryView {
       QueryControlChar: 'Search text must not contain control characters.',
     }),
   });
+
+  static #AllowedOptionKeys = Object.freeze(new Set([
+    'container',
+    'documentRef',
+    'api',
+    'confirmModal',
+    'onOpenCharacterEditor',
+    'searchDebounceMs',
+    'successAutoDismissMs',
+  ]));
 
   #container;
   #documentRef;
@@ -258,6 +270,15 @@ export class LibraryView {
     if (options === null || typeof options !== settings.ValueType.Object || Array.isArray(options)) {
       throw new TypeError(settings.Errors.Options);
     }
+    const prototype = Object.getPrototypeOf(options);
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw new TypeError(settings.Errors.Options);
+    }
+    for (const optionKey of Reflect.ownKeys(options)) {
+      if (!LibraryView.#AllowedOptionKeys.has(optionKey)) {
+        throw new TypeError(`${settings.Errors.UnknownOptionPrefix}${String(optionKey)}`);
+      }
+    }
     const {
       container,
       documentRef = null,
@@ -276,14 +297,18 @@ export class LibraryView {
     if (confirmModal === null || typeof confirmModal !== settings.ValueType.Object) {
       throw new TypeError(settings.Errors.ConfirmModal);
     }
+    if (
+      onOpenCharacterEditor !== null &&
+      typeof onOpenCharacterEditor !== settings.ValueType.Function
+    ) {
+      throw new TypeError(settings.Errors.OnOpenCharacterEditorInvalid);
+    }
 
     this.#container = container;
     this.#documentRef = documentRef ?? (typeof document !== settings.ValueType.Undefined ? document : null);
     this.#api = api;
     this.#confirmModal = confirmModal;
-    this.#onOpenCharacterEditor = typeof onOpenCharacterEditor === settings.ValueType.Function
-      ? onOpenCharacterEditor
-      : null;
+    this.#onOpenCharacterEditor = onOpenCharacterEditor;
     this.#searchDebounceMs = typeof searchDebounceMs === settings.ValueType.Number && searchDebounceMs >= settings.Zero
       ? searchDebounceMs
       : settings.DefaultSearchDebounceMs;

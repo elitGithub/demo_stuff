@@ -300,6 +300,7 @@ const Fixtures = Object.freeze({
     CastCardOne: '#builder-cast-card-1',
     CastEditZero: '#builder-cast-edit-0',
     CastRemoveZero: '#builder-cast-remove-0',
+    CastRemoveOne: '#builder-cast-remove-1',
     EditorNameInput: '#char-editor-name-input',
     EditorSlugInput: '#char-editor-slug-input',
     EditorPresentCheckbox: '#char-editor-present-checkbox',
@@ -2135,6 +2136,8 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       container.querySelector(`${Fixtures.Selector.PickCastPrefix}${Fixtures.CastTemplateIdNoAvatar}`).click();
       await waitUntil(() => container.querySelector(Fixtures.Selector.CastCardTwo) !== null);
       assert.equal(container.querySelector(Fixtures.Selector.CastCardTwo).querySelectorAll(Fixtures.Selector.ImgTag).length, Fixtures.Zero);
+
+      container.querySelector(Fixtures.Selector.CastRemoveOne).click();
 
       const crossRoleCast = container.querySelector(Fixtures.Selector.CastLibraryCrossRole);
       crossRoleCast.checked = true;
@@ -5670,6 +5673,7 @@ describe(ExplicitNsfwBuilderSuite.SuiteName, () => {
      * @param {string} url
      * @param {RequestInit} [init]
      * @returns {Promise<Response>}
+     * @throws {Error}
      */
     const fakeFetch = async (url, init = {}) => {
       const parsed = new URL(url, Fixtures.BaseOrigin);
@@ -5819,6 +5823,567 @@ describe(ExplicitNsfwBuilderSuite.SuiteName, () => {
         () => !root.querySelector(Fixtures.Selector.CharacterEditorView).classList.contains(Fixtures.HiddenClass) &&
           root.querySelector(Fixtures.Selector.EditorNameInput)?.value === suite.CastName,
       );
+    } finally {
+      app.destroy();
+    }
+  });
+
+  it('populates and persists generated knowledgeDomains across BuilderCharactersSection quick AI and CharacterEditorView Builder AI (M1)', async () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      PlayerName: 'Soren Gale',
+      PlayerSlug: 'soren',
+      PlayerDomainsRaw: Object.freeze(['  alchemy  ', '', ' navigation ']),
+      PlayerDomainsExpected: 'alchemy, navigation',
+      CastName: 'Kaelen Cross',
+      CastSlug: 'kaelen',
+      CastDomainsRaw: Object.freeze([' clockwork ', '   ', 'siegecraft']),
+      CastDomainsExpected: 'clockwork, siegecraft',
+      EditorName: 'Mirella Thorne',
+      EditorSlug: 'mirella',
+      EditorDomainsRaw: Object.freeze([' herbalism ', '', 'cartography']),
+      EditorDomainsExpected: 'herbalism, cartography',
+      ScenarioTitle: 'Brass Citadel',
+      Selector: Object.freeze({
+        PlayerAiToggle: '#builder-player-ai-toggle',
+        GeneratePlayerBtn: '#builder-generate-player-btn',
+        CastAiToggle: '#builder-cast-ai-toggle',
+        GenerateCastBtn: '#builder-generate-cast-btn',
+        EditorAiToggle: '#char-editor-ai-toggle-btn',
+        EditorAiGenerate: '#char-editor-ai-generate-btn',
+        EditorSectionRole: '#char-editor-section-btn-role',
+        EditorDomainsInput: '#char-knowledge-domains-input',
+        EditorSaveBtn: '#char-editor-save-btn',
+      }),
+    });
+
+    const { documentRef, createShellRoot } = createFakeDom();
+    const root = createShellRoot();
+    const playerHost = documentRef.createElement(Fixtures.Dom.HtmlDiv);
+    const castHost = documentRef.createElement(Fixtures.Dom.HtmlDiv);
+    const editorHost = root.querySelector(Fixtures.Selector.CharacterEditorView);
+    const modalRoot = root.querySelector(Fixtures.Selector.ModalRoot);
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+    const draft = BuilderDraftState.createEmptyDraft();
+    draft.scenario.title = suite.ScenarioTitle;
+
+    let sectionGenPlayerCalls = suite.Zero;
+    let sectionGenCastCalls = suite.Zero;
+    const mockApi = {
+      generatePlayer: async () => {
+        sectionGenPlayerCalls += suite.One;
+        return {
+          name: suite.PlayerName,
+          slug: suite.PlayerSlug,
+          aliases: [],
+          knowledgeDomains: [...suite.PlayerDomainsRaw],
+          card: BuilderDraftState.createEmptyCharacter().card,
+        };
+      },
+      generateCharacter: async () => {
+        sectionGenCastCalls += suite.One;
+        return {
+          name: suite.CastName,
+          slug: suite.CastSlug,
+          aliases: [],
+          knowledgeDomains: [...suite.CastDomainsRaw],
+          tier: BuilderDraftState.Tier.Main,
+          card: BuilderDraftState.createEmptyCharacter().card,
+        };
+      },
+    };
+
+    const charsSection = new BuilderCharactersSection({
+      documentRef,
+      api: mockApi,
+      onDraftMutated: () => {},
+      onRerender: () => {
+        charsSection.renderPlayer(playerHost, draft);
+        charsSection.renderCast(castHost, draft);
+      },
+      onAlert: () => {},
+      isOpenCheck: () => true,
+    });
+
+    charsSection.renderPlayer(playerHost, draft);
+    playerHost.querySelector(suite.Selector.PlayerAiToggle).click();
+    playerHost.querySelector(suite.Selector.GeneratePlayerBtn).click();
+    await waitUntil(() => sectionGenPlayerCalls === suite.One && draft.player.name === suite.PlayerName);
+    assert.equal(draft.player.knowledgeDomainsText, suite.PlayerDomainsExpected);
+
+    charsSection.renderCast(castHost, draft);
+    castHost.querySelector(suite.Selector.CastAiToggle).click();
+    castHost.querySelector(suite.Selector.GenerateCastBtn).click();
+    await waitUntil(() => sectionGenCastCalls === suite.One && draft.cast.length === suite.One);
+    assert.equal(draft.cast[suite.Zero].knowledgeDomainsText, suite.CastDomainsExpected);
+
+    let savedDraft = null;
+    const editorApi = {
+      generateCharacter: async () => ({
+        name: suite.EditorName,
+        slug: suite.EditorSlug,
+        aliases: [],
+        knowledgeDomains: [...suite.EditorDomainsRaw],
+        tier: BuilderDraftState.Tier.Main,
+        card: BuilderDraftState.createEmptyCharacter().card,
+      }),
+    };
+    const editor = new CharacterEditorView({
+      container: editorHost,
+      documentRef,
+      api: editorApi,
+      confirmModal,
+      onSaved: (entity) => {
+        savedDraft = entity;
+      },
+    });
+    try {
+      editor.open({
+        sourceMode: CharacterEditorView.Mode.Builder,
+        draftTarget: { kind: BuilderCharactersSection.Settings.RoleCast, index: null, isNew: true },
+        characterDraft: BuilderDraftState.createEmptyCharacter({ isPlayer: false }),
+        worldContext: BuilderDraftState.buildScenarioContext(draft),
+        campaignTitle: suite.ScenarioTitle,
+      });
+      editorHost.querySelector(suite.Selector.EditorAiToggle).click();
+      editorHost.querySelector(suite.Selector.EditorAiGenerate).click();
+      await waitUntil(() => editorHost.querySelector(Fixtures.Selector.EditorNameInput)?.value === suite.EditorName);
+
+      editorHost.querySelector(suite.Selector.EditorSectionRole).click();
+      assert.equal(
+        editorHost.querySelector(suite.Selector.EditorDomainsInput).value,
+        suite.EditorDomainsExpected,
+      );
+      editorHost.querySelector(suite.Selector.EditorSaveBtn).click();
+      await waitUntil(() => savedDraft !== null);
+      assert.equal(savedDraft.knowledgeDomainsText, suite.EditorDomainsExpected);
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it('forwards sibling cast and player context to Builder AI, deduplicates generated slugs, removes castNames, and blocks duplicate Builder Save names and slugs (M2)', async () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      UpdatedAtIso: '2026-12-28T00:00:00Z',
+      ScenarioTitle: 'Shattered Quay',
+      PlayerName: 'Rowan Vale',
+      PlayerSlug: 'rowan',
+      ExistingCastName: 'Lyra Vance',
+      ExistingCastSlug: 'lyra',
+      GeneratedTwinName: 'Lyra Twin',
+      ExpectedDedupSlug: 'lyra-2',
+      DuplicateNameVariant: '  LYRA VANCE  ',
+      UniqueSlug: 'lyra-unique',
+      UniqueName: 'Cassian Orlov',
+      DuplicatePlayerSlugVariant: 'ROWAN',
+      RegenFieldName: 'personalitySummary',
+      RegenFieldValue: 'Guarded and methodical under pressure.',
+      ExistingCastKey: 'existingCast',
+      AriaInvalidAttr: 'aria-invalid',
+      AriaTrue: 'true',
+      InvalidClass: 'is-invalid',
+      Selector: Object.freeze({
+        EditorAiToggle: '#char-editor-ai-toggle-btn',
+        EditorAiGenerate: '#char-editor-ai-generate-btn',
+        EditorSlugInput: '#char-editor-slug-input',
+        EditorSectionPersonality: '#char-editor-section-btn-personality',
+        EditorSectionRole: '#char-editor-section-btn-role',
+        EditorRegenPersonality: '#char-regen-personalitySummary',
+        EditorSaveBtn: '#char-editor-save-btn',
+        AlertDanger: '.inline-alert.is-danger',
+      }),
+    });
+
+    const { documentRef, createShellRoot } = createFakeDom();
+    const root = createShellRoot();
+    const builderContainer = root.querySelector(Fixtures.Selector.BuilderView);
+    const editorContainer = root.querySelector(Fixtures.Selector.CharacterEditorView);
+    const modalRoot = root.querySelector(Fixtures.Selector.ModalRoot);
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+
+    const seedDraft = BuilderDraftState.createEmptyDraft();
+    seedDraft.scenario.title = suite.ScenarioTitle;
+    seedDraft.playerIncluded = true;
+    seedDraft.player.name = suite.PlayerName;
+    seedDraft.player.slug = suite.PlayerSlug;
+    const existingMember = BuilderDraftState.createEmptyCharacter({ isPlayer: false });
+    existingMember.name = suite.ExistingCastName;
+    existingMember.slug = suite.ExistingCastSlug;
+    seedDraft.cast.push(existingMember);
+
+    const genCharPayloads = [];
+    const regenPayloads = [];
+    const savedEvents = [];
+    const openedPayloads = [];
+    let builderView = null;
+
+    const mockApi = {
+      listBuilderDrafts: async () => ({
+        items: [{ id: Fixtures.DraftIdOne, title: suite.ScenarioTitle, activeSection: BuilderDraftState.Section.Cast, updatedAt: suite.UpdatedAtIso }],
+        total: suite.One,
+        nextCursor: null,
+      }),
+      getBuilderDraft: async () => ({
+        draft: {
+          id: Fixtures.DraftIdOne,
+          title: suite.ScenarioTitle,
+          campaignType: seedDraft.campaignType,
+          activeSection: BuilderDraftState.Section.Cast,
+          draft: seedDraft,
+        },
+      }),
+      updateBuilderDraft: async (id, payload) => ({ draft: { id, ...payload } }),
+      getProtocolDefaults: async () => ({ groups: [] }),
+      generateCharacter: async (payload) => {
+        genCharPayloads.push(payload);
+        return {
+          name: suite.GeneratedTwinName,
+          slug: suite.ExistingCastSlug,
+          aliases: [],
+          tier: BuilderDraftState.Tier.Main,
+          card: BuilderDraftState.createEmptyCharacter().card,
+        };
+      },
+      regenerateCharacterField: async (payload) => {
+        regenPayloads.push(payload);
+        return {
+          fieldName: suite.RegenFieldName,
+          value: suite.RegenFieldValue,
+        };
+      },
+    };
+
+    const editor = new CharacterEditorView({
+      container: editorContainer,
+      documentRef,
+      api: mockApi,
+      confirmModal,
+      onSaved: (entity, meta) => {
+        savedEvents.push({ entity, meta });
+        builderView.applyEditedCharacter(meta.draftTarget, entity);
+      },
+    });
+
+    builderView = new BuilderView({
+      container: builderContainer,
+      documentRef,
+      storage: null,
+      api: mockApi,
+      confirmModal,
+      autoSaveDebounceMs: Fixtures.TimeoutMs,
+      onEditCharacter: (editorPayload) => {
+        openedPayloads.push(editorPayload);
+        editor.open({
+          sourceMode: CharacterEditorView.Mode.Builder,
+          ...editorPayload,
+        });
+      },
+    });
+
+    try {
+      assert.throws(
+        () => editor.open({
+          sourceMode: CharacterEditorView.Mode.Builder,
+          draftTarget: { kind: BuilderCharactersSection.Settings.RoleCast, index: null, isNew: true },
+          castNames: [suite.ExistingCastName],
+        }),
+        TypeError,
+      );
+
+      await builderView.open();
+      builderContainer.querySelector(Fixtures.Selector.CastAddBlankBtn).click();
+      assert.equal(openedPayloads.length, suite.One);
+      assert.equal(openedPayloads[suite.Zero].existingCast.length, suite.One);
+      assert.equal(openedPayloads[suite.Zero].existingCast[suite.Zero].name, suite.ExistingCastName);
+      assert.equal(openedPayloads[suite.Zero].playerContext.name, suite.PlayerName);
+
+      editorContainer.querySelector(suite.Selector.EditorAiToggle).click();
+      editorContainer.querySelector(suite.Selector.EditorAiGenerate).click();
+      await waitUntil(() => genCharPayloads.length === suite.One && editorContainer.querySelector(Fixtures.Selector.EditorNameInput)?.value === suite.GeneratedTwinName);
+
+      assert.equal(genCharPayloads[suite.Zero].player.name, suite.PlayerName);
+      assert.equal(genCharPayloads[suite.Zero].existingCast.length, suite.One);
+      assert.equal(genCharPayloads[suite.Zero].existingCast[suite.Zero].name, suite.ExistingCastName);
+      assert.equal(
+        editorContainer.querySelector(suite.Selector.EditorSlugInput).value,
+        suite.ExpectedDedupSlug,
+      );
+
+      editorContainer.querySelector(suite.Selector.EditorSectionPersonality).click();
+      editorContainer.querySelector(suite.Selector.EditorRegenPersonality).click();
+      await waitUntil(() => regenPayloads.length === suite.One);
+      assert.equal(regenPayloads[suite.Zero].player.name, suite.PlayerName);
+      assert.equal(Object.hasOwn(regenPayloads[suite.Zero], suite.ExistingCastKey), false);
+
+      editorContainer.querySelector(Fixtures.Selector.EditorSectionBasics).click();
+      const nameInput = editorContainer.querySelector(Fixtures.Selector.EditorNameInput);
+      const slugInput = editorContainer.querySelector(suite.Selector.EditorSlugInput);
+      nameInput.value = suite.DuplicateNameVariant;
+      nameInput.dispatchEvent({ type: Fixtures.InputEvent, target: nameInput });
+      slugInput.value = suite.UniqueSlug;
+      slugInput.dispatchEvent({ type: Fixtures.InputEvent, target: slugInput });
+      editorContainer.querySelector(suite.Selector.EditorSectionRole).click();
+      editorContainer.querySelector(suite.Selector.EditorSaveBtn).click();
+
+      assert.equal(savedEvents.length, suite.Zero);
+      const invalidNameInput = editorContainer.querySelector(Fixtures.Selector.EditorNameInput);
+      assert.ok(invalidNameInput !== null);
+      assert.equal(invalidNameInput.getAttribute(suite.AriaInvalidAttr), suite.AriaTrue);
+      assert.equal(invalidNameInput.classList.contains(suite.InvalidClass), true);
+      assert.ok(editorContainer.querySelector(suite.Selector.AlertDanger) !== null);
+      assert.equal(documentRef.activeElement, invalidNameInput);
+
+      invalidNameInput.value = suite.UniqueName;
+      invalidNameInput.dispatchEvent({ type: Fixtures.InputEvent, target: invalidNameInput });
+      const slugForDup = editorContainer.querySelector(suite.Selector.EditorSlugInput);
+      slugForDup.value = suite.DuplicatePlayerSlugVariant;
+      slugForDup.dispatchEvent({ type: Fixtures.InputEvent, target: slugForDup });
+      editorContainer.querySelector(suite.Selector.EditorSectionRole).click();
+      editorContainer.querySelector(suite.Selector.EditorSaveBtn).click();
+
+      assert.equal(savedEvents.length, suite.Zero);
+      const invalidSlugInput = editorContainer.querySelector(suite.Selector.EditorSlugInput);
+      assert.ok(invalidSlugInput !== null);
+      assert.equal(invalidSlugInput.getAttribute(suite.AriaInvalidAttr), suite.AriaTrue);
+      assert.equal(invalidSlugInput.classList.contains(suite.InvalidClass), true);
+      assert.ok(editorContainer.querySelector(suite.Selector.AlertDanger) !== null);
+      assert.equal(documentRef.activeElement, invalidSlugInput);
+
+      editor.close();
+      builderContainer.querySelector(Fixtures.Selector.CastEditZero).click();
+      assert.equal(openedPayloads.length, suite.Two);
+      assert.equal(openedPayloads[suite.One].existingCast.length, suite.Zero);
+      editorContainer.querySelector(suite.Selector.EditorSaveBtn).click();
+      await waitUntil(() => savedEvents.length === suite.One);
+      assert.equal(savedEvents[suite.Zero].entity.name, suite.ExistingCastName);
+    } finally {
+      editor.destroy();
+      await builderView.flushAndClose();
+      builderView.destroy();
+    }
+  });
+
+  it('rejects unknown string keys, symbol keys, non-plain options, and non-function callbacks in BuilderView and BuilderCharactersSection constructors (M3)', () => {
+    const suite = Object.freeze({
+      BadCallbackStr: 'not-a-function',
+      BadCallbackNum: 42,
+      UnknownValue: true,
+      SymbolDescription: 'unexpected-option',
+    });
+
+    const { documentRef, createShellRoot } = createFakeDom();
+    const root = createShellRoot();
+    const builderContainer = root.querySelector(Fixtures.Selector.BuilderView);
+    const modalRoot = root.querySelector(Fixtures.Selector.ModalRoot);
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+    const mockApi = {};
+    const extraSymbol = Symbol(suite.SymbolDescription);
+
+    assert.throws(
+      () => new BuilderView({
+        container: builderContainer,
+        documentRef,
+        api: mockApi,
+        confirmModal,
+        unknownOptionKey: suite.UnknownValue,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => new BuilderView({
+        container: builderContainer,
+        documentRef,
+        api: mockApi,
+        confirmModal,
+        [extraSymbol]: suite.UnknownValue,
+      }),
+      TypeError,
+    );
+    assert.throws(() => new BuilderView(new Date()), TypeError);
+    assert.throws(
+      () => new BuilderView({
+        container: builderContainer,
+        documentRef,
+        api: mockApi,
+        confirmModal,
+        onEditCharacter: suite.BadCallbackStr,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => new BuilderView({
+        container: builderContainer,
+        documentRef,
+        api: mockApi,
+        confirmModal,
+        getCatalog: suite.BadCallbackNum,
+      }),
+      TypeError,
+    );
+
+    assert.throws(
+      () => new BuilderCharactersSection({
+        documentRef,
+        api: mockApi,
+        unknownSectionKey: suite.UnknownValue,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => new BuilderCharactersSection({
+        documentRef,
+        api: mockApi,
+        [extraSymbol]: suite.UnknownValue,
+      }),
+      TypeError,
+    );
+    assert.throws(() => new BuilderCharactersSection(new Date()), TypeError);
+    assert.throws(
+      () => new BuilderCharactersSection({
+        documentRef,
+        api: mockApi,
+        onEditCharacter: suite.BadCallbackStr,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => new BuilderCharactersSection({
+        documentRef,
+        api: mockApi,
+        onDraftMutated: suite.BadCallbackNum,
+      }),
+      TypeError,
+    );
+  });
+
+  it('restores documentRef.activeElement to #builder-player-edit-btn and #builder-cast-edit-0 after WorldsApp Builder Save (L1)', async () => {
+    const suite = Object.freeze({
+      PlayerName: 'Alden Brooks',
+      CastName: 'Nadia Voss',
+      UpdatedCastName: 'Nadia Voss-Kerr',
+      DraftsCreateRoute: 'POST /api/builder-drafts',
+      DraftsUpdatePrefix: 'PUT /api/builder-drafts/',
+      Selector: Object.freeze({
+        SectionPlayerBtn: '#builder-section-btn-player',
+        PlayerIncludedCheckbox: '#builder-player-included-checkbox',
+        PlayerEditBtn: '#builder-player-edit-btn',
+      }),
+    });
+
+    const { documentRef, windowRef, createShellRoot } = createFakeDom();
+    const root = createShellRoot();
+    documentRef.body.append(root);
+
+    /**
+     * @param {string} url
+     * @param {RequestInit} [init]
+     * @returns {Promise<Response>}
+     * @throws {Error}
+     */
+    const fakeFetch = async (url, init = {}) => {
+      const parsed = new URL(url, Fixtures.BaseOrigin);
+      const method = init.method ?? Fixtures.Http.Get;
+      const route = `${method} ${parsed.pathname}`;
+
+      if (route === Fixtures.Http.HealthRoute) {
+        return jsonResponse(Fixtures.OkStatus, {
+          status: Fixtures.HealthStatusOk,
+          apiKeyConfigured: true,
+          sync: { mode: Fixtures.SyncModeLocalOnly, status: Fixtures.SyncModeLocalOnly },
+          dailySpend: { totalUsd: Fixtures.Zero, unpricedCount: Fixtures.Zero, callCount: Fixtures.Zero },
+        });
+      }
+      if (route === Fixtures.Http.SettingsRoute) {
+        return jsonResponse(Fixtures.OkStatus, {
+          models: { director: Fixtures.ModelDirector, composer: Fixtures.ModelComposer },
+          sceneStyles: SceneStyle.Defaults,
+          publicOdds: Fixtures.Ten,
+          privateOdds: Fixtures.Five,
+          scribeInterval: Fixtures.Five,
+          pedantEnabled: false,
+          dailyWarnUsd: null,
+          apiKey: { configured: true, source: Fixtures.ApiKeySourceEnv },
+        });
+      }
+      if (route === Fixtures.Http.ModelsRoute) {
+        return jsonResponse(Fixtures.OkStatus, { defaults: {}, openrouter: [], fetchedAt: null, stale: false, warning: null });
+      }
+      if (route === Fixtures.Http.CampaignsRoute) {
+        return jsonResponse(Fixtures.OkStatus, { items: [], total: Fixtures.Zero, nextCursor: null });
+      }
+      if (route === Fixtures.Http.ProtocolDefaultsRoute) {
+        return jsonResponse(Fixtures.OkStatus, { groups: [] });
+      }
+      if (route === `${Fixtures.Http.Get} ${Fixtures.Http.DraftsRoute.split(Fixtures.Space)[Fixtures.One]}`) {
+        return jsonResponse(Fixtures.OkStatus, { items: [], total: Fixtures.Zero, nextCursor: null });
+      }
+      if (route === suite.DraftsCreateRoute || route.startsWith(suite.DraftsUpdatePrefix)) {
+        const body = JSON.parse(init.body);
+        return jsonResponse(Fixtures.OkStatus, { draft: { id: Fixtures.DraftIdOne, ...body } });
+      }
+      return jsonResponse(Fixtures.OkStatus, {});
+    };
+
+    const api = new WorldsApi({ csrfToken: Fixtures.CsrfToken, fetchImpl: fakeFetch, documentRef });
+    const app = new WorldsApp({
+      api,
+      rootElement: root,
+      documentRef,
+      windowRef,
+      brainRefreshDebounceMs: Fixtures.Zero,
+      successAutoDismissMs: Fixtures.FastDebounceMs,
+    });
+
+    try {
+      await app.init();
+      root.querySelector(Fixtures.Selector.BuilderBtn).click();
+      await waitUntil(() => root.querySelector(Fixtures.Selector.ScenarioTitle) !== null);
+
+      root.querySelector(suite.Selector.SectionPlayerBtn).click();
+      const playerIncludeBox = root.querySelector(suite.Selector.PlayerIncludedCheckbox);
+      playerIncludeBox.checked = true;
+      playerIncludeBox.dispatchEvent({ type: Fixtures.ChangeEvent, target: playerIncludeBox });
+      root.querySelector(suite.Selector.PlayerEditBtn).click();
+      await waitUntil(() => !root.querySelector(Fixtures.Selector.CharacterEditorView).classList.contains(Fixtures.HiddenClass));
+      const playerNameInput = root.querySelector(Fixtures.Selector.EditorNameInput);
+      playerNameInput.value = suite.PlayerName;
+      playerNameInput.dispatchEvent({ type: Fixtures.InputEvent, target: playerNameInput });
+      const playerSaveBtn = root.querySelector(Fixtures.Selector.EditorSaveBtn);
+      playerSaveBtn.focus();
+      playerSaveBtn.click();
+
+      await waitUntil(() => !root.querySelector(Fixtures.Selector.BuilderView).classList.contains(Fixtures.HiddenClass));
+      assert.equal(root.querySelector(Fixtures.Selector.CharacterEditorView).classList.contains(Fixtures.HiddenClass), true);
+      assert.equal(documentRef.activeElement, root.querySelector(suite.Selector.PlayerEditBtn));
+
+      root.querySelector(Fixtures.Selector.SectionCastBtn).click();
+      root.querySelector(Fixtures.Selector.CastAddBlankBtn).click();
+      await waitUntil(() => !root.querySelector(Fixtures.Selector.CharacterEditorView).classList.contains(Fixtures.HiddenClass));
+      const castNameInput = root.querySelector(Fixtures.Selector.EditorNameInput);
+      castNameInput.value = suite.CastName;
+      castNameInput.dispatchEvent({ type: Fixtures.InputEvent, target: castNameInput });
+      const castSaveBtn = root.querySelector(Fixtures.Selector.EditorSaveBtn);
+      castSaveBtn.focus();
+      castSaveBtn.click();
+
+      await waitUntil(() => !root.querySelector(Fixtures.Selector.BuilderView).classList.contains(Fixtures.HiddenClass));
+      assert.equal(documentRef.activeElement, root.querySelector(Fixtures.Selector.CastEditZero));
+
+      root.querySelector(Fixtures.Selector.CastEditZero).click();
+      await waitUntil(() => !root.querySelector(Fixtures.Selector.CharacterEditorView).classList.contains(Fixtures.HiddenClass));
+      const editCastNameInput = root.querySelector(Fixtures.Selector.EditorNameInput);
+      editCastNameInput.value = suite.UpdatedCastName;
+      editCastNameInput.dispatchEvent({ type: Fixtures.InputEvent, target: editCastNameInput });
+      const editCastSaveBtn = root.querySelector(Fixtures.Selector.EditorSaveBtn);
+      editCastSaveBtn.focus();
+      editCastSaveBtn.click();
+
+      await waitUntil(() => !root.querySelector(Fixtures.Selector.BuilderView).classList.contains(Fixtures.HiddenClass));
+      assert.equal(documentRef.activeElement, root.querySelector(Fixtures.Selector.CastEditZero));
     } finally {
       app.destroy();
     }

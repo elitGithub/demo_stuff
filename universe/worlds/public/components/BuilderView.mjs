@@ -176,12 +176,33 @@ export class BuilderView {
     }),
     Errors: Object.freeze({
       Options: 'BuilderView options must be a plain object.',
+      UnknownOptionPrefix: 'Unknown BuilderView option: ',
+      CallbackInvalidPrefix: 'BuilderView callback must be a function or null: ',
       Container: 'BuilderView container element is required.',
       Api: 'BuilderView api instance is required.',
       ConfirmModal: 'BuilderView confirmModal instance is required.',
       DraftNotFound: 'Builder draft could not be found.',
     }),
   });
+
+  static #AllowedOptionKeys = Object.freeze(new Set([
+    'container',
+    'documentRef',
+    'windowRef',
+    'storage',
+    'api',
+    'confirmModal',
+    'getCatalog',
+    'getSettings',
+    'onCampaignCreated',
+    'onBackToPlay',
+    'onEditCharacter',
+    'autoSaveDebounceMs',
+    'searchDebounceMs',
+    'successAutoDismissMs',
+    'worldSection',
+    'openingSection',
+  ]));
 
   #container;
   #documentRef;
@@ -243,13 +264,22 @@ export class BuilderView {
   #statusDotEls = new Map();
 
   /**
-   * @param {{container: HTMLElement, documentRef?: Document | null, windowRef?: Window | object | null, storage?: Storage | null, api: object, confirmModal: object, getCatalog?: (() => object | null) | null, getSettings?: (() => object | null) | null, onCampaignCreated?: ((created: object) => void | Promise<void>) | null, onBackToPlay?: (() => void) | null, onEditCharacter?: ((payload: {draftTarget: {kind: string, index: number | null, isNew: boolean}, characterDraft: Record<string, unknown>, castNames: Array<string>, worldContext: Record<string, unknown>, campaignTitle: string, modelOverride: string | null}) => void) | null, autoSaveDebounceMs?: number, searchDebounceMs?: number, successAutoDismissMs?: number, worldSection?: object | null, openingSection?: object | null}} [options]
+   * @param {{container: HTMLElement, documentRef?: Document | null, windowRef?: Window | object | null, storage?: Storage | null, api: object, confirmModal: object, getCatalog?: (() => object | null) | null, getSettings?: (() => object | null) | null, onCampaignCreated?: ((created: object) => void | Promise<void>) | null, onBackToPlay?: (() => void) | null, onEditCharacter?: ((payload: {draftTarget: {kind: string, index: number | null, isNew: boolean}, characterDraft: Record<string, unknown>, existingCast: Array<Record<string, unknown>>, playerContext: Record<string, unknown> | null, takenNames: Array<string>, takenSlugs: Array<string>, worldContext: Record<string, unknown>, campaignTitle: string, modelOverride: string | null}) => void) | null, autoSaveDebounceMs?: number, searchDebounceMs?: number, successAutoDismissMs?: number, worldSection?: object | null, openingSection?: object | null}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
     const cfg = BuilderView.Settings;
     if (options === null || typeof options !== cfg.ValueType.Object || Array.isArray(options)) {
       throw new TypeError(cfg.Errors.Options);
+    }
+    const prototype = Object.getPrototypeOf(options);
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw new TypeError(cfg.Errors.Options);
+    }
+    for (const optionKey of Reflect.ownKeys(options)) {
+      if (!BuilderView.#AllowedOptionKeys.has(optionKey)) {
+        throw new TypeError(`${cfg.Errors.UnknownOptionPrefix}${String(optionKey)}`);
+      }
     }
     const {
       container,
@@ -278,16 +308,27 @@ export class BuilderView {
     if (confirmModal === null || typeof confirmModal !== cfg.ValueType.Object) {
       throw new TypeError(cfg.Errors.ConfirmModal);
     }
+    for (const [callbackName, callbackValue] of Object.entries({
+      getCatalog,
+      getSettings,
+      onCampaignCreated,
+      onBackToPlay,
+      onEditCharacter,
+    })) {
+      if (callbackValue !== null && typeof callbackValue !== cfg.ValueType.Function) {
+        throw new TypeError(`${cfg.Errors.CallbackInvalidPrefix}${callbackName}`);
+      }
+    }
 
     this.#container = container;
     this.#documentRef = documentRef ?? (typeof document !== cfg.ValueType.Undefined ? document : null);
     this.#api = api;
     this.#confirmModal = confirmModal;
-    this.#getCatalog = typeof getCatalog === cfg.ValueType.Function ? getCatalog : () => null;
-    this.#getSettings = typeof getSettings === cfg.ValueType.Function ? getSettings : () => null;
-    this.#onCampaignCreated = typeof onCampaignCreated === cfg.ValueType.Function ? onCampaignCreated : () => {};
-    this.#onBackToPlay = typeof onBackToPlay === cfg.ValueType.Function ? onBackToPlay : () => {};
-    this.#onEditCharacter = typeof onEditCharacter === cfg.ValueType.Function ? onEditCharacter : () => {};
+    this.#getCatalog = getCatalog ?? (() => null);
+    this.#getSettings = getSettings ?? (() => null);
+    this.#onCampaignCreated = onCampaignCreated ?? (() => {});
+    this.#onBackToPlay = onBackToPlay ?? (() => {});
+    this.#onEditCharacter = onEditCharacter ?? (() => {});
     this.#autoSaveDebounceMs = typeof autoSaveDebounceMs === cfg.ValueType.Number && autoSaveDebounceMs >= cfg.Zero
       ? autoSaveDebounceMs
       : cfg.DefaultAutoSaveDebounceMs;
@@ -338,14 +379,43 @@ export class BuilderView {
       searchDebounceMs: this.#searchDebounceMs,
       onEditCharacter: ({ kind, index, isNew, characterDraft }) => {
         const isPlayer = kind === BuilderCharactersSection.Settings.RolePlayer;
-        const castNames = this.#draft.cast
-          .map((member) => member.name.trim())
-          .filter((memberName) => memberName.length > cfg.Zero);
+        const excludeCastIndex = !isPlayer && !isNew && Number.isInteger(index) ? index : null;
+        const existingCast = BuilderDraftState.buildCastContext(this.#draft, excludeCastIndex);
+        const playerContext = !isPlayer ? BuilderDraftState.buildPlayerContext(this.#draft) : null;
+        const takenNames = [];
+        const takenSlugs = [];
+        if (!isPlayer && this.#draft.playerIncluded) {
+          const playerName = this.#draft.player.name.trim().toLowerCase();
+          if (playerName.length > cfg.Zero) {
+            takenNames.push(playerName);
+          }
+          const playerSlug = this.#draft.player.slug.trim().toLowerCase();
+          if (playerSlug.length > cfg.Zero) {
+            takenSlugs.push(playerSlug);
+          }
+        }
+        for (let castIdx = cfg.Zero; castIdx < this.#draft.cast.length; castIdx += cfg.One) {
+          if (castIdx === excludeCastIndex) {
+            continue;
+          }
+          const member = this.#draft.cast[castIdx];
+          const memberName = member.name.trim().toLowerCase();
+          if (memberName.length > cfg.Zero) {
+            takenNames.push(memberName);
+          }
+          const memberSlug = member.slug.trim().toLowerCase();
+          if (memberSlug.length > cfg.Zero) {
+            takenSlugs.push(memberSlug);
+          }
+        }
         const modelOverride = this.#draft.generatorModelOverride.trim();
         this.#onEditCharacter({
           draftTarget: { kind, index, isNew },
           characterDraft,
-          castNames,
+          existingCast,
+          playerContext,
+          takenNames,
+          takenSlugs,
           worldContext: BuilderDraftState.buildScenarioContext(this.#draft, {
             includeSecretPremise: isPlayer,
             includeProseSettings: false,
@@ -536,7 +606,7 @@ export class BuilderView {
     }
     this.#markDraftMutated();
     if (this.#isOpen) {
-      this.#keepRender(focusId);
+      this.#keepRender(focusId, { takeFocus: true });
     }
   }
 
@@ -1012,21 +1082,29 @@ export class BuilderView {
 
   /**
    * @param {string} [returnFocusId]
+   * @param {{takeFocus?: boolean}} [options]
    * @returns {void}
    */
-  #keepRender(returnFocusId = BuilderView.Settings.Empty) {
+  #keepRender(returnFocusId = BuilderView.Settings.Empty, { takeFocus = false } = {}) {
     if (this.#documentRef === null || this.#destroyed || !this.#isOpen) {
       return;
     }
+    const cfg = BuilderView.Settings;
     FocusKeeper.keep({
       documentRef: this.#documentRef,
       containerElement: this.#container,
-      scrollSelector: BuilderView.Settings.ScrollSelector,
+      scrollSelector: cfg.ScrollSelector,
       renderFn: () => {
         this.#render();
       },
       returnFocusId,
     });
+    if (takeFocus && returnFocusId.length > cfg.Zero) {
+      const targetEl = this.#container.querySelector(`#${returnFocusId}`);
+      if (targetEl !== null && typeof targetEl.focus === cfg.ValueType.Function) {
+        targetEl.focus({ preventScroll: true });
+      }
+    }
   }
 
   /**

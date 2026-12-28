@@ -4440,4 +4440,130 @@ describe('Task 4 — CharacterEditorView Library Mode, AvatarEditorModal Library
       editor.destroy();
     }
   });
+
+  it('populates and persists generated knowledgeDomains in CharacterEditorView Library AI generate (M1)', async () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      DivTag: 'div',
+      GeneratedId: 'char-tpl-ai-domains',
+      GeneratedName: 'Selene Ward',
+      GeneratedSlug: 'selene_ward',
+      RawDomains: Object.freeze(['  astronomy ', '', 'heraldry']),
+      ExpectedDomainsText: 'astronomy, heraldry',
+      ExpectedDomains: Object.freeze(['astronomy', 'heraldry']),
+      Selector: Object.freeze({
+        AiToggleBtn: '#char-editor-ai-toggle-btn',
+        AiGenerateBtn: '#char-editor-ai-generate-btn',
+        NameInput: '#char-editor-name-input',
+        SectionRoleBtn: '#char-editor-section-btn-role',
+        DomainsInput: '#char-knowledge-domains-input',
+      }),
+    });
+
+    const { documentRef } = createFakeDom();
+    const editorContainer = documentRef.createElement(suite.DivTag);
+    const createdPayloads = [];
+    const editor = new CharacterEditorView({
+      container: editorContainer,
+      documentRef,
+      api: {
+        listWorldTemplates: async () => ({ items: [], total: suite.Zero, nextCursor: null }),
+        generateCharacter: async () => ({
+          name: suite.GeneratedName,
+          slug: suite.GeneratedSlug,
+          aliases: [],
+          knowledgeDomains: [...suite.RawDomains],
+          tier: Task4Fixtures.TierMain,
+          card: CharacterCard.empty().toObject(),
+        }),
+        createCharacterTemplate: async (payload) => {
+          createdPayloads.push(payload);
+          return {
+            characterTemplate: {
+              id: suite.GeneratedId,
+              ...payload,
+              hasAvatar: false,
+              avatarUpdatedAt: null,
+              avatarPrompt: Fixtures.Empty,
+            },
+          };
+        },
+      },
+      confirmModal: { open: () => {}, isOpen: () => false },
+      onSaved: () => {},
+      onCancel: () => {},
+      onDeleted: () => {},
+    });
+
+    try {
+      editor.open({
+        sourceMode: CharacterEditorView.Mode.Library,
+        template: null,
+        defaultRole: Task4Fixtures.RoleCast,
+      });
+      editorContainer.querySelector(suite.Selector.AiToggleBtn).click();
+      editorContainer.querySelector(suite.Selector.AiGenerateBtn).click();
+      await waitUntil(() => editorContainer.querySelector(suite.Selector.NameInput)?.value === suite.GeneratedName);
+
+      editorContainer.querySelector(suite.Selector.SectionRoleBtn).click();
+      assert.equal(
+        editorContainer.querySelector(suite.Selector.DomainsInput).value,
+        suite.ExpectedDomainsText,
+      );
+      editorContainer.querySelector(Task4Fixtures.Selector.SaveBtn).click();
+      await waitUntil(() => createdPayloads.length === suite.One);
+      assert.deepEqual(createdPayloads[suite.Zero].knowledgeDomains, [...suite.ExpectedDomains]);
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it('rejects unknown string keys, symbol keys, non-plain options, and non-function callbacks in LibraryView constructor (M3)', () => {
+    const suite = Object.freeze({
+      DivTag: 'div',
+      BadCallback: 'not-a-function',
+      UnknownValue: true,
+      SymbolDescription: 'unexpected-library-option',
+    });
+
+    const { documentRef } = createFakeDom();
+    const libraryContainer = documentRef.createElement(suite.DivTag);
+    const modalRoot = documentRef.createElement(suite.DivTag);
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+    const mockApi = {};
+    const extraSymbol = Symbol(suite.SymbolDescription);
+
+    assert.throws(
+      () => new LibraryView({
+        container: libraryContainer,
+        documentRef,
+        api: mockApi,
+        confirmModal,
+        avatarEditorModal: {},
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => new LibraryView({
+        container: libraryContainer,
+        documentRef,
+        api: mockApi,
+        confirmModal,
+        [extraSymbol]: suite.UnknownValue,
+      }),
+      TypeError,
+    );
+    assert.throws(() => new LibraryView(new Date()), TypeError);
+    assert.throws(
+      () => new LibraryView({
+        container: libraryContainer,
+        documentRef,
+        api: mockApi,
+        confirmModal,
+        onOpenCharacterEditor: suite.BadCallback,
+      }),
+      TypeError,
+    );
+  });
 });

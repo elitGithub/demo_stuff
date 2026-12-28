@@ -87,7 +87,10 @@ export class CharacterEditorView {
     'initialSection',
     'draftTarget',
     'characterDraft',
-    'castNames',
+    'existingCast',
+    'playerContext',
+    'takenNames',
+    'takenSlugs',
     'worldContext',
     'campaignTitle',
     'modelOverride',
@@ -496,8 +499,10 @@ export class CharacterEditorView {
     NameTooLong: `Name must be ${CharacterCardSchema.Limits.MaxNameLength} characters or fewer.`,
     NameForbidden: 'Name must not contain <, >, or control characters.',
     NameReserved: 'Name "Narrator" is reserved.',
+    NameDuplicate: 'Character names must be unique across player and cast.',
     SlugInvalid: 'Slug must start with a-z or 0-9 and contain only a-z, 0-9, _, or - (max 48 chars).',
     SlugReserved: 'Slug "narrator" is reserved.',
+    SlugDuplicate: 'Character slug must be unique across player and cast.',
     TooManyAliases: `At most ${CharacterCardSchema.Limits.MaxAliases} aliases are allowed.`,
     AliasTooLong: `Each alias must be at most ${CharacterCardSchema.Limits.MaxAliasLength} characters.`,
     AliasForbidden: 'Aliases must not contain <, >, or control characters.',
@@ -900,7 +905,23 @@ export class CharacterEditorView {
   }
 
   /**
-   * @param {{sourceMode: string, initialSection?: string, campaign?: object, character?: object | null, castCharacters?: ReadonlyArray<object>, glossaryEntries?: ReadonlyArray<object>, presence?: string, showPresence?: boolean, bookHints?: Record<string, string> | null, modelCatalog?: object | null, modelCatalogLoading?: boolean, modelCatalogError?: string | null, onRefreshModels?: (() => Promise<void>) | null, onRelationshipsChanged?: (() => void) | null, draftTarget?: {kind: string, index: number | null, isNew: boolean}, characterDraft?: object | null, castNames?: ReadonlyArray<string>, worldContext?: object | null, campaignTitle?: string, modelOverride?: string | null, template?: object | null, defaultRole?: string}} [options]
+   * @param {unknown} rawList
+   * @returns {Set<string>}
+   */
+  static #normalizeLowerSet(rawList) {
+    if (!Array.isArray(rawList)) {
+      return new Set();
+    }
+    return new Set(
+      rawList
+        .filter((entry) => typeof entry === CharacterEditorView.#Type.String)
+        .map((entry) => entry.trim().toLowerCase())
+        .filter((entry) => entry.length > CharacterEditorView.#Numbers.Zero),
+    );
+  }
+
+  /**
+   * @param {{sourceMode: string, initialSection?: string, campaign?: object, character?: object | null, castCharacters?: ReadonlyArray<object>, glossaryEntries?: ReadonlyArray<object>, presence?: string, showPresence?: boolean, bookHints?: Record<string, string> | null, modelCatalog?: object | null, modelCatalogLoading?: boolean, modelCatalogError?: string | null, onRefreshModels?: (() => Promise<void>) | null, onRelationshipsChanged?: (() => void) | null, draftTarget?: {kind: string, index: number | null, isNew: boolean}, characterDraft?: object | null, existingCast?: ReadonlyArray<object>, playerContext?: object | null, takenNames?: ReadonlyArray<string>, takenSlugs?: ReadonlyArray<string>, worldContext?: object | null, campaignTitle?: string, modelOverride?: string | null, template?: object | null, defaultRole?: string}} [options]
    * @returns {void}
    * @throws {TypeError}
    */
@@ -975,7 +996,10 @@ export class CharacterEditorView {
         sourceTemplateId: null,
         castCharacters: Array.isArray(castCharacters) ? [...castCharacters] : [],
         glossaryEntries: Array.isArray(glossaryEntries) ? [...glossaryEntries] : [],
-        castNames: [],
+        existingCast: [],
+        playerContext: null,
+        takenNames: new Set(),
+        takenSlugs: new Set(),
         worldContext: null,
         builderModelOverride: CharacterEditorView.#Copy.Empty,
         presence: CharacterEditorView.#normalizePresence(presence),
@@ -1040,7 +1064,10 @@ export class CharacterEditorView {
       const {
         draftTarget,
         characterDraft = null,
-        castNames = [],
+        existingCast = [],
+        playerContext = null,
+        takenNames = [],
+        takenSlugs = [],
         worldContext = null,
         campaignTitle = CharacterEditorView.#Copy.Empty,
         modelOverride = null,
@@ -1135,7 +1162,12 @@ export class CharacterEditorView {
           : null,
         castCharacters: [],
         glossaryEntries: [],
-        castNames: Array.isArray(castNames) ? [...castNames] : [],
+        existingCast: Array.isArray(existingCast) ? [...existingCast] : [],
+        playerContext: playerContext !== null && typeof playerContext === CharacterEditorView.#Type.Object && !Array.isArray(playerContext)
+          ? playerContext
+          : null,
+        takenNames: CharacterEditorView.#normalizeLowerSet(takenNames),
+        takenSlugs: CharacterEditorView.#normalizeLowerSet(takenSlugs),
         worldContext: worldContext !== null && typeof worldContext === CharacterEditorView.#Type.Object
           ? worldContext
           : null,
@@ -1215,7 +1247,10 @@ export class CharacterEditorView {
       sourceTemplateId: null,
       castCharacters: [],
       glossaryEntries: [],
-      castNames: [],
+      existingCast: [],
+      playerContext: null,
+      takenNames: new Set(),
+      takenSlugs: new Set(),
       worldContext: null,
       builderModelOverride: CharacterEditorView.#Copy.Empty,
       presence: CharacterCardSchema.Presence.Absent,
@@ -2037,8 +2072,13 @@ export class CharacterEditorView {
         fieldName,
         guidance: state.aiConcept.trim(),
       };
-      if (state.sourceMode === CharacterEditorView.Mode.Builder && state.builderModelOverride.length > CharacterEditorView.#Numbers.Zero) {
-        payload.modelOverride = state.builderModelOverride;
+      if (state.sourceMode === CharacterEditorView.Mode.Builder) {
+        if (!state.values.isPlayer) {
+          payload.player = state.playerContext;
+        }
+        if (state.builderModelOverride.length > CharacterEditorView.#Numbers.Zero) {
+          payload.modelOverride = state.builderModelOverride;
+        }
       }
       const result = await this.#api.regenerateCharacterField(payload, { signal: controller.signal });
       if (
@@ -3076,6 +3116,10 @@ export class CharacterEditorView {
                       concept: state.aiConcept.trim(),
                       tier: state.values.tier,
                     };
+                if (isBuilder && !isPlayer) {
+                  genPayload.player = state.playerContext;
+                  genPayload.existingCast = state.existingCast;
+                }
                 if (isBuilder && state.builderModelOverride.length > CharacterEditorView.#Numbers.Zero) {
                   genPayload.modelOverride = state.builderModelOverride;
                 }
@@ -3096,14 +3140,29 @@ export class CharacterEditorView {
                     if (isLibrary && state.values.label.trim().length === CharacterEditorView.#Numbers.Zero) {
                       state.values.label = generated.name.trim();
                     }
-                    if (isBuilder && !state.slugManuallyEdited) {
-                      state.values.slug = CharacterEditorView.#autoSlugify(state.values.name);
+                  }
+                  if (isBuilder && !state.slugManuallyEdited) {
+                    const rawGeneratedSlug = typeof generated.slug === CharacterEditorView.#Type.String &&
+                      generated.slug.trim().length > CharacterEditorView.#Numbers.Zero
+                      ? generated.slug.trim()
+                      : state.values.name.trim();
+                    if (rawGeneratedSlug.length > CharacterEditorView.#Numbers.Zero) {
+                      state.values.slug = BuilderDraftState.deduplicateSlug(rawGeneratedSlug, state.takenSlugs);
                     }
                   }
                   if (Array.isArray(generated.aliases)) {
                     state.values.aliasesText = generated.aliases
                       .filter((alias) => typeof alias === CharacterEditorView.#Type.String && alias.trim().length > CharacterEditorView.#Numbers.Zero)
                       .join(CharacterEditorView.#Copy.CommaSpace);
+                  }
+                  if (Array.isArray(generated.knowledgeDomains)) {
+                    const importedDomains = generated.knowledgeDomains
+                      .filter((domain) => typeof domain === CharacterEditorView.#Type.String)
+                      .map((domain) => domain.trim())
+                      .filter((domain) => domain.length > CharacterEditorView.#Numbers.Zero);
+                    if (importedDomains.length > CharacterEditorView.#Numbers.Zero) {
+                      state.values.knowledgeDomainsText = importedDomains.join(CharacterEditorView.#Copy.CommaSpace);
+                    }
                   }
                   if (generated.card !== null && typeof generated.card === CharacterEditorView.#Type.Object) {
                     for (const fieldName of CharacterCardSchema.TemplateTextFieldNames) {
@@ -4505,6 +4564,12 @@ export class CharacterEditorView {
                   CharacterEditorView.#Ids.NameInput,
                   CharacterEditorView.#Errors.NameReserved,
                 );
+              } else if (isBuilder && state.takenNames.has(nameCheck.value.toLowerCase())) {
+                recordInvalid(
+                  CharacterEditorView.Section.Basics,
+                  CharacterEditorView.#Ids.NameInput,
+                  CharacterEditorView.#Errors.NameDuplicate,
+                );
               }
             }
 
@@ -4522,6 +4587,12 @@ export class CharacterEditorView {
                   CharacterEditorView.Section.Basics,
                   CharacterEditorView.#Ids.SlugInput,
                   CharacterEditorView.#Errors.SlugReserved,
+                );
+              } else if (isBuilder && state.takenSlugs.has(normalizedSlug)) {
+                recordInvalid(
+                  CharacterEditorView.Section.Basics,
+                  CharacterEditorView.#Ids.SlugInput,
+                  CharacterEditorView.#Errors.SlugDuplicate,
                 );
               }
             }

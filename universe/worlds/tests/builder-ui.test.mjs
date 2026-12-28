@@ -5163,3 +5163,93 @@ describe('Ambience cadence & Explicit (world-driven) UI (Builder)', () => {
     }
   });
 });
+
+describe('uncapped builder group size inputs and validation', () => {
+  const GroupSuite = Object.freeze({
+    SelectorGroupMin: '#builder-group-min',
+    SelectorGroupMax: '#builder-group-max',
+    MaxAttr: 'max',
+    Title: 'Crowd Test',
+    Premise: 'An uncapped crowd test premise.',
+    Location: 'Grand Plaza',
+    MinValidText: '25',
+    MaxValidText: '3000',
+    MinValidNum: 25,
+    MaxValidNum: 3000,
+    ZeroText: '0',
+    DecimalText: '2.5',
+    FiftyText: '50',
+    FortyNineText: '49',
+    GroupMinId: 'builder-group-min',
+    GroupMaxId: 'builder-group-max',
+  });
+
+  it('omits max attribute on BuilderWorldSection group size inputs and validates uncapped ranges', () => {
+    const { documentRef, createShellRoot } = createFakeDom();
+    const root = createShellRoot();
+    const container = root.querySelector(Fixtures.Selector.BuilderView);
+    const draft = BuilderDraftState.createEmptyDraft({
+      campaignType: BuilderDraftState.CampaignType.Solo,
+    });
+    draft.scenario.title = GroupSuite.Title;
+    draft.scenario.premise = GroupSuite.Premise;
+    draft.opening.location = GroupSuite.Location;
+
+    const section = new BuilderWorldSection({
+      documentRef,
+      api: {
+        getProtocolDefaults: async () => ({ groups: [] }),
+      },
+      onDraftMutated: () => {},
+      onRerender: () => {
+        section.render(container, draft);
+      },
+      onAlert: () => {},
+      isOpen: () => true,
+    });
+    try {
+      section.render(container, draft);
+      const minInput = container.querySelector(GroupSuite.SelectorGroupMin);
+      const maxInput = container.querySelector(GroupSuite.SelectorGroupMax);
+      assert.notEqual(minInput, null);
+      assert.notEqual(maxInput, null);
+      assert.equal(minInput.getAttribute(GroupSuite.MaxAttr), null);
+      assert.equal(maxInput.getAttribute(GroupSuite.MaxAttr), null);
+
+      minInput.value = GroupSuite.MinValidText;
+      minInput.dispatchEvent({ type: Fixtures.InputEvent, target: minInput });
+      maxInput.value = GroupSuite.MaxValidText;
+      maxInput.dispatchEvent({ type: Fixtures.InputEvent, target: maxInput });
+
+      const validErrors = BuilderDraftState.validateFullDraft(draft).errors.filter(
+        (err) => err.fieldId === GroupSuite.GroupMinId || err.fieldId === GroupSuite.GroupMaxId,
+      );
+      assert.deepEqual(validErrors, []);
+      const payload = BuilderDraftState.toWizardPayload(draft);
+      assert.equal(payload.encounterConfig.groupSizeMin, GroupSuite.MinValidNum);
+      assert.equal(payload.encounterConfig.groupSizeMax, GroupSuite.MaxValidNum);
+
+      draft.world.encounterConfig.groupSizeMin = GroupSuite.ZeroText;
+      draft.world.encounterConfig.groupSizeMax = GroupSuite.MaxValidText;
+      assert.equal(
+        BuilderDraftState.validateFullDraft(draft).errors.some((err) => err.fieldId === GroupSuite.GroupMinId),
+        true,
+      );
+
+      draft.world.encounterConfig.groupSizeMin = GroupSuite.DecimalText;
+      assert.equal(
+        BuilderDraftState.validateFullDraft(draft).errors.some((err) => err.fieldId === GroupSuite.GroupMinId),
+        true,
+      );
+
+      draft.world.encounterConfig.groupSizeMin = GroupSuite.FiftyText;
+      draft.world.encounterConfig.groupSizeMax = GroupSuite.FortyNineText;
+      assert.equal(
+        BuilderDraftState.validateFullDraft(draft).errors.some((err) => err.fieldId === GroupSuite.GroupMaxId),
+        true,
+      );
+    } finally {
+      section.destroy();
+    }
+  });
+});

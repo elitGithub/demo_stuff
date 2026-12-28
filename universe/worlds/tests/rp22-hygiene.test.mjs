@@ -126,12 +126,7 @@ const Fixture = Object.freeze({
   SpendQuerySql: 'SELECT id, stage, turn_id FROM spend_log ORDER BY rowid ASC',
   DirectionLengthShort: 'short',
   EmptyRollObject: Object.freeze({
-    triggered: false,
-    forced: false,
-    targetKind: null,
-    stance: null,
-    plausibilityRequired: false,
-    slots: Object.freeze([]),
+    ...TurnEngine.Settings.InertSoloEncounterRoll,
     category: null,
     targetSlug: null,
   }),

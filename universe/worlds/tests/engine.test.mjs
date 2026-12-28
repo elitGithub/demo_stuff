@@ -757,14 +757,7 @@ const TURN_SIZE_SUITE = Object.freeze({
   TurnInput: 'I lean back and watch the hearth.',
   MissText: 'Just some prose without any tags.',
   EmptyText: '',
-  IdleEncounterRoll: Object.freeze({
-    triggered: false,
-    forced: false,
-    plausibilityRequired: false,
-    targetKind: null,
-    stance: null,
-    slots: Object.freeze([]),
-  }),
+  IdleEncounterRoll: TurnEngine.Settings.InertSoloEncounterRoll,
   SizedReply: [
     '<scene changed="no">Oak Bedroom | day 1 | Evening | private</scene>',
     '<npc_add handle="peddler" name="Peddler" species="human">Patched vest.</npc_add>',
@@ -23530,6 +23523,8 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
       targetKind: null,
       stance: null,
       slots: Object.freeze([]),
+      groupCount: 0,
+      additionalCount: 0,
     }),
     WantLines: Object.freeze([
       Object.freeze({ slug: 'lize', text: 'Keep the receipt hidden.' }),

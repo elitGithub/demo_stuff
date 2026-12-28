@@ -26,6 +26,8 @@ export const EncounterRoller = Object.freeze({
       Object.freeze({ label: 'chatter', weight: 1 }),
     ]),
     Zero: 0,
+    One: 1,
+    MaxProfiledSlots: 12,
     ResolveOptionsError: 'resolveOdds options must be a plain object.',
   }),
 
@@ -254,7 +256,7 @@ export const EncounterRoller = Object.freeze({
 
   /**
    * @param {{mode: string, sceneType: string, publicOdds: number, privateOdds: number, encounterConfig?: EncounterConfig | Record<string, unknown>, busyLevel?: string | null, setting?: string | null, timeLabel?: string | null, random?: () => number}} [options]
-   * @returns {Readonly<{triggered: boolean, forced: boolean, plausibilityRequired: boolean, targetKind: 'stranger' | null, stance: string | null, slots: ReadonlyArray<Readonly<{index: number, species: string | null, gender: string | null, ageBracket: string | null}>>}>}
+   * @returns {Readonly<{triggered: boolean, forced: boolean, plausibilityRequired: boolean, targetKind: 'stranger' | null, stance: string | null, slots: ReadonlyArray<Readonly<{index: number, species: string | null, gender: string | null, ageBracket: string | null}>>, groupCount: number, additionalCount: number}>}
    * @throws {TypeError | RangeError}
    */
   rollSoloEncounter(options = {}) {
@@ -304,6 +306,8 @@ export const EncounterRoller = Object.freeze({
         targetKind: null,
         stance: null,
         slots: Object.freeze([]),
+        groupCount: EncounterRoller.Settings.Zero,
+        additionalCount: EncounterRoller.Settings.Zero,
       });
     }
 
@@ -316,12 +320,19 @@ export const EncounterRoller = Object.freeze({
           targetKind: null,
           stance: null,
           slots: Object.freeze([]),
+          groupCount: EncounterRoller.Settings.Zero,
+          additionalCount: EncounterRoller.Settings.Zero,
         });
       }
     }
 
-    const groupSpan = normalizedConfig.groupSizeMax - normalizedConfig.groupSizeMin + 1;
-    const groupCount = normalizedConfig.groupSizeMin + Math.floor(EncounterRoller.rollUnit(random) * groupSpan);
+    const groupSpan = normalizedConfig.groupSizeMax - normalizedConfig.groupSizeMin + EncounterRoller.Settings.One;
+    const groupCount = Math.min(
+      normalizedConfig.groupSizeMax,
+      normalizedConfig.groupSizeMin + Math.floor(EncounterRoller.rollUnit(random) * groupSpan),
+    );
+    const profiledCount = Math.min(groupCount, EncounterRoller.Settings.MaxProfiledSlots);
+    const additionalCount = groupCount - profiledCount;
     let stance;
     if (normalizedConfig.forcedRelation.length > 0) {
       stance = normalizedConfig.forcedRelation;
@@ -341,7 +352,11 @@ export const EncounterRoller = Object.freeze({
     }
 
     const slots = [];
-    for (let slotIndex = 1; slotIndex <= groupCount; slotIndex += 1) {
+    for (
+      let slotIndex = EncounterRoller.Settings.One;
+      slotIndex <= profiledCount;
+      slotIndex += EncounterRoller.Settings.One
+    ) {
       const species = EncounterRoller.pickWeighted(normalizedConfig.species, random);
       const gender = EncounterRoller.pickWeighted(normalizedConfig.genders, random);
       const ageBracket = EncounterRoller.pickWeighted(normalizedConfig.ageBrackets, random);
@@ -362,6 +377,8 @@ export const EncounterRoller = Object.freeze({
       targetKind: EncounterRoller.Settings.TargetKindStranger,
       stance,
       slots: Object.freeze(slots),
+      groupCount,
+      additionalCount,
     });
   },
 });

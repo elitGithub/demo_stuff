@@ -11,7 +11,6 @@ export class EncounterConfig {
     MinTableOdds: 0,
     MaxTableOdds: 10000,
     MinGroupSize: 1,
-    MaxGroupSize: 12,
     DefaultGroupSizeMin: 1,
     DefaultGroupSizeMax: 3,
     MaxRegionNotesLength: 1000,
@@ -147,23 +146,21 @@ export class EncounterConfig {
 
     const groupSizeMin = raw.groupSizeMin === undefined ? settings.DefaultGroupSizeMin : raw.groupSizeMin;
     if (
-      !Number.isInteger(groupSizeMin) ||
-      groupSizeMin < settings.MinGroupSize ||
-      groupSizeMin > settings.MaxGroupSize
+      !Number.isSafeInteger(groupSizeMin) ||
+      groupSizeMin < settings.MinGroupSize
     ) {
       throw new RangeError(
-        `encounterConfig.groupSizeMin must be an integer from ${settings.MinGroupSize} to ${settings.MaxGroupSize}.`,
+        `encounterConfig.groupSizeMin must be a whole integer of at least ${settings.MinGroupSize}.`,
       );
     }
 
     const groupSizeMax = raw.groupSizeMax === undefined ? settings.DefaultGroupSizeMax : raw.groupSizeMax;
     if (
-      !Number.isInteger(groupSizeMax) ||
-      groupSizeMax < groupSizeMin ||
-      groupSizeMax > settings.MaxGroupSize
+      !Number.isSafeInteger(groupSizeMax) ||
+      groupSizeMax < groupSizeMin
     ) {
       throw new RangeError(
-        `encounterConfig.groupSizeMax must be an integer from ${groupSizeMin} to ${settings.MaxGroupSize}.`,
+        `encounterConfig.groupSizeMax must be a whole integer of at least ${groupSizeMin}.`,
       );
     }
 

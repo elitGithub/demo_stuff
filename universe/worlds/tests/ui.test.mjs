@@ -56386,3 +56386,80 @@ describe(CampaignEditorTask2Suite.SuiteTitle, () => {
     editor.close();
   });
 });
+
+describe('uncapped EncountersTab group size inputs and validation', () => {
+  const GroupTabSuite = Object.freeze({
+    SelectorConfigForm: '#encounters-config-form',
+    MaxAttr: 'max',
+    MinValidText: '25',
+    MaxValidText: '3000',
+    MinValidNum: 25,
+    MaxValidNum: 3000,
+    ZeroText: '0',
+    DecimalText: '2.5',
+    FiftyText: '50',
+    FortyNineText: '49',
+  });
+
+  it('omits max attribute on EncountersTab group size inputs and accepts 25 to 3000 while rejecting invalid bounds', async () => {
+    const suite = Stage4UiSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const drawerEl = shell.querySelector(suite.Selector.Drawer);
+    const savedConfigs = [];
+    const drawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: shell.querySelector(suite.Selector.Backdrop),
+      documentRef,
+      callbacks: {
+        onOpenChange: () => {},
+        onTabChange: async () => {},
+        onSaveSettings: async () => {},
+        onDeriveEncounterConfig: async () => ({}),
+        onGenerateEncounterNpcs: async () => [],
+        onSaveEncounterConfig: async (payload) => {
+          savedConfigs.push(payload);
+        },
+        onCreateEncounterNpc: async () => {},
+        onUpdateEncounterNpc: async () => {},
+        onLoadMoreEncounterNpcs: async () => {},
+        onRequestDeleteEncounterNpc: () => {},
+      },
+    });
+
+    drawer.setCampaign(buildSoloTestCampaign(SoloUiSuite.CampaignId.Solo, SoloUiSuite.CampaignType.Solo));
+    drawer.setTab(suite.Tab.Encounters);
+
+    const minInput = drawerEl.querySelector(suite.Selector.GroupMin);
+    const maxInput = drawerEl.querySelector(suite.Selector.GroupMax);
+    assert.notEqual(minInput, null);
+    assert.notEqual(maxInput, null);
+    assert.equal(minInput.getAttribute(GroupTabSuite.MaxAttr), null);
+    assert.equal(maxInput.getAttribute(GroupTabSuite.MaxAttr), null);
+
+    minInput.value = GroupTabSuite.MinValidText;
+    await minInput.dispatchEvent(suite.Event.Input);
+    maxInput.value = GroupTabSuite.MaxValidText;
+    await maxInput.dispatchEvent(suite.Event.Input);
+    await drawerEl.querySelector(GroupTabSuite.SelectorConfigForm).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedConfigs.length, suite.Numbers.One);
+    assert.equal(savedConfigs[suite.Numbers.Zero].encounterConfig.groupSizeMin, GroupTabSuite.MinValidNum);
+    assert.equal(savedConfigs[suite.Numbers.Zero].encounterConfig.groupSizeMax, GroupTabSuite.MaxValidNum);
+
+    const invalidPairs = [
+      [GroupTabSuite.ZeroText, GroupTabSuite.MaxValidText],
+      [GroupTabSuite.DecimalText, GroupTabSuite.MaxValidText],
+      [GroupTabSuite.FiftyText, GroupTabSuite.FortyNineText],
+    ];
+    for (const [badMin, badMax] of invalidPairs) {
+      const currentMin = drawerEl.querySelector(suite.Selector.GroupMin);
+      const currentMax = drawerEl.querySelector(suite.Selector.GroupMax);
+      currentMin.value = badMin;
+      await currentMin.dispatchEvent(suite.Event.Input);
+      currentMax.value = badMax;
+      await currentMax.dispatchEvent(suite.Event.Input);
+      await drawerEl.querySelector(GroupTabSuite.SelectorConfigForm).dispatchEvent(suite.Event.Submit);
+      assert.equal(savedConfigs.length, suite.Numbers.One);
+    }
+  });
+});

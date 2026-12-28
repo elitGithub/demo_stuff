@@ -26,6 +26,10 @@ const Fixture = Object.freeze({
   ExpectedSchemaLatest: 31,
   Zero: 0,
   One: 1,
+  LargeGroupSizeMax: 3000,
+  MidGroupSize: 50,
+  MidGroupSizeBelow: 49,
+  UnsafeGroupSize: Number.MAX_SAFE_INTEGER + 1,
   WizardRowanBond: 'Trusts Rowan with the ledger.',
   TempPrefix: 'worlds-solo-store-test-',
   V1DbName: 'v1-legacy.sqlite',
@@ -395,19 +399,39 @@ describe('EncounterConfig validation and serialization', () => {
     );
     assert.throws(() => EncounterConfig.fromObject({ species: tooManyEntries }), RangeError);
 
-    assert.throws(() => EncounterConfig.fromObject({ groupSizeMin: 0, groupSizeMax: 3 }), RangeError);
+    const largeRangeConfig = EncounterConfig.fromObject({
+      groupSizeMin: Fixture.One,
+      groupSizeMax: Fixture.LargeGroupSizeMax,
+    });
+    assert.equal(largeRangeConfig.groupSizeMin, Fixture.One);
+    assert.equal(largeRangeConfig.groupSizeMax, Fixture.LargeGroupSizeMax);
+
+    const equalLargeConfig = EncounterConfig.fromObject({
+      groupSizeMin: Fixture.MidGroupSize,
+      groupSizeMax: Fixture.MidGroupSize,
+    });
+    assert.equal(equalLargeConfig.groupSizeMin, Fixture.MidGroupSize);
+    assert.equal(equalLargeConfig.groupSizeMax, Fixture.MidGroupSize);
+
+    assert.throws(() => EncounterConfig.fromObject({ groupSizeMin: Fixture.Zero, groupSizeMax: Fixture.MidGroupSize }), RangeError);
     assert.throws(
       () => EncounterConfig.fromObject({
-        groupSizeMin: EncounterConfig.Settings.MaxGroupSize + 1,
-        groupSizeMax: EncounterConfig.Settings.MaxGroupSize + 1,
+        groupSizeMin: Fixture.MidGroupSize,
+        groupSizeMax: Fixture.MidGroupSizeBelow,
       }),
       RangeError,
     );
-    assert.throws(() => EncounterConfig.fromObject({ groupSizeMin: 5, groupSizeMax: 3 }), RangeError);
     assert.throws(
       () => EncounterConfig.fromObject({
-        groupSizeMin: 1,
-        groupSizeMax: EncounterConfig.Settings.MaxGroupSize + 1,
+        groupSizeMin: Fixture.One,
+        groupSizeMax: Fixture.UnsafeGroupSize,
+      }),
+      RangeError,
+    );
+    assert.throws(
+      () => EncounterConfig.fromObject({
+        groupSizeMin: Fixture.UnsafeGroupSize,
+        groupSizeMax: Fixture.UnsafeGroupSize,
       }),
       RangeError,
     );

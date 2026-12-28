@@ -549,6 +549,38 @@ describe('CampaignGeneratorService', () => {
     assert.equal(store.listCampaigns().total, GeneratorFixture.Zero);
   });
 
+  it('preserves large generated group sizes without clamping to 12 and keeps defaults on blank attributes', async () => {
+    const groupSuite = Object.freeze({
+      LargeGroupXml: [
+        '<forced_relation>Wary / guarded</forced_relation>',
+        '<group_size min="20" max="50"/>',
+        '<region_notes>Crowded frontier crossing.</region_notes>',
+      ].join('\n'),
+      BlankGroupXml: [
+        '<forced_relation>Friendly</forced_relation>',
+        '<group_size min="" max=""/>',
+        '<region_notes>Quiet crossroads.</region_notes>',
+      ].join('\n'),
+      Twenty: 20,
+      Fifty: 50,
+    });
+    const largeHarness = createHarness([groupSuite.LargeGroupXml]);
+    const largeConfig = await largeHarness.service.generateEncounterConfig({
+      scenario: { title: GeneratorFixture.TitleExpected, premise: GeneratorFixture.PlotIdea },
+    });
+    assert.equal(largeConfig.groupSizeMin, groupSuite.Twenty);
+    assert.equal(largeConfig.groupSizeMax, groupSuite.Fifty);
+    assert.doesNotThrow(() => EncounterConfig.fromObject(largeConfig));
+
+    const blankHarness = createHarness([groupSuite.BlankGroupXml]);
+    const blankConfig = await blankHarness.service.generateEncounterConfig({
+      scenario: { title: GeneratorFixture.TitleExpected, premise: GeneratorFixture.PlotIdea },
+    });
+    assert.equal(blankConfig.groupSizeMin, EncounterConfig.Settings.DefaultGroupSizeMin);
+    assert.equal(blankConfig.groupSizeMax, EncounterConfig.Settings.DefaultGroupSizeMax);
+    assert.doesNotThrow(() => EncounterConfig.fromObject(blankConfig));
+  });
+
   it('deduplicates glossary entries case-insensitively and drops entries containing < or >', async () => {
     const { store, service } = createHarness([GeneratorFixture.GlossaryXml]);
 

@@ -280,6 +280,8 @@ export class TurnEngine {
       stance: null,
       plausibilityRequired: false,
       slots: Object.freeze([]),
+      groupCount: 0,
+      additionalCount: 0,
     }),
     EmptyKnowledgeEntryIds: Object.freeze([]),
     FlashbackDefaultEra: 'Past',

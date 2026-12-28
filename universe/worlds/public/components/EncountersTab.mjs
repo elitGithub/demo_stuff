@@ -18,7 +18,6 @@ export class EncountersTab {
   static #MinWeight = 1;
   static #MaxWeight = 10000;
   static #MinGroupSize = 1;
-  static #MaxGroupSize = 12;
   static #DefaultGroupSizeMin = 1;
   static #DefaultGroupSizeMax = 3;
   static #DefaultPublicOdds = 8;
@@ -336,8 +335,8 @@ export class EncountersTab {
     PublicOddsInvalid: 'Public encounter odds must be a non-negative integer.',
     PrivateOddsInvalid: 'Private encounter odds must be a non-negative integer.',
     EncounterTableInvalid: `Encounter odds table cells must be integers from ${EncountersTab.#MinOdds} to ${EncountersTab.#MaxTableOdds}.`,
-    GroupMinInvalid: `Group size min must be an integer from ${EncountersTab.#MinGroupSize} to ${EncountersTab.#MaxGroupSize}.`,
-    GroupMaxInvalid: `Group size max must be an integer from group size min to ${EncountersTab.#MaxGroupSize}.`,
+    GroupMinInvalid: `Group size min must be a whole integer of at least ${EncountersTab.#MinGroupSize}.`,
+    GroupMaxInvalid: 'Group size max must be a whole integer of at least group size min.',
     ForcedRelationLength: `Forced encounter relation must be at most ${EncountersTab.#MaxForcedRelationLength} characters.`,
     ForcedRelationForbidden: 'Forced encounter relation must not contain <, >, or control characters.',
     RegionNotesLength: `Region notes must be at most ${EncountersTab.#MaxRegionNotesLength} characters.`,
@@ -1233,7 +1232,6 @@ export class EncountersTab {
             id: EncountersTab.#Ids.GroupMinInput,
             value: this.#configDraft.groupSizeMin,
             min: EncountersTab.#MinGroupSize,
-            max: EncountersTab.#MaxGroupSize,
             disabled: configDisabled,
             onInput: (nextValue) => {
               this.#configDraft.groupSizeMin = nextValue;
@@ -1247,7 +1245,6 @@ export class EncountersTab {
             id: EncountersTab.#Ids.GroupMaxInput,
             value: this.#configDraft.groupSizeMax,
             min: EncountersTab.#MinGroupSize,
-            max: EncountersTab.#MaxGroupSize,
             disabled: configDisabled,
             onInput: (nextValue) => {
               this.#configDraft.groupSizeMax = nextValue;
@@ -1548,24 +1545,22 @@ export class EncountersTab {
         }
 
         const minText = this.#configDraft.groupSizeMin.trim();
-        groupSizeMin = Number.parseInt(minText, 10);
+        groupSizeMin = Number.parseInt(minText, EncountersTab.#DecimalRadix);
         if (
           !EncountersTab.#DigitsPattern.test(minText) ||
           !Number.isSafeInteger(groupSizeMin) ||
-          groupSizeMin < EncountersTab.#MinGroupSize ||
-          groupSizeMin > EncountersTab.#MaxGroupSize
+          groupSizeMin < EncountersTab.#MinGroupSize
         ) {
           failConfig(EncountersTab.#Errors.GroupMinInvalid);
           return;
         }
 
         const maxText = this.#configDraft.groupSizeMax.trim();
-        groupSizeMax = Number.parseInt(maxText, 10);
+        groupSizeMax = Number.parseInt(maxText, EncountersTab.#DecimalRadix);
         if (
           !EncountersTab.#DigitsPattern.test(maxText) ||
           !Number.isSafeInteger(groupSizeMax) ||
-          groupSizeMax < groupSizeMin ||
-          groupSizeMax > EncountersTab.#MaxGroupSize
+          groupSizeMax < groupSizeMin
         ) {
           failConfig(EncountersTab.#Errors.GroupMaxInvalid);
           return;

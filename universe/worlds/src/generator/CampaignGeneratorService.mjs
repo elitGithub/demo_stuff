@@ -696,25 +696,29 @@ export class CampaignGeneratorService {
     }
 
     const groupTags = TagReader.read(rawReply, settings.Tag.GroupSize);
-    if (groupTags.length > 0) {
-      const groupAttrs = groupTags[0].attributes;
-      const parsedMin = Number(groupAttrs[settings.Attr.Min]);
-      const parsedMax = Number(groupAttrs[settings.Attr.Max]);
-      if (Number.isFinite(parsedMin)) {
-        rawConfig.groupSizeMin = Math.min(
-          configSettings.MaxGroupSize,
-          Math.max(configSettings.MinGroupSize, Math.round(parsedMin)),
-        );
+    if (groupTags.length > settings.Zero) {
+      const groupAttrs = groupTags[settings.Zero].attributes;
+      const rawMin = groupAttrs[settings.Attr.Min];
+      const rawMax = groupAttrs[settings.Attr.Max];
+      if (typeof rawMin === settings.StringType && rawMin.trim().length > settings.Zero) {
+        const parsedMin = Number(rawMin);
+        if (Number.isFinite(parsedMin)) {
+          rawConfig.groupSizeMin = Math.min(
+            Number.MAX_SAFE_INTEGER,
+            Math.max(configSettings.MinGroupSize, Math.round(parsedMin)),
+          );
+        }
       }
-      if (Number.isFinite(parsedMax)) {
-        const clampedMax = Math.min(
-          configSettings.MaxGroupSize,
-          Math.max(configSettings.MinGroupSize, Math.round(parsedMax)),
-        );
-        rawConfig.groupSizeMax = Math.max(rawConfig.groupSizeMin, clampedMax);
-      } else {
-        rawConfig.groupSizeMax = Math.max(rawConfig.groupSizeMin, rawConfig.groupSizeMax);
+      if (typeof rawMax === settings.StringType && rawMax.trim().length > settings.Zero) {
+        const parsedMax = Number(rawMax);
+        if (Number.isFinite(parsedMax)) {
+          rawConfig.groupSizeMax = Math.min(
+            Number.MAX_SAFE_INTEGER,
+            Math.max(configSettings.MinGroupSize, Math.round(parsedMax)),
+          );
+        }
       }
+      rawConfig.groupSizeMax = Math.max(rawConfig.groupSizeMin, rawConfig.groupSizeMax);
     }
 
     for (const mapping of settings.WeightedTagMap) {

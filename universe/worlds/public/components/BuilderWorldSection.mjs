@@ -1967,7 +1967,6 @@ export class BuilderWorldSection {
           disabled: isBusy,
           type: cfg.InputType.Number,
           min: String(limits.MinGroupSize),
-          max: String(limits.MaxGroupSize),
           step: String(cfg.One),
           onInput: (nextVal) => {
             encConfig.groupSizeMin = nextVal;
@@ -1983,7 +1982,6 @@ export class BuilderWorldSection {
           disabled: isBusy,
           type: cfg.InputType.Number,
           min: String(limits.MinGroupSize),
-          max: String(limits.MaxGroupSize),
           step: String(cfg.One),
           onInput: (nextVal) => {
             encConfig.groupSizeMax = nextVal;

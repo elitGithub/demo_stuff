@@ -1690,6 +1690,8 @@ describe('TurnEngine Stage 3 end-to-end: PlayerSceneHeader, authoritative Scene 
           targetKind: null,
           stance: null,
           slots: [],
+          groupCount: Fixture.Zero,
+          additionalCount: Fixture.Zero,
         },
         model: Fixture.DirectorModels.director,
         client,

@@ -974,14 +974,7 @@ describe('Layer 1 epistemic rules in Director, Narrator, and CharacterBrain', ()
         preState: soloCampaign.sceneState,
         turnInput: Fixture.FollowUpMessage,
         mode: TurnMode.Normal,
-        encounterRoll: {
-          triggered: false,
-          forced: false,
-          plausibilityRequired: false,
-          targetKind: null,
-          stance: null,
-          slots: [],
-        },
+        encounterRoll: TurnEngine.Settings.InertSoloEncounterRoll,
         model: Fixture.ModelDirector,
         client: soloClient.client,
       });

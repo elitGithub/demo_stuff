@@ -85,6 +85,8 @@ const Fixture = Object.freeze({
     targetKind: null,
     stance: null,
     slots: Object.freeze([]),
+    groupCount: 0,
+    additionalCount: 0,
   }),
   EncounterRollNoSlots: Object.freeze({
     triggered: false,
@@ -899,6 +901,8 @@ describe('EncounterRoller solo rolling and weighted picks', () => {
       targetKind: null,
       stance: null,
       slots: [],
+      groupCount: 0,
+      additionalCount: 0,
     });
     assert.equal(randomCalls, 0);
 
@@ -980,6 +984,8 @@ describe('EncounterRoller solo rolling and weighted picks', () => {
           ageBracket: Fixture.ElderLabel,
         },
       ],
+      groupCount: 2,
+      additionalCount: 0,
     });
 
     const forcedEnemy = EncounterRoller.rollSoloEncounter({
@@ -1000,6 +1006,8 @@ describe('EncounterRoller solo rolling and weighted picks', () => {
         { index: 1, species: null, gender: null, ageBracket: null },
         { index: 2, species: null, gender: null, ageBracket: null },
       ],
+      groupCount: 2,
+      additionalCount: 0,
     });
 
     const forcedFriendly = EncounterRoller.rollSoloEncounter({
@@ -7446,6 +7454,8 @@ describe('Solo Director initiative tiers and dialogue go-signal transition', () 
             targetKind: null,
             stance: null,
             slots: [],
+            groupCount: suite.Zero,
+            additionalCount: suite.Zero,
           },
           model: Fixture.ModelDirector,
           replyReserve: suite.ReplyReserve,
@@ -8607,6 +8617,214 @@ describe('Solo ambience pools, multi-turn deck rotation, and ExplicitOpen (Every
     } finally {
       explicitOpenWorld.store.close();
       explicitPlayerLedWorld.store.close();
+    }
+  });
+});
+
+describe('uncapped solo encounter group size and bounded profiled slots', () => {
+  const GroupSuite = Object.freeze({
+    Zero: 0,
+    One: 1,
+    ThreeThousand: 3000,
+    ExpectedAdditionalForThreeThousand: 2988,
+    MaxProfiled: EncounterRoller.Settings.MaxProfiledSlots,
+    OverMaxProfiled: EncounterRoller.Settings.MaxProfiledSlots + 1,
+    RoundingEdgeUnit: 0.9999999999999999,
+    NegativeOne: -1,
+    MismatchGroupCount: 5,
+    PlausibleClauseMarker: 'when encounterRoll.plausibilityRequired is true',
+    ForcedClauseMarker: 'when encounterRoll.plausibilityRequired is false',
+    AdditionalClauseMarker: 'additionalCount > 0',
+    CrowdMarker: 'crowd, entourage, or formation',
+  });
+
+  it('bounds profiled slots to 12 while preserving full groupCount and additionalCount', () => {
+    const hugeRoll = EncounterRoller.rollSoloEncounter({
+      mode: TurnMode.Encounter,
+      sceneType: SceneType.Public,
+      publicOdds: GroupSuite.Zero,
+      privateOdds: GroupSuite.Zero,
+      encounterConfig: {
+        ...Fixture.EmptyTraitConfig,
+        groupSizeMin: GroupSuite.ThreeThousand,
+        groupSizeMax: GroupSuite.ThreeThousand,
+      },
+      random: () => GroupSuite.Zero,
+    });
+    assert.equal(hugeRoll.triggered, true);
+    assert.equal(hugeRoll.groupCount, GroupSuite.ThreeThousand);
+    assert.equal(hugeRoll.slots.length, GroupSuite.MaxProfiled);
+    assert.equal(hugeRoll.additionalCount, GroupSuite.ExpectedAdditionalForThreeThousand);
+
+    const exactCapRoll = EncounterRoller.rollSoloEncounter({
+      mode: TurnMode.Encounter,
+      sceneType: SceneType.Public,
+      publicOdds: GroupSuite.Zero,
+      privateOdds: GroupSuite.Zero,
+      encounterConfig: {
+        ...Fixture.EmptyTraitConfig,
+        groupSizeMin: GroupSuite.MaxProfiled,
+        groupSizeMax: GroupSuite.MaxProfiled,
+      },
+      random: () => GroupSuite.Zero,
+    });
+    assert.equal(exactCapRoll.groupCount, GroupSuite.MaxProfiled);
+    assert.equal(exactCapRoll.slots.length, GroupSuite.MaxProfiled);
+    assert.equal(exactCapRoll.additionalCount, GroupSuite.Zero);
+
+    const roundingEdgeRoll = EncounterRoller.rollSoloEncounter({
+      mode: TurnMode.Encounter,
+      sceneType: SceneType.Public,
+      publicOdds: GroupSuite.Zero,
+      privateOdds: GroupSuite.Zero,
+      encounterConfig: {
+        ...Fixture.EmptyTraitConfig,
+        groupSizeMin: GroupSuite.One,
+        groupSizeMax: Number.MAX_SAFE_INTEGER,
+      },
+      random: () => GroupSuite.RoundingEdgeUnit,
+    });
+    assert.equal(roundingEdgeRoll.groupCount <= Number.MAX_SAFE_INTEGER, true);
+    assert.equal(roundingEdgeRoll.groupCount >= GroupSuite.One, true);
+    assert.equal(roundingEdgeRoll.slots.length, GroupSuite.MaxProfiled);
+    assert.equal(roundingEdgeRoll.additionalCount, roundingEdgeRoll.groupCount - GroupSuite.MaxProfiled);
+  });
+
+  it('rejects invalid solo encounterRoll count combinations in Director.planTurn before any model call', async () => {
+    const { store, campaign, player } = createSoloWorld();
+    try {
+      const { client, calls } = createScriptedOpenRouterClient([], store);
+      const baseContext = { campaign, player, client };
+      const tooManySlots = Array.from(
+        { length: GroupSuite.OverMaxProfiled },
+        (unusedEntry, slotIdx) => ({
+          index: slotIdx + GroupSuite.One,
+          species: null,
+          gender: null,
+          ageBracket: null,
+        }),
+      );
+
+      await assert.rejects(
+        () => Director.planTurn(buildSoloPlanTurnOptions(baseContext, {
+          encounterRoll: {
+            triggered: false,
+            forced: false,
+            plausibilityRequired: false,
+            targetKind: null,
+            stance: null,
+            slots: [],
+            additionalCount: GroupSuite.Zero,
+          },
+        })),
+        { name: TypeError.name },
+      );
+
+      await assert.rejects(
+        () => Director.planTurn(buildSoloPlanTurnOptions(baseContext, {
+          encounterRoll: {
+            ...Fixture.EncounterRollIdle,
+            additionalCount: GroupSuite.NegativeOne,
+          },
+        })),
+        { name: TypeError.name },
+      );
+
+      await assert.rejects(
+        () => Director.planTurn(buildSoloPlanTurnOptions(baseContext, {
+          encounterRoll: {
+            ...Fixture.EncounterRollIdle,
+            triggered: false,
+            groupCount: GroupSuite.One,
+            additionalCount: GroupSuite.One,
+          },
+        })),
+        { name: RangeError.name },
+      );
+
+      await assert.rejects(
+        () => Director.planTurn(buildSoloPlanTurnOptions(baseContext, {
+          encounterRoll: {
+            ...Fixture.EncounterRollIdle,
+            triggered: true,
+            forced: true,
+            targetKind: Fixture.StrangerKind,
+            stance: Fixture.StanceEnemy,
+            groupCount: GroupSuite.MismatchGroupCount,
+            additionalCount: GroupSuite.Zero,
+          },
+        })),
+        { name: RangeError.name },
+      );
+
+      await assert.rejects(
+        () => Director.planTurn(buildSoloPlanTurnOptions(baseContext, {
+          encounterRoll: {
+            ...Fixture.EncounterRollIdle,
+            triggered: true,
+            forced: true,
+            targetKind: Fixture.StrangerKind,
+            stance: Fixture.StanceEnemy,
+            slots: tooManySlots,
+            groupCount: GroupSuite.OverMaxProfiled,
+            additionalCount: GroupSuite.Zero,
+          },
+        })),
+        { name: RangeError.name },
+      );
+
+      assert.equal(calls.length, GroupSuite.Zero);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('includes crowd-remainder rules in both solo clauses and serializes groupCount and additionalCount', async () => {
+    const { store, campaign, player } = createSoloWorld();
+    try {
+      const { client, calls } = createScriptedOpenRouterClient([{ text: Fixture.EmptyText }], store);
+      const hugeRoll = EncounterRoller.rollSoloEncounter({
+        mode: TurnMode.Encounter,
+        sceneType: SceneType.Public,
+        publicOdds: GroupSuite.Zero,
+        privateOdds: GroupSuite.Zero,
+        encounterConfig: {
+          ...Fixture.EmptyTraitConfig,
+          groupSizeMin: GroupSuite.ThreeThousand,
+          groupSizeMax: GroupSuite.ThreeThousand,
+        },
+        random: () => GroupSuite.Zero,
+      });
+
+      await Director.planTurn(buildSoloPlanTurnOptions({ campaign, player, client }, {
+        mode: TurnMode.Encounter,
+        encounterRoll: hugeRoll,
+      }));
+
+      assert.equal(calls.length, GroupSuite.One);
+      const systemPrompt = calls[GroupSuite.Zero].payload.messages[GroupSuite.Zero].content;
+      const plausibleStart = systemPrompt.indexOf(GroupSuite.PlausibleClauseMarker);
+      const forcedStart = systemPrompt.indexOf(GroupSuite.ForcedClauseMarker);
+      assert.equal(plausibleStart >= GroupSuite.Zero, true);
+      assert.equal(forcedStart > plausibleStart, true);
+      const plausibleClause = systemPrompt.slice(plausibleStart, forcedStart);
+      const forcedClause = systemPrompt.slice(forcedStart);
+      assert.equal(plausibleClause.includes(GroupSuite.AdditionalClauseMarker), true);
+      assert.equal(plausibleClause.includes(GroupSuite.CrowdMarker), true);
+      assert.equal(forcedClause.includes(GroupSuite.AdditionalClauseMarker), true);
+      assert.equal(forcedClause.includes(GroupSuite.CrowdMarker), true);
+
+      const userPrompt = calls[GroupSuite.Zero].payload.messages[GroupSuite.One].content;
+      const sectionStart = userPrompt.indexOf(Fixture.EncounterRollHeader);
+      assert.notEqual(sectionStart, GroupSuite.NegativeOne);
+      const sectionBody = userPrompt.slice(sectionStart + Fixture.EncounterRollHeader.length);
+      const rollLine = sectionBody.split(Fixture.LineSeparator)[GroupSuite.One];
+      const parsedRoll = JSON.parse(rollLine);
+      assert.equal(parsedRoll.groupCount, GroupSuite.ThreeThousand);
+      assert.equal(parsedRoll.additionalCount, GroupSuite.ExpectedAdditionalForThreeThousand);
+      assert.equal(parsedRoll.slots.length, GroupSuite.MaxProfiled);
+    } finally {
+      store.close();
     }
   });
 });

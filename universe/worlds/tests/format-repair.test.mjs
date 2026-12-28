@@ -4,6 +4,7 @@ import { BrainRoundEvent } from '../src/brain/BrainRoundEvent.mjs';
 import { BrainRoundService } from '../src/brain/BrainRoundService.mjs';
 import { Director } from '../src/engine/Director.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
+import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { FormatRepair } from '../src/openrouter/FormatRepair.mjs';
 import { ReplyLogAction } from '../src/openrouter/ReplyLogAction.mjs';
 import { PedantService } from '../src/scribe/PedantService.mjs';
@@ -161,14 +162,7 @@ const Fixture = Object.freeze({
     targetKind: null,
     stance: null,
   }),
-  IdleSoloEncounterRoll: Object.freeze({
-    triggered: false,
-    forced: false,
-    plausibilityRequired: false,
-    targetKind: null,
-    stance: null,
-    slots: Object.freeze([]),
-  }),
+  IdleSoloEncounterRoll: TurnEngine.Settings.InertSoloEncounterRoll,
   InvalidNonObject: 'not-an-object',
   InvalidNumber: 42,
   NegativeNumber: -1,

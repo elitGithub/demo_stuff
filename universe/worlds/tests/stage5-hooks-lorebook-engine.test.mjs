@@ -366,6 +366,8 @@ function createIdleEncounterRoll() {
     targetKind: null,
     stance: null,
     slots: [],
+    groupCount: Fixture.Zero,
+    additionalCount: Fixture.Zero,
   };
 }
 

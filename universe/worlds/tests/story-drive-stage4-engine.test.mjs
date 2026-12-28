@@ -157,14 +157,7 @@ const Fixture = Object.freeze({
     targetKind: null,
     stance: null,
   }),
-  SoloEmptyEncounterRoll: Object.freeze({
-    triggered: false,
-    forced: false,
-    plausibilityRequired: false,
-    targetKind: null,
-    stance: null,
-    slots: Object.freeze([]),
-  }),
+  SoloEmptyEncounterRoll: TurnEngine.Settings.InertSoloEncounterRoll,
   InvalidNonStrings: Object.freeze([null, 42, Object.freeze({})]),
 });
 

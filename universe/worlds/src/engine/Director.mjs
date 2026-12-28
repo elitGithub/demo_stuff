@@ -26,6 +26,7 @@ import { Clock } from './Clock.mjs';
 import { ContentGuidance } from './ContentGuidance.mjs';
 import { DirectorInitiativeGuidance } from './DirectorInitiativeGuidance.mjs';
 import { EncounterNpcRoster } from './EncounterNpcRoster.mjs';
+import { EncounterRoller } from './EncounterRoller.mjs';
 import { FlashbackFrame } from './FlashbackFrame.mjs';
 import { GlossaryMatcher } from './GlossaryMatcher.mjs';
 import { HistoryWindow } from './HistoryWindow.mjs';
@@ -262,6 +263,7 @@ export class Director {
     NpcKnowledgeDomainsSuffixEnd: '.',
     GlossaryDomainsTypeError: 'glossaryDomains must be an array of strings.',
     SceneAwareStanceRule: 'Scene-checked encounter stance: When no forcedRelation is set, treat encounterRoll.stance as a scene-checked baseline, not a rigid mandate—weigh current location, scene visibility (public/private), busy level, and story context. In safe or controlled spaces (such as the player\'s own room in their castle, a friendly home, or a guarded ally hub), downgrade an enemy or hostile roll to a neutral, curious, or friendly arrival unless active story threats (ongoing siege, active bounty/assassin plot, enemy territory) make hostility plausible.',
+    SoloEncounterRule: '2. Player-authored vs rolled encounters: emit <npc_add> for scene participants who approach, address, join, or interact with the player, whom the player approaches, addresses, or names as active participants, OR a specific person the player spotlights in narration to seed an encounter—matching the player\'s exact count, species, gender, age, and appearance, using ENCOUNTER CONFIG only for unspecified traits. NEVER emit <npc_add> for passing ambient crowd, background couples, or scenery vignettes the player walks past without pausing or singling them out; keep them as background color in <situation> and <narrator>, and promote one to <npc_add> only if the player engages them on a later turn. Otherwise, if encounterRoll.triggered is true: when encounterRoll.plausibilityRequired is true, accept (<encounter accepted="yes">) only if plausible in the current scene (emitting <npc_add> only for the profiled slots as leaders or acting representatives and, when encounterRoll.additionalCount > 0, representing the remaining additionalCount people collectively as crowd, entourage, or formation in <situation> and <narrator> rather than emitting extra <npc_add> rows), else emit <encounter accepted="no"></encounter>; when encounterRoll.plausibilityRequired is false, accept unconditionally and emit one <npc_add> only for each profiled slot (leaders or acting representatives) and, when encounterRoll.additionalCount > 0, represent the remaining additionalCount people collectively as crowd, entourage, or formation in <situation> and <narrator> rather than emitting extra <npc_add> rows. Whenever accepting a rolled encounter, emit one <npc_add> per rolled slot in ENCOUNTER ROLL matching the exact rolled species, gender, and ageBracket, using group stance as a scene-checked baseline (or forcedRelation when set). When a scene starts or changes, you may also emit <npc_add> for people who naturally belong to the current place (such as a slaver in a slaver\'s hall, a barkeep in a tavern, or a merchant in a shop) without needing encounterRoll.triggered, and likewise when the player turns to someone—only as many as the current busyLevel fits. Otherwise, do not invent out-of-nowhere external arrivals; active NPCs already in the scene, ticking clocks, and people or consequences already on their way in RECENT TURNS or active hooks still advance on their own schedule as your Director initiative setting directs. <npc_add> is ONLY for people physically present in or entering the current location—never emit <npc_add> for people communicating remotely (phone calls, texts, group chats, letters, radio) or merely mentioned in conversation; for a new non-cast NPC actively communicating remotely (never merely mentioned), emit <npc_add presence="remote" ...>.',
     EnsembleWalkOnIntentRule: 'Walk-on direction & intent: Emit <direction to="{handle}"> for active or remote walk-ons in <scene_roster> who should take a beat this turn; use <narrator> ONLY for room ambience, transitions, arrivals, and unscripted background crowd—never cue a cast member\'s reaction, dialogue, or reply inside <narrator>, even under an anonymous label like "the stranger" or "the woman".',
     EnsemblePacingRule: 'Pacing & responder routing: Match <pacing> to the beat and cap <direction> cast counts accordingly: narrator_only = 0 cast responders (world/walk-on beat); focused_one = 1 cast responder (1-on-1 exchange or single directly engaged character); intimate_deep = 1–2 cast responders (close personal, emotional, or intimate beat); group_banter = 2–3 cast responders (lively multi-character exchange—quiet characters stay quiet); full_group = all present cast responders (reserved for whole-party shocks, reveals, or group-wide actions). Player-addressed rule: Every present or remote cast member the player directly names or addresses MUST receive a <direction> tag.',
     RelationshipContinuityRule: 'Relationship continuity: Check <relationships> before writing <direction>. When a bond, active facet (RF#), or milestone (RM#) bears on how a speaker feels or reacts right now (even during practical/tactical scenes), set focus="..." so their true dynamic shapes their tone, and cite the facets and milestones that bear on it in refs="RF#,RM#". Only RF# and RM# codes can be cited; the R# at the start of a pair line cannot. Never copy another character\'s private facet into <situation>, <narrator>, or a different character\'s <direction>.',
@@ -396,6 +398,13 @@ export class Director {
     get DayValuePattern() {
       return /^(?:day\s+)?(\d+)(?:\s*(?:\([^)]*\)|,\s*[^|]+))?$/i;
     },
+
+    SoloEncounterSlotsTypeError: 'Solo encounterRoll must include a slots array.',
+    SoloEncounterGroupCountTypeError: 'Solo encounterRoll.groupCount must be a non-negative safe integer.',
+    SoloEncounterAdditionalCountTypeError: 'Solo encounterRoll.additionalCount must be a non-negative safe integer.',
+    SoloEncounterSlotsLimitError: `Solo encounterRoll.slots must contain at most ${EncounterRoller.Settings.MaxProfiledSlots} entries.`,
+    SoloEncounterCountMismatchError: 'Solo encounterRoll.groupCount must equal slots.length + additionalCount.',
+    SoloEncounterIdleCountError: 'Untriggered solo encounterRoll must have zero groupCount, additionalCount, and slots.',
 
     /**
      * @returns {RegExp}
@@ -1060,8 +1069,38 @@ export class Director {
     const profile = CampaignTypeProfile.for(campaign.campaignType);
     const isSolo = profile.usesSoloEncounterSlots;
     const usesEncounterNpcs = profile.usesEncounterNpcs;
-    if (isSolo && !Array.isArray(encounterRoll.slots)) {
-      throw new TypeError('Solo encounterRoll must include a slots array.');
+    if (isSolo) {
+      if (!Array.isArray(encounterRoll.slots)) {
+        throw new TypeError(settings.SoloEncounterSlotsTypeError);
+      }
+      if (
+        !Number.isSafeInteger(encounterRoll.groupCount) ||
+        encounterRoll.groupCount < settings.Zero
+      ) {
+        throw new TypeError(settings.SoloEncounterGroupCountTypeError);
+      }
+      if (
+        !Number.isSafeInteger(encounterRoll.additionalCount) ||
+        encounterRoll.additionalCount < settings.Zero
+      ) {
+        throw new TypeError(settings.SoloEncounterAdditionalCountTypeError);
+      }
+      if (encounterRoll.slots.length > EncounterRoller.Settings.MaxProfiledSlots) {
+        throw new RangeError(settings.SoloEncounterSlotsLimitError);
+      }
+      if (encounterRoll.groupCount !== encounterRoll.slots.length + encounterRoll.additionalCount) {
+        throw new RangeError(settings.SoloEncounterCountMismatchError);
+      }
+      if (
+        !encounterRoll.triggered &&
+        (
+          encounterRoll.groupCount !== settings.Zero ||
+          encounterRoll.additionalCount !== settings.Zero ||
+          encounterRoll.slots.length !== settings.Zero
+        )
+      ) {
+        throw new RangeError(settings.SoloEncounterIdleCountError);
+      }
     }
 
     AbortError.throwIfAborted(signal, AbortError.Settings.TurnMessage);
@@ -1230,7 +1269,7 @@ export class Director {
         const forcedRelation = normalizedEncounterConfig.forcedRelation;
         const soloStrictRules = [
           '1. Complete "Yes, and" compliance: the player\'s stated actions, tone, framing, player-introduced characters or groups, player narration, and OOC nudge are absolute canon. Accept them immediately and direct active NPCs and the world to build forward on them with concrete reactions, grounded follow-through, or fresh beats that fit the campaign premise and tone—never refuse, soften, or reject a player-prompted encounter or direction on plausibility grounds.',
-          '2. Player-authored vs rolled encounters: emit <npc_add> for scene participants who approach, address, join, or interact with the player, whom the player approaches, addresses, or names as active participants, OR a specific person the player spotlights in narration to seed an encounter—matching the player\'s exact count, species, gender, age, and appearance, using ENCOUNTER CONFIG only for unspecified traits. NEVER emit <npc_add> for passing ambient crowd, background couples, or scenery vignettes the player walks past without pausing or singling them out; keep them as background color in <situation> and <narrator>, and promote one to <npc_add> only if the player engages them on a later turn. Otherwise, if encounterRoll.triggered is true: when encounterRoll.plausibilityRequired is true, accept (<encounter accepted="yes">) only if plausible in the current scene, else emit <encounter accepted="no"></encounter>; when encounterRoll.plausibilityRequired is false, accept unconditionally and emit one <npc_add> per rolled slot. Whenever accepting a rolled encounter, emit one <npc_add> per rolled slot in ENCOUNTER ROLL matching the exact rolled species, gender, and ageBracket, using group stance as a scene-checked baseline (or forcedRelation when set). When a scene starts or changes, you may also emit <npc_add> for people who naturally belong to the current place (such as a slaver in a slaver\'s hall, a barkeep in a tavern, or a merchant in a shop) without needing encounterRoll.triggered, and likewise when the player turns to someone—only as many as the current busyLevel fits. Otherwise, do not invent out-of-nowhere external arrivals; active NPCs already in the scene, ticking clocks, and people or consequences already on their way in RECENT TURNS or active hooks still advance on their own schedule as your Director initiative setting directs. <npc_add> is ONLY for people physically present in or entering the current location—never emit <npc_add> for people communicating remotely (phone calls, texts, group chats, letters, radio) or merely mentioned in conversation; for a new non-cast NPC actively communicating remotely (never merely mentioned), emit <npc_add presence="remote" ...>.',
+          settings.SoloEncounterRule,
           '3. Unified <scene_roster> & locked trait immutability: Everyone in <scene_roster> stays across turns AND across <scene changed="yes"> unless explicitly removed via <npc_leave handle="..."/>. Never auto-drop companions on scene changes; emit <npc_leave handle="..."/> only for someone staying behind or departing. For any existing handle in <scene_roster>, NEVER alter species, gender, age, or appearance. Use <npc_update> for role, demeanor, status, shifting wants, or filling blank manner/limit (or filling an unnamed NPC\'s name once), <npc_remote handle="..."/> to move an existing listed handle from <scene_roster> or <departed_encounters> into remote contact without placing them physically in the room, and <npc_return handle="..."/> ONLY to bring back a listed handle from <departed_encounters> or <scene_roster> Remote physically into the current location. Avoid double quotes inside tag attributes; place appearance prose in the <npc_add> tag body. <npc_return handle="..."/> is ONLY for physical presence in the current location—never for phone calls, texts, group chats, or off-screen mentions. NEVER guess or pull unlisted people from <departed_encounters> into an off-screen group, phone call, or group chat; when the player addresses an existing group or chat without naming everyone, leave membership to the Narrator and keep <narrator> free of guessed participant lists.',
           '4. World lore canon: treat every entry in <glossary> as binding world canon. You may also draw from any entry listed in Available world lore entries; mentioning it in <narrator>, <situation>, or <encounter> loads its full canon for the Narrator.',
           '5. When mode is "narrator", <encounter> MUST have accepted="no" and <input> MUST be "narrator".',
@@ -1334,6 +1373,8 @@ export class Director {
             targetKind: encounterRoll.targetKind,
             stance: encounterRoll.stance,
             slots: encounterRoll.slots,
+            groupCount: encounterRoll.groupCount,
+            additionalCount: encounterRoll.additionalCount,
           })}`,
         ];
         if (playerHeader !== null && playerHeader.rawHeader.trim().length > settings.Zero) {

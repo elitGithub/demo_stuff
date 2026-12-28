@@ -507,7 +507,6 @@ export class BuilderDraftState {
     DefaultGroupSizeMin: 1,
     DefaultGroupSizeMax: 3,
     MinGroupSize: 1,
-    MaxGroupSize: 12,
     MinWeight: 1,
     MaxWeight: 10000,
     DefaultWeight: 10,
@@ -676,8 +675,8 @@ export class BuilderDraftState {
       PresetMilestoneDayInvalid: 'Preset relationship milestone day must be an integer >= 1.',
       PresetMilestoneSceneInvalid: 'Preset relationship milestone scene number must be an integer >= 1.',
       PresetMilestoneTurnInvalid: 'Preset relationship milestone turn number must be an integer >= 0.',
-      GroupMinInvalid: `Group size min must be an integer from ${BuilderDraftState.Limits.MinGroupSize} to ${BuilderDraftState.Limits.MaxGroupSize}.`,
-      GroupMaxInvalid: `Group size max must be an integer from group size min to ${BuilderDraftState.Limits.MaxGroupSize}.`,
+      GroupMinInvalid: `Group size min must be a whole integer of at least ${BuilderDraftState.Limits.MinGroupSize}.`,
+      GroupMaxInvalid: 'Group size max must be a whole integer of at least group size min.',
       ForcedRelationInvalid: `Forced relation must be <= ${BuilderDraftState.Limits.MaxForcedRelationLength} chars without <, >, or control characters.`,
       RegionNotesInvalid: `Region notes must be <= ${BuilderDraftState.Limits.MaxRegionNotesLength} chars without <, >, or control characters.`,
       EncounterTableInvalid: `Encounter odds table cells must be integers from ${BuilderDraftState.Limits.MinTableOdds} to ${BuilderDraftState.Limits.MaxTableOdds}.`,
@@ -1587,8 +1586,7 @@ export class BuilderDraftState {
     const minVal = Number.parseInt(minText, limits.DecimalRadix);
     const minValid = cfg.Patterns.Digits.test(minText) &&
       Number.isSafeInteger(minVal) &&
-      minVal >= limits.MinGroupSize &&
-      minVal <= limits.MaxGroupSize;
+      minVal >= limits.MinGroupSize;
     if (!minValid) {
       errors.push({ section: sec.World, fieldId: ids.GroupMin, message: cfg.Errors.GroupMinInvalid });
     }
@@ -1599,8 +1597,7 @@ export class BuilderDraftState {
     if (
       !cfg.Patterns.Digits.test(maxText) ||
       !Number.isSafeInteger(maxVal) ||
-      maxVal < minBound ||
-      maxVal > limits.MaxGroupSize
+      maxVal < minBound
     ) {
       errors.push({ section: sec.World, fieldId: ids.GroupMax, message: cfg.Errors.GroupMaxInvalid });
     }

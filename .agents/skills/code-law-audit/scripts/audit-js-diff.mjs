@@ -27,7 +27,18 @@ const AuditSettings = Object.freeze({
   JsExtensionPattern: /\.(?:mjs|js)$/i,
   HunkHeaderPattern: /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/,
   LocalFreezeOpenPattern: /^\s*const\s+([A-Za-z0-9_]+)\s*=\s*Object\.freeze\(\{/,
+  PrivateStaticFreezeOpenPattern: /^\s+static\s+(#[A-Za-z0-9_]+)\s*=\s*Object\.freeze\(\{/,
+  NestedFreezeOpenPattern: /Object\.freeze\(\{\s*$/,
+  AnyFreezeOpenPattern: /\bObject\.freeze\s*\(/,
+  TestTitleLinePattern: /^\s*(?:describe|it|test)(?:\.(?:skip|only|todo))?\s*\(/,
+  InlinePromptTagStringPattern: /(?:['"`][^'"`]*<\/?(?:npc_add|npc_update|npc_return|npc_leave|npc_remote|npc_merge|direction|narrator|situation|place|style|fact|fact_drop|scene|time|busy|setting|thoughts|reply|next|check)\b|^\s*<\/?(?:npc_add|npc_update|npc_return|npc_leave|npc_remote|npc_merge|direction|narrator|situation|place|style|fact|fact_drop|scene|time|busy|setting|thoughts|reply|next|check)\b)/,
   FreezeKeyPattern: /^\s+([A-Za-z_][A-Za-z0-9_]*)\s*:/,
+  NamedImportOpenPattern: /^\s*import\s*\{/,
+  NamedImportClosePattern: /\}\s*from\s*['"][^'"]+['"]/,
+  ImportAliasSplitPattern: /\s+as\s+/,
+  ValidIdentifierPattern: /^[A-Za-z_$][A-Za-z0-9_$]*$/,
+  OpenBracket: '[',
+  CloseBracket: ']',
   PrivateStaticFieldPattern: /^\s+static\s+(#[A-Za-z0-9_]+)\s*=/,
   PrivateMethodPattern: /^\s+(?:static\s+)?(?:async\s+)?(#[A-Za-z0-9_]+)\s*\(/,
   MethodOrFuncPattern: /^\s*(?:export\s+)?(?:static\s+)?(?:async\s+)?(?:function\s+)?(#?[A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*\{/,
@@ -59,6 +70,7 @@ const AuditSettings = Object.freeze({
   Space: ' ',
   MaxDocLookbackLines: 20,
   RuleNames: Object.freeze({
+    UnusedImport: 'unused-import',
     UnusedKey: 'unused-key',
     UnusedPrivateStatic: 'unused-private-static',
     SingleCallerPrivate: 'single-caller-private',
@@ -67,6 +79,7 @@ const AuditSettings = Object.freeze({
     ProseComment: 'prose-comment',
     SingleLetterVar: 'single-letter-var',
     UnbracedBlock: 'unbraced-block',
+    InlineXmlLiteral: 'inline-xml-literal',
   }),
   Messages: Object.freeze({
     Usage: 'Usage: node audit-js-diff.mjs [--git-changed [--full]] [<file1> <file2> ...]\n',
@@ -323,8 +336,12 @@ function auditFile(filePath, changedLines) {
   const hits = [];
 
   let insideJsDoc = false;
+  let insideNamedImport = false;
   let insideFreezeObject = null;
   let freezeBraceDepth = AuditSettings.Zero;
+  let freezeBracketDepth = AuditSettings.Zero;
+  let freezeDepthFlags = [];
+  let anyFreezeParenDepth = AuditSettings.Zero;
 
   for (let lineIndex = AuditSettings.Zero; lineIndex < lines.length; lineIndex += AuditSettings.One) {
     const lineNumber = lineIndex + AuditSettings.One;
@@ -361,6 +378,52 @@ function auditFile(filePath, changedLines) {
       continue;
     }
 
+    let inFreezeOnThisLine = anyFreezeParenDepth > AuditSettings.Zero;
+    let freezeScanStart = AuditSettings.Zero;
+    if (!inFreezeOnThisLine) {
+      const anyFreezeMatch = AuditSettings.AnyFreezeOpenPattern.exec(rawLine);
+      if (anyFreezeMatch !== null) {
+        inFreezeOnThisLine = true;
+        freezeScanStart = anyFreezeMatch.index + anyFreezeMatch[AuditSettings.Zero].length - AuditSettings.One;
+      }
+    }
+    if (inFreezeOnThisLine) {
+      let freezeQuote = null;
+      let freezeEscaped = false;
+      for (let charIndex = freezeScanStart; charIndex < rawLine.length; charIndex += AuditSettings.One) {
+        const currentChar = rawLine[charIndex];
+        if (freezeEscaped) {
+          freezeEscaped = false;
+          continue;
+        }
+        if (freezeQuote !== null) {
+          if (currentChar === AuditSettings.Backslash) {
+            freezeEscaped = true;
+          } else if (currentChar === freezeQuote) {
+            freezeQuote = null;
+          }
+          continue;
+        }
+        if (
+          currentChar === AuditSettings.SingleQuote ||
+          currentChar === AuditSettings.DoubleQuote ||
+          currentChar === AuditSettings.Backtick
+        ) {
+          freezeQuote = currentChar;
+          continue;
+        }
+        if (currentChar === AuditSettings.OpenParen) {
+          anyFreezeParenDepth += AuditSettings.One;
+        } else if (currentChar === AuditSettings.CloseParen) {
+          anyFreezeParenDepth -= AuditSettings.One;
+          if (anyFreezeParenDepth <= AuditSettings.Zero) {
+            anyFreezeParenDepth = AuditSettings.Zero;
+            break;
+          }
+        }
+      }
+    }
+
     if (isLineSelected) {
       const commentIndex = findLineCommentIndex(rawLine);
       if (commentIndex >= AuditSettings.Zero) {
@@ -390,19 +453,76 @@ function auditFile(filePath, changedLines) {
           message: 'Control statement without braces.',
         });
       }
+
+      if (
+        !inFreezeOnThisLine &&
+        !AuditSettings.TestTitleLinePattern.test(rawLine) &&
+        AuditSettings.InlinePromptTagStringPattern.test(rawLine)
+      ) {
+        hits.push({
+          filePath,
+          lineNumber,
+          rule: AuditSettings.RuleNames.InlineXmlLiteral,
+          message: 'Inline prompt-XML tag literal outside frozen constants (extract to frozen Settings/suite object).',
+        });
+      }
+    }
+
+    if (!insideNamedImport && AuditSettings.NamedImportOpenPattern.test(rawLine)) {
+      insideNamedImport = true;
+    }
+    if (insideNamedImport) {
+      const openIdx = rawLine.indexOf(AuditSettings.OpenBrace);
+      const closeIdx = rawLine.indexOf(AuditSettings.CloseBrace);
+      const sliceStart = openIdx >= AuditSettings.Zero ? openIdx + AuditSettings.One : AuditSettings.Zero;
+      const sliceEnd = closeIdx >= AuditSettings.Zero ? closeIdx : rawLine.length;
+      if (isLineSelected && sliceEnd > sliceStart) {
+        const specifierSlice = rawLine.slice(sliceStart, sliceEnd);
+        for (const rawSpec of specifierSlice.split(AuditSettings.Comma)) {
+          const trimmedSpec = rawSpec.trim();
+          if (trimmedSpec.length === AuditSettings.Zero) {
+            continue;
+          }
+          const aliasParts = trimmedSpec.split(AuditSettings.ImportAliasSplitPattern);
+          const localBinding = aliasParts[aliasParts.length - AuditSettings.One].trim();
+          if (!AuditSettings.ValidIdentifierPattern.test(localBinding)) {
+            continue;
+          }
+          const occurrences = sourceText.match(new RegExp(`\\b${localBinding}\\b`, 'g')) ?? [];
+          if (occurrences.length < AuditSettings.Two) {
+            hits.push({
+              filePath,
+              lineNumber,
+              rule: AuditSettings.RuleNames.UnusedImport,
+              message: `Unused named import "${localBinding}".`,
+            });
+          }
+        }
+      }
+      if (AuditSettings.NamedImportClosePattern.test(rawLine) || closeIdx >= AuditSettings.Zero) {
+        insideNamedImport = false;
+      }
     }
 
     if (insideFreezeObject === null) {
-      const freezeOpen = AuditSettings.LocalFreezeOpenPattern.exec(rawLine);
+      const freezeOpen =
+        AuditSettings.LocalFreezeOpenPattern.exec(rawLine) ??
+        AuditSettings.PrivateStaticFreezeOpenPattern.exec(rawLine);
       if (freezeOpen !== null) {
         insideFreezeObject = {
           name: freezeOpen[AuditSettings.One],
           keys: [],
         };
         freezeBraceDepth = AuditSettings.One;
+        freezeBracketDepth = AuditSettings.Zero;
+        freezeDepthFlags = [true];
       }
     } else {
-      if (freezeBraceDepth === AuditSettings.One) {
+      const isFrozenDepth =
+        freezeBracketDepth === AuditSettings.Zero &&
+        freezeBraceDepth >= AuditSettings.One &&
+        freezeDepthFlags[freezeBraceDepth - AuditSettings.One] === true;
+      if (isFrozenDepth) {
         const keyMatch = AuditSettings.FreezeKeyPattern.exec(rawLine);
         if (keyMatch !== null && isLineSelected) {
           insideFreezeObject.keys.push({
@@ -411,11 +531,40 @@ function auditFile(filePath, changedLines) {
           });
         }
       }
+      const opensNestedFreeze = AuditSettings.NestedFreezeOpenPattern.test(rawLine);
+      let lineQuote = null;
+      let lineEscaped = false;
       for (const currentChar of rawLine) {
-        if (currentChar === AuditSettings.OpenBrace) {
+        if (lineEscaped) {
+          lineEscaped = false;
+          continue;
+        }
+        if (lineQuote !== null) {
+          if (currentChar === AuditSettings.Backslash) {
+            lineEscaped = true;
+          } else if (currentChar === lineQuote) {
+            lineQuote = null;
+          }
+          continue;
+        }
+        if (
+          currentChar === AuditSettings.SingleQuote ||
+          currentChar === AuditSettings.DoubleQuote ||
+          currentChar === AuditSettings.Backtick
+        ) {
+          lineQuote = currentChar;
+          continue;
+        }
+        if (currentChar === AuditSettings.OpenBracket) {
+          freezeBracketDepth += AuditSettings.One;
+        } else if (currentChar === AuditSettings.CloseBracket) {
+          freezeBracketDepth = Math.max(AuditSettings.Zero, freezeBracketDepth - AuditSettings.One);
+        } else if (currentChar === AuditSettings.OpenBrace) {
           freezeBraceDepth += AuditSettings.One;
+          freezeDepthFlags.push(opensNestedFreeze && freezeBracketDepth === AuditSettings.Zero);
         } else if (currentChar === AuditSettings.CloseBrace) {
           freezeBraceDepth -= AuditSettings.One;
+          freezeDepthFlags.pop();
         }
       }
       if (freezeBraceDepth <= AuditSettings.Zero) {
@@ -431,6 +580,8 @@ function auditFile(filePath, changedLines) {
           }
         }
         insideFreezeObject = null;
+        freezeBracketDepth = AuditSettings.Zero;
+        freezeDepthFlags = [];
       }
     }
 

@@ -6,7 +6,6 @@ import { WorldsApi } from '../public/api.mjs';
 import { WorldsApp } from '../public/app.mjs';
 import { AvatarEditorModal } from '../public/components/AvatarEditorModal.mjs';
 import { CharacterEditorView } from '../public/components/CharacterEditorView.mjs';
-import { CharacterTemplateEditor } from '../public/components/CharacterTemplateEditor.mjs';
 import { ConfirmModal } from '../public/components/ConfirmModal.mjs';
 import { GlossaryTab } from '../public/components/GlossaryTab.mjs';
 import { LibraryView } from '../public/components/LibraryView.mjs';
@@ -2702,39 +2701,50 @@ const Task4Fixtures = Object.freeze({
     CharactersSegment: '/characters/',
     SaveToLibrarySuffix: '/save-to-library',
     LibraryCharactersPrefix: 'GET /api/library/characters/',
+    DeleteLibraryCharactersPrefix: 'DELETE /api/library/characters/',
     LibraryAvatarSuffix: '/avatar',
     LibraryAvatarGenSuffix: '/avatar/generate',
     PutPrefix: 'PUT ',
     PostPrefix: 'POST ',
   }),
   Selector: Object.freeze({
-    EditorRoot: '#character-template-editor',
-    BackBtn: '#ct-editor-back-btn',
-    DuplicateBtn: '#ct-editor-duplicate-btn',
-    DeleteBtn: '#ct-editor-delete-btn',
-    SaveBtn: '#ct-editor-save-btn',
-    EditPortraitBtn: '#ct-edit-portrait-btn',
-    RoleSelect: '#ct-role-select',
-    LabelInput: '#ct-label-input',
-    NameInput: '#ct-name-input',
-    AliasesInput: '#ct-aliases-input',
-    TierSelect: '#ct-tier-select',
-    InitialsInput: '#ct-initials-input',
-    AiToggleBtn: '#ct-ai-toggle-btn',
-    AiWorldSelect: '#ct-ai-world-select',
-    AiContextInput: '#ct-ai-context-input',
-    AiConceptInput: '#ct-ai-concept-input',
-    AiCancelBtn: '#ct-ai-cancel-btn',
-    AiGenerateBtn: '#ct-ai-generate-btn',
-    CardFieldPrefix: '#ct-card-',
-    SpeechExamplesInput: '#ct-card-speechExamples',
-    RegenPersonalityBtn: '#ct-regen-personalitySummary',
-    RegenSpeechBtn: '#ct-regen-speechExample',
-    AddLorebookBtn: '#ct-add-lorebook-btn',
-    LoreTextZero: '#ct-lore-text-0',
-    LoreKindOne: '#ct-lore-kind-1',
-    LoreAboutOne: '#ct-lore-about-1',
-    LoreTextOne: '#ct-lore-text-1',
+    EditorRoot: '.character-editor-shell',
+    BackBtn: '#character-editor-back-btn',
+    DuplicateBtn: '#char-editor-duplicate-btn',
+    DeleteBtn: '#char-editor-delete-btn',
+    SaveBtn: '#char-editor-save-btn',
+    EditPortraitBtn: '#char-editor-change-avatar-btn',
+    LabelInput: '#char-editor-label-input',
+    NameInput: '#char-editor-name-input',
+    AliasesInput: '#char-editor-aliases-input',
+    TierSelect: '#char-editor-tier-select',
+    InitialsInput: '#char-editor-initials-input',
+    AiToggleBtn: '#char-editor-ai-toggle-btn',
+    AiWorldSelect: '#char-editor-ai-world-select',
+    AiContextInput: '#char-editor-ai-context-input',
+    AiConceptInput: '#char-editor-ai-concept-input',
+    AiCancelBtn: '#char-editor-ai-cancel-btn',
+    AiGenerateBtn: '#char-editor-ai-generate-btn',
+    CardFieldPrefix: '#char-card-',
+    ExampleAddBtn: '#char-example-add',
+    ExampleInputZero: '#char-example-0',
+    ExampleInputOne: '#char-example-1',
+    RegenPersonalityBtn: '#char-regen-personalitySummary',
+    RegenSpeechBtn: '#char-regen-speechExample',
+    AddLorebookBtn: '#char-editor-add-lorebook-btn',
+    LoreAboutZero: '#char-editor-lore-about-0',
+    LoreTextZero: '#char-editor-lore-text-0',
+    LoreKindOne: '#char-editor-lore-kind-1',
+    LoreAboutOne: '#char-editor-lore-about-1',
+    LoreTextOne: '#char-editor-lore-text-1',
+    SectionBtnBasics: '#char-editor-section-btn-basics',
+    SectionBtnLorebook: '#char-editor-section-btn-lorebook',
+    SectionBtnRelationships: '#char-editor-section-btn-relationships',
+    SectionBtnAppearance: '#char-editor-section-btn-appearance',
+    SectionBtnPersonality: '#char-editor-section-btn-personality',
+    SectionBtnRole: '#char-editor-section-btn-role',
+    SectionBtnIntimacy: '#char-editor-section-btn-intimacy',
+    FooterPrimaryButtons: '.character-editor-footer-primary button',
     PortraitImg: '.char-avatar-preview-img',
     AvatarTabGenerate: '#avatar-tab-generate',
     AvatarPromptInput: '#avatar-prompt-input',
@@ -2753,17 +2763,20 @@ const Task4Fixtures = Object.freeze({
     CastOpenBtnPrefix: '#cast-open-',
   }),
   Copy: Object.freeze({
+    CreateLabel: 'Create',
     ConfirmRemoveAvatar: 'Remove Avatar',
     ExpectedPlayerDefaultLabel: 'Lyra (Iron Crown)',
     ExpectedCastDefaultLabel: 'Dorian (Iron Crown)',
     SavedNoticeText: 'Saved "Lyra (Iron Crown)" to Library.',
+    DeletedCharacterBanner: 'Character template deleted.',
     ExpectedContextJoin: 'Sunken Straits: Flooded archipelagos and lantern-lit trade guilds.',
     CampaignCallbackError: 'Campaign avatar callback must not be called when avatarAdapter is supplied.',
+    RepeatPromptText: 'Lantern-lit velvet cloak portrait',
   }),
 });
 
-describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter & CharacterModal Save-to-Library', () => {
-  it('validates CharacterTemplateEditor fields with aria-invalid, enforces Player vs Cast rules, round-trips through real CharacterTemplate.validateInput, and guards dirty Back/Duplicate/Delete', async () => {
+describe('Task 4 — CharacterEditorView Library Mode, AvatarEditorModal Library Adapter & Save-to-Library', () => {
+  it('validates CharacterEditorView Library fields with aria-invalid, enforces Player vs Cast rules, round-trips through real CharacterTemplate.validateInput, and guards dirty Back/Duplicate/Delete', async () => {
     const { documentRef } = createFakeDom();
     const container = documentRef.createElement(Fixtures.Dom.HtmlSection);
     const modalRoot = documentRef.createElement(Fixtures.Dom.HtmlDiv);
@@ -2804,7 +2817,7 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
           },
         };
       },
-      duplicateCharacterTemplate: async (templateId) => {
+      duplicateCharacterTemplate: async () => {
         duplicatedCount += Fixtures.One;
         return {
           characterTemplate: {
@@ -2817,6 +2830,7 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
             tier: Task4Fixtures.TierRecurring,
             card: CharacterCard.empty().toObject(),
             lorebookEntries: [],
+            presetRelationships: [],
             avatarToken: Task4Fixtures.TokenTeal,
             avatarInitials: Task4Fixtures.InitialsRw,
             hasAvatar: false,
@@ -2832,25 +2846,27 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
       characterTemplateAvatarUrl: (templateId, updatedAt) => `${Task4Fixtures.Avatar.UrlPrefix}${templateId}${Task4Fixtures.Avatar.UrlSuffix}${updatedAt ?? Fixtures.Empty}`,
     };
 
-    const editor = new CharacterTemplateEditor({
+    const editor = new CharacterEditorView({
       container,
       documentRef,
       api: fakeApi,
       confirmModal,
-      onBack: () => {
+      onCancel: () => {
         backCount += Fixtures.One;
       },
     });
 
-    editor.open(null, { defaultRole: Task4Fixtures.RolePlayer });
+    editor.open({ sourceMode: CharacterEditorView.Mode.Library, template: null, defaultRole: Task4Fixtures.RolePlayer });
 
     assert.equal(container.querySelector(Task4Fixtures.Selector.TierSelect), null);
+    assert.equal(container.querySelector(Task4Fixtures.Selector.SectionBtnLorebook), null);
+    assert.equal(container.querySelector(Task4Fixtures.Selector.SectionBtnRelationships), null);
     assert.equal(container.querySelector(Task4Fixtures.Selector.EditPortraitBtn).disabled, true);
     assert.ok(container.querySelectorAll(Fixtures.RequiredMarkerSelector).length >= Fixtures.Two);
 
-    const headerBtns = container.querySelectorAll(Fixtures.Selector.HeaderActionsButtons);
-    assert.equal(headerBtns[headerBtns.length - Fixtures.Two].textContent, Fixtures.Dom.CancelLabel);
-    assert.equal(headerBtns[headerBtns.length - Fixtures.One].textContent, Fixtures.Dom.SaveLabel);
+    const footerBtns = container.querySelectorAll(Task4Fixtures.Selector.FooterPrimaryButtons);
+    assert.equal(footerBtns[footerBtns.length - Fixtures.Two].textContent, Fixtures.Dom.CancelLabel);
+    assert.equal(footerBtns[footerBtns.length - Fixtures.One].textContent, Task4Fixtures.Copy.CreateLabel);
 
     container.querySelector(Task4Fixtures.Selector.SaveBtn).click();
     assert.equal(
@@ -2911,38 +2927,68 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
     validInitials.value = Task4Fixtures.InitialsRw;
     validInitials.dispatchEvent({ type: Fixtures.InputEvent, target: validInitials });
 
-    const cardFieldValues = {
-      age: Task4Fixtures.CardAge,
-      hair: Task4Fixtures.CardHair,
-      eyes: Task4Fixtures.CardEyes,
-      height: Task4Fixtures.CardHeight,
-      body: Task4Fixtures.CardBody,
-      face: Task4Fixtures.CardFace,
-      features: Task4Fixtures.CardFeatures,
-      personalitySummary: Task4Fixtures.CardPersonality,
-      traits: Task4Fixtures.CardTraits,
-      habits: Task4Fixtures.CardHabits,
-      behavior: Task4Fixtures.CardBehavior,
-      likes: Task4Fixtures.CardLikes,
-      dislikes: Task4Fixtures.CardDislikes,
-      sexualityOrientation: Task4Fixtures.CardOrientation,
-      sexualityKinks: Task4Fixtures.CardKinks,
-      sexualityLikes: Task4Fixtures.CardSexLikes,
-      sexualityDislikes: Task4Fixtures.CardSexDislikes,
-      speakingStyle: Task4Fixtures.CardSpeakingStyle,
-      speakingQuirks: Task4Fixtures.CardSpeakingQuirks,
-      scenario: Task4Fixtures.CardScenario,
-      characterNote: Task4Fixtures.CardNote,
-    };
-    for (const [fieldName, fieldVal] of Object.entries(cardFieldValues)) {
-      const control = container.querySelector(`${Task4Fixtures.Selector.CardFieldPrefix}${fieldName}`);
-      assert.ok(control !== null);
-      control.value = fieldVal;
-      control.dispatchEvent({ type: Fixtures.InputEvent, target: control });
+    const sectionCardFields = [
+      [
+        Task4Fixtures.Selector.SectionBtnAppearance,
+        {
+          age: Task4Fixtures.CardAge,
+          hair: Task4Fixtures.CardHair,
+          eyes: Task4Fixtures.CardEyes,
+          height: Task4Fixtures.CardHeight,
+          body: Task4Fixtures.CardBody,
+          face: Task4Fixtures.CardFace,
+          features: Task4Fixtures.CardFeatures,
+        },
+      ],
+      [
+        Task4Fixtures.Selector.SectionBtnPersonality,
+        {
+          personalitySummary: Task4Fixtures.CardPersonality,
+          traits: Task4Fixtures.CardTraits,
+          habits: Task4Fixtures.CardHabits,
+          behavior: Task4Fixtures.CardBehavior,
+          likes: Task4Fixtures.CardLikes,
+          dislikes: Task4Fixtures.CardDislikes,
+          speakingStyle: Task4Fixtures.CardSpeakingStyle,
+          speakingQuirks: Task4Fixtures.CardSpeakingQuirks,
+        },
+      ],
+      [
+        Task4Fixtures.Selector.SectionBtnRole,
+        {
+          scenario: Task4Fixtures.CardScenario,
+          characterNote: Task4Fixtures.CardNote,
+        },
+      ],
+      [
+        Task4Fixtures.Selector.SectionBtnIntimacy,
+        {
+          sexualityOrientation: Task4Fixtures.CardOrientation,
+          sexualityKinks: Task4Fixtures.CardKinks,
+          sexualityLikes: Task4Fixtures.CardSexLikes,
+          sexualityDislikes: Task4Fixtures.CardSexDislikes,
+        },
+      ],
+    ];
+    for (const [sectionSelector, fieldEntries] of sectionCardFields) {
+      container.querySelector(sectionSelector).click();
+      for (const [fieldName, fieldVal] of Object.entries(fieldEntries)) {
+        const control = container.querySelector(`${Task4Fixtures.Selector.CardFieldPrefix}${fieldName}`);
+        assert.ok(control !== null);
+        control.value = fieldVal;
+        control.dispatchEvent({ type: Fixtures.InputEvent, target: control });
+      }
     }
-    const speechArea = container.querySelector(Task4Fixtures.Selector.SpeechExamplesInput);
-    speechArea.value = `${Task4Fixtures.SpeechLineOne}${Fixtures.Newline}${Task4Fixtures.SpeechLineTwo}`;
-    speechArea.dispatchEvent({ type: Fixtures.InputEvent, target: speechArea });
+
+    container.querySelector(Task4Fixtures.Selector.SectionBtnPersonality).click();
+    container.querySelector(Task4Fixtures.Selector.ExampleAddBtn).click();
+    const exampleZero = container.querySelector(Task4Fixtures.Selector.ExampleInputZero);
+    exampleZero.value = Task4Fixtures.SpeechLineOne;
+    exampleZero.dispatchEvent({ type: Fixtures.InputEvent, target: exampleZero });
+    container.querySelector(Task4Fixtures.Selector.ExampleAddBtn).click();
+    const exampleOne = container.querySelector(Task4Fixtures.Selector.ExampleInputOne);
+    exampleOne.value = Task4Fixtures.SpeechLineTwo;
+    exampleOne.dispatchEvent({ type: Fixtures.InputEvent, target: exampleOne });
 
     container.querySelector(Task4Fixtures.Selector.SaveBtn).click();
     await waitUntil(() => createdPayloads.length === Fixtures.One);
@@ -2960,15 +3006,36 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
     assert.equal(validatedPlayer.role, Task4Fixtures.RolePlayer);
     assert.equal(validatedPlayer.tier, Task4Fixtures.TierMain);
 
-    const roleSelect = container.querySelector(Task4Fixtures.Selector.RoleSelect);
-    roleSelect.value = Task4Fixtures.RoleCast;
-    roleSelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: roleSelect });
+    editor.open({
+      sourceMode: CharacterEditorView.Mode.Library,
+      template: {
+        id: Task4Fixtures.CastTemplateId,
+        role: Task4Fixtures.RoleCast,
+        label: Task4Fixtures.ValidPlayerLabel,
+        name: Task4Fixtures.ValidPlayerName,
+        slug: Fixtures.CastSlug,
+        aliases: [Task4Fixtures.AliasKael],
+        tier: Task4Fixtures.TierMain,
+        card: CharacterCard.empty().toObject(),
+        lorebookEntries: [],
+        presetRelationships: [],
+        avatarToken: Task4Fixtures.TokenTeal,
+        avatarInitials: Task4Fixtures.InitialsRw,
+        hasAvatar: false,
+        avatarUpdatedAt: null,
+        avatarPrompt: Fixtures.Empty,
+      },
+      defaultRole: Task4Fixtures.RoleCast,
+    });
     assert.ok(container.querySelector(Task4Fixtures.Selector.TierSelect) !== null);
+    assert.ok(container.querySelector(Task4Fixtures.Selector.SectionBtnLorebook) !== null);
+    assert.ok(container.querySelector(Task4Fixtures.Selector.SectionBtnRelationships) !== null);
 
     const tierSelect = container.querySelector(Task4Fixtures.Selector.TierSelect);
     tierSelect.value = Task4Fixtures.TierRecurring;
     tierSelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: tierSelect });
 
+    container.querySelector(Task4Fixtures.Selector.SectionBtnLorebook).click();
     container.querySelector(Task4Fixtures.Selector.AddLorebookBtn).click();
     const loreTextZero = container.querySelector(Task4Fixtures.Selector.LoreTextZero);
     loreTextZero.value = Task4Fixtures.LoreTextStatus;
@@ -3022,6 +3089,7 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
     assert.equal(validatedCast.lorebookEntries.length, Fixtures.Two);
     assert.equal(validatedCast.presetRelationships.length, Fixtures.Zero);
 
+    container.querySelector(Task4Fixtures.Selector.SectionBtnBasics).click();
     const dirtyLabel = container.querySelector(Task4Fixtures.Selector.LabelInput);
     dirtyLabel.value = Fixtures.UnsavedEditTitle;
     dirtyLabel.dispatchEvent({ type: Fixtures.InputEvent, target: dirtyLabel });
@@ -3030,7 +3098,7 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
     container.querySelector(Task4Fixtures.Selector.DuplicateBtn).click();
     assert.ok(modalRoot.textContent.includes(Fixtures.Messages.DiscardDuplicatePrompt));
     findButtonByText(modalRoot, Fixtures.Dom.ConfirmDiscardDuplicateLabel).click();
-    await waitUntil(() => duplicatedCount === Fixtures.One);
+    await waitUntil(() => duplicatedCount === Fixtures.One && !confirmModal.isOpen());
     assert.equal(editor.hasUnsavedChanges(), false);
 
     const dirtyAgain = container.querySelector(Task4Fixtures.Selector.LabelInput);
@@ -3047,7 +3115,7 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
     editor.destroy();
   });
 
-  it('routes CharacterTemplateEditor AI generation (generatePlayer, generateCharacter, regenerateCharacterField) with exact Router keys, loading/abort, quick-fill world templates, and closed-editor stale guards', async () => {
+  it('routes CharacterEditorView Library AI generation (generatePlayer, generateCharacter, regenerateCharacterField) with exact Router keys, loading/abort, quick-fill world templates, and closed-editor stale guards', async () => {
     const { documentRef } = createFakeDom();
     const container = documentRef.createElement(Fixtures.Dom.HtmlSection);
     const modalRoot = documentRef.createElement(Fixtures.Dom.HtmlDiv);
@@ -3110,7 +3178,7 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
       },
     };
 
-    const editor = new CharacterTemplateEditor({
+    const editor = new CharacterEditorView({
       container,
       documentRef,
       api: fakeApi,
@@ -3118,7 +3186,7 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
       successAutoDismissMs: Fixtures.TinyAutoDismissMs,
     });
 
-    editor.open(null, { defaultRole: Task4Fixtures.RolePlayer });
+    editor.open({ sourceMode: CharacterEditorView.Mode.Library, template: null, defaultRole: Task4Fixtures.RolePlayer });
     await waitUntil(() => worldListCallCount === Fixtures.One);
 
     const typedLabel = container.querySelector(Task4Fixtures.Selector.LabelInput);
@@ -3161,10 +3229,8 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
       assert.ok(Task4Fixtures.AllowedPlayerGenKeys.includes(key));
     }
 
-    const roleSelect = container.querySelector(Task4Fixtures.Selector.RoleSelect);
-    roleSelect.value = Task4Fixtures.RoleCast;
-    roleSelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: roleSelect });
-
+    editor.open({ sourceMode: CharacterEditorView.Mode.Library, template: null, defaultRole: Task4Fixtures.RoleCast });
+    container.querySelector(Task4Fixtures.Selector.AiToggleBtn).click();
     container.querySelector(Task4Fixtures.Selector.AiGenerateBtn).click();
     castGenGate.resolve({
       name: Task4Fixtures.AiGenCastName,
@@ -3180,11 +3246,13 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
       ],
     });
     await waitUntil(() => container.querySelector(Task4Fixtures.Selector.NameInput).value === Task4Fixtures.AiGenCastName);
+    container.querySelector(Task4Fixtures.Selector.SectionBtnLorebook).click();
     assert.equal(container.querySelector(Task4Fixtures.Selector.LoreTextZero).value, Task4Fixtures.LoreTextStatus);
     for (const key of Object.keys(recordedCastPayloads[Fixtures.Zero])) {
       assert.ok(Task4Fixtures.AllowedCharacterGenKeys.includes(key));
     }
 
+    container.querySelector(Task4Fixtures.Selector.SectionBtnPersonality).click();
     container.querySelector(Task4Fixtures.Selector.RegenPersonalityBtn).click();
     fieldRegenGate.resolve({
       fieldName: Task4Fixtures.FieldPersonality,
@@ -3205,9 +3273,9 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
       fieldName: Task4Fixtures.FieldSpeechExample,
       value: Task4Fixtures.AiRegenSpeech,
     });
-    await waitUntil(() => container.querySelector(Task4Fixtures.Selector.SpeechExamplesInput).value.includes(Task4Fixtures.AiRegenSpeech));
+    await waitUntil(() => container.querySelector(Task4Fixtures.Selector.ExampleInputZero)?.value === Task4Fixtures.AiRegenSpeech);
 
-    editor.open(null, { defaultRole: Task4Fixtures.RoleCast });
+    editor.open({ sourceMode: CharacterEditorView.Mode.Library, template: null, defaultRole: Task4Fixtures.RoleCast });
     editor.close();
     const sentinel = documentRef.createElement(Fixtures.Dom.HtmlDiv);
     sentinel.id = Fixtures.Selector.Shell.slice(Fixtures.One);
@@ -3353,7 +3421,7 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
     assert.equal(closedEntities[Fixtures.One].hasAvatar, false);
   });
 
-  it('wires LibraryView CharacterTemplateEditor + AvatarEditorModal end-to-end and CharacterModal Save-to-Library with Open Library jump & stale guards', async () => {
+  it('wires LibraryView CharacterEditorView + AvatarEditorModal end-to-end (including avatarPrompt sync & Delete banner survival) and Save-to-Library with Open Library jump & stale guards', async () => {
     const { documentRef, windowRef, createShellRoot } = createFakeDom();
     const root = createShellRoot();
     documentRef.body.append(root);
@@ -3494,6 +3562,11 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
         savedTemplatesById.set(created.id, created);
         return jsonResponse(Fixtures.CreatedStatus, { characterTemplate: created });
       }
+      if (route.startsWith(Task4Fixtures.Http.DeleteLibraryCharactersPrefix)) {
+        const targetId = parsed.pathname.split(Task4Fixtures.Slash).pop();
+        savedTemplatesById.delete(targetId);
+        return jsonResponse(Fixtures.OkStatus, { deleted: true, id: targetId });
+      }
       if (route.startsWith(Task4Fixtures.Http.LibraryCharactersPrefix)) {
         const targetId = parsed.pathname.split(Task4Fixtures.Slash).pop();
         return jsonResponse(Fixtures.OkStatus, { characterTemplate: savedTemplatesById.get(targetId) ?? null });
@@ -3626,6 +3699,9 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
       root.querySelector(Task4Fixtures.Selector.EditPortraitBtn).click();
       const modalRoot = root.querySelector(Fixtures.ModalRootSelector);
       modalRoot.querySelector(Task4Fixtures.Selector.AvatarTabGenerate).click();
+      const firstPromptInput = modalRoot.querySelector(Task4Fixtures.Selector.AvatarPromptInput);
+      firstPromptInput.value = Task4Fixtures.Copy.RepeatPromptText;
+      firstPromptInput.dispatchEvent({ type: Fixtures.InputEvent, target: firstPromptInput });
       modalRoot.querySelector(Task4Fixtures.Selector.AvatarGenerateBtn).click();
       await waitUntil(() => modalRoot.querySelector(Task4Fixtures.Selector.AvatarSaveBtn).disabled === false);
       modalRoot.querySelector(Task4Fixtures.Selector.AvatarSaveBtn).click();
@@ -3634,6 +3710,14 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
       assert.ok(
         root.querySelector(Task4Fixtures.Selector.PortraitImg).src.includes(Task4Fixtures.SavedPlayerTemplateId),
       );
+
+      root.querySelector(Task4Fixtures.Selector.EditPortraitBtn).click();
+      modalRoot.querySelector(Task4Fixtures.Selector.AvatarTabGenerate).click();
+      assert.equal(
+        modalRoot.querySelector(Task4Fixtures.Selector.AvatarPromptInput).value,
+        Task4Fixtures.Copy.RepeatPromptText,
+      );
+      findButtonByText(modalRoot, Fixtures.Dom.CancelLabel).click();
 
       root.querySelector(Task4Fixtures.Selector.BackBtn).click();
       await waitUntil(() => root.querySelector(Fixtures.Selector.AvatarImg) !== null);
@@ -3645,6 +3729,16 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
           encodeURIComponent(Task4Fixtures.Avatar.UpdatedAtOne),
         ),
       );
+
+      root.querySelector(`${Fixtures.Selector.EditWorldOne.slice(Fixtures.Zero, -Fixtures.WorldTemplateId.length)}${Task4Fixtures.SavedPlayerTemplateId}`).click();
+      await waitUntil(() => root.querySelector(Task4Fixtures.Selector.DeleteBtn) !== null);
+      root.querySelector(Task4Fixtures.Selector.DeleteBtn).click();
+      findButtonByText(modalRoot, Fixtures.Dom.ConfirmDeleteLabel).click();
+      await waitUntil(
+        () => !root.querySelector(Fixtures.LibraryViewSelector).classList.contains(Fixtures.HiddenClass) &&
+          root.querySelector(Fixtures.LibraryViewSelector).textContent.includes(Task4Fixtures.Copy.DeletedCharacterBanner),
+      );
+      assert.equal(savedTemplatesById.size, Fixtures.Zero);
     } finally {
       app.destroy();
     }
@@ -3714,7 +3808,7 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
     assert.equal(standaloneEditorRoot.children.length, Fixtures.Zero);
   });
 
-  it('sanitizes CharacterEditorView Save-to-Library default label, resets cleared avatarInitials to derived Auto on PATCH, closes CharacterTemplateEditor & loads list on 404 deep-link, and blocks Narrator/punctuation-only about client-side', async () => {
+  it('sanitizes CharacterEditorView Save-to-Library default label, resets cleared avatarInitials to derived Auto on PATCH, falls back to list on 404 deep-link, and blocks Narrator/punctuation-only about client-side', async () => {
     const { documentRef } = createFakeDom();
     const modalRoot = documentRef.createElement(Fixtures.Dom.HtmlDiv);
     const editorContainer = documentRef.createElement(Fixtures.Dom.HtmlSection);
@@ -3786,29 +3880,33 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
       },
     };
 
-    const editor = new CharacterTemplateEditor({
-      container: libraryContainer,
+    const editor = new CharacterEditorView({
+      container: editorContainer,
       documentRef,
       api: editorApi,
       confirmModal,
     });
     editor.open({
-      id: Task4Fixtures.CastTemplateId,
-      role: Task4Fixtures.RoleCast,
-      label: Fixtures.CastLabel,
-      name: Fixtures.CastName,
-      slug: Fixtures.CastSlug,
-      aliases: [],
-      tier: Task4Fixtures.TierMain,
-      card: CharacterCard.empty().toObject(),
-      lorebookEntries: [
-        { kind: Task4Fixtures.LoreKindKnowledge, about: Task4Fixtures.LoreAboutMira, text: Task4Fixtures.LoreTextRel },
-      ],
-      avatarToken: Task4Fixtures.TokenTeal,
-      avatarInitials: Task4Fixtures.InitialsRw,
-      hasAvatar: false,
-      avatarUpdatedAt: null,
-      avatarPrompt: Fixtures.Empty,
+      sourceMode: CharacterEditorView.Mode.Library,
+      template: {
+        id: Task4Fixtures.CastTemplateId,
+        role: Task4Fixtures.RoleCast,
+        label: Fixtures.CastLabel,
+        name: Fixtures.CastName,
+        slug: Fixtures.CastSlug,
+        aliases: [],
+        tier: Task4Fixtures.TierMain,
+        card: CharacterCard.empty().toObject(),
+        lorebookEntries: [
+          { kind: Task4Fixtures.LoreKindKnowledge, about: Task4Fixtures.LoreAboutMira, text: Task4Fixtures.LoreTextRel },
+        ],
+        avatarToken: Task4Fixtures.TokenTeal,
+        avatarInitials: Task4Fixtures.InitialsRw,
+        hasAvatar: false,
+        avatarUpdatedAt: null,
+        avatarPrompt: Fixtures.Empty,
+      },
+      defaultRole: Task4Fixtures.RoleCast,
     });
 
     for (const badNarratorName of [
@@ -3816,46 +3914,42 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
       Task4Fixtures.NarratorQuoted,
       Task4Fixtures.NarratorHonorific,
     ]) {
-      const nameInput = libraryContainer.querySelector(Task4Fixtures.Selector.NameInput);
+      const nameInput = editorContainer.querySelector(Task4Fixtures.Selector.NameInput);
       nameInput.value = badNarratorName;
       nameInput.dispatchEvent({ type: Fixtures.InputEvent, target: nameInput });
-      libraryContainer.querySelector(Task4Fixtures.Selector.SaveBtn).click();
+      editorContainer.querySelector(Task4Fixtures.Selector.SaveBtn).click();
       assert.equal(
-        libraryContainer.querySelector(Task4Fixtures.Selector.NameInput).getAttribute(Fixtures.AriaInvalid),
+        editorContainer.querySelector(Task4Fixtures.Selector.NameInput).getAttribute(Fixtures.AriaInvalid),
         Fixtures.TrueStr,
       );
       assert.equal(patchCalls.length, Fixtures.Zero);
     }
 
-    const updatedNameInput = libraryContainer.querySelector(Task4Fixtures.Selector.NameInput);
+    const updatedNameInput = editorContainer.querySelector(Task4Fixtures.Selector.NameInput);
     updatedNameInput.value = Task4Fixtures.UpdatedTwoWordName;
     updatedNameInput.dispatchEvent({ type: Fixtures.InputEvent, target: updatedNameInput });
 
-    const loreAboutZero = libraryContainer.querySelector(
-      `${Task4Fixtures.Selector.LoreAboutOne.slice(Fixtures.Zero, -Fixtures.One)}${Fixtures.Zero}`,
-    );
+    editorContainer.querySelector(Task4Fixtures.Selector.SectionBtnLorebook).click();
+    const loreAboutZero = editorContainer.querySelector(Task4Fixtures.Selector.LoreAboutZero);
     loreAboutZero.value = Task4Fixtures.PunctuationAbout;
     loreAboutZero.dispatchEvent({ type: Fixtures.InputEvent, target: loreAboutZero });
-    libraryContainer.querySelector(Task4Fixtures.Selector.SaveBtn).click();
+    editorContainer.querySelector(Task4Fixtures.Selector.SaveBtn).click();
     assert.equal(
-      libraryContainer
-        .querySelector(`${Task4Fixtures.Selector.LoreAboutOne.slice(Fixtures.Zero, -Fixtures.One)}${Fixtures.Zero}`)
-        .getAttribute(Fixtures.AriaInvalid),
+      editorContainer.querySelector(Task4Fixtures.Selector.LoreAboutZero).getAttribute(Fixtures.AriaInvalid),
       Fixtures.TrueStr,
     );
     assert.equal(patchCalls.length, Fixtures.Zero);
 
-    const fixedAboutZero = libraryContainer.querySelector(
-      `${Task4Fixtures.Selector.LoreAboutOne.slice(Fixtures.Zero, -Fixtures.One)}${Fixtures.Zero}`,
-    );
+    const fixedAboutZero = editorContainer.querySelector(Task4Fixtures.Selector.LoreAboutZero);
     fixedAboutZero.value = Task4Fixtures.LoreAboutMira;
     fixedAboutZero.dispatchEvent({ type: Fixtures.InputEvent, target: fixedAboutZero });
 
-    const clearedInitials = libraryContainer.querySelector(Task4Fixtures.Selector.InitialsInput);
+    editorContainer.querySelector(Task4Fixtures.Selector.SectionBtnBasics).click();
+    const clearedInitials = editorContainer.querySelector(Task4Fixtures.Selector.InitialsInput);
     clearedInitials.value = Fixtures.Empty;
     clearedInitials.dispatchEvent({ type: Fixtures.InputEvent, target: clearedInitials });
 
-    libraryContainer.querySelector(Task4Fixtures.Selector.SaveBtn).click();
+    editorContainer.querySelector(Task4Fixtures.Selector.SaveBtn).click();
     await waitUntil(() => patchCalls.length === Fixtures.One);
     assert.equal(patchCalls[Fixtures.Zero].payload.avatarInitials, Task4Fixtures.DerivedAutoInitials);
     const validatedPatch = CharacterTemplate.validateInput(patchCalls[Fixtures.Zero].payload, {
@@ -3900,32 +3994,48 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
       characterTemplateAvatarUrl: (templateId, updatedAt) => `${Task4Fixtures.Avatar.UrlPrefix}${templateId}${Task4Fixtures.Avatar.UrlSuffix}${updatedAt ?? Fixtures.Empty}`,
     };
 
-    const libraryView = new LibraryView({
-      container: libraryContainer,
+    const deepLinkEditor = new CharacterEditorView({
+      container: editorContainer,
       documentRef,
       api: libraryApi,
       confirmModal,
       successAutoDismissMs: Fixtures.TinyAutoDismissMs,
     });
+    const openedEditorPayloads = [];
+    const libraryView = new LibraryView({
+      container: libraryContainer,
+      documentRef,
+      api: libraryApi,
+      confirmModal,
+      onOpenCharacterEditor: ({ template, defaultRole }) => {
+        openedEditorPayloads.push({ template, defaultRole });
+        deepLinkEditor.open({ sourceMode: CharacterEditorView.Mode.Library, template, defaultRole });
+      },
+      successAutoDismissMs: Fixtures.TinyAutoDismissMs,
+    });
     await libraryView.open({ tab: Task4Fixtures.TabCastCards, characterTemplateId: Task4Fixtures.CastTemplateId });
-    assert.ok(libraryContainer.querySelector(Task4Fixtures.Selector.EditorRoot) !== null);
-    libraryContainer.querySelector(Task4Fixtures.Selector.SaveBtn).click();
-    await waitUntil(() => libraryContainer.querySelector(Task4Fixtures.Selector.AlertSuccess) !== null);
+    assert.equal(openedEditorPayloads.length, Fixtures.One);
+    assert.ok(editorContainer.querySelector(Task4Fixtures.Selector.EditorRoot) !== null);
+    editorContainer.querySelector(Task4Fixtures.Selector.SaveBtn).click();
+    await waitUntil(() => editorContainer.querySelector(Task4Fixtures.Selector.AlertSuccess) !== null);
+    deepLinkEditor.close();
 
     await libraryView.open({ tab: Task4Fixtures.TabCastCards, characterTemplateId: Task4Fixtures.MissingTemplateId });
-    assert.equal(libraryContainer.querySelector(Task4Fixtures.Selector.EditorRoot), null);
+    assert.equal(openedEditorPayloads.length, Fixtures.One);
+    assert.equal(editorContainer.querySelector(Task4Fixtures.Selector.EditorRoot), null);
     assert.ok(libraryContainer.querySelector(Fixtures.Selector.Shell) !== null);
     assert.ok(libraryContainer.querySelector(Fixtures.Selector.AlertDanger).textContent.includes(Task4Fixtures.NotFoundErrorText));
     assert.ok(libraryContainer.querySelector(Fixtures.Selector.TabCast).textContent.includes(Task4Fixtures.TabCastCountOne));
     assert.ok(libraryContainer.textContent.includes(Fixtures.CastLabel));
 
     await new Promise((resolve) => setTimeout(resolve, Fixtures.TinySettleWaitMs));
-    assert.equal(libraryContainer.querySelector(Task4Fixtures.Selector.EditorRoot), null);
+    assert.equal(editorContainer.querySelector(Task4Fixtures.Selector.EditorRoot), null);
     assert.ok(libraryContainer.querySelector(Fixtures.Selector.Shell) !== null);
+    deepLinkEditor.destroy();
     libraryView.destroy();
   });
 
-  it('Task 2 relational knowledge: CharacterTemplateEditor supports knowledge lorebook kind with optional about, omits required marker, validates invalid about, and round-trips through CharacterTemplate.validateInput', async () => {
+  it('Task 2 relational knowledge: CharacterEditorView Library mode supports knowledge lorebook kind with optional about, omits required marker, validates invalid about, and round-trips through CharacterTemplate.validateInput', async () => {
     const suite = Object.freeze({
       Zero: 0,
       One: 1,
@@ -3943,12 +4053,10 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
       ExpectedTopicLabel: 'Topic or person (optional)',
       AttrAriaRequired: 'aria-required',
       Selector: Object.freeze({
-        LoreKindZero: '#ct-lore-kind-0',
-        LoreAboutZero: '#ct-lore-about-0',
-        LoreTextZero: '#ct-lore-text-0',
-        LoreKindOne: '#ct-lore-kind-1',
-        LoreAboutOne: '#ct-lore-about-1',
-        LoreTextOne: '#ct-lore-text-1',
+        LoreKindZero: '#char-editor-lore-kind-0',
+        LoreAboutZero: '#char-editor-lore-about-0',
+        LoreKindOne: '#char-editor-lore-kind-1',
+        LoreAboutOne: '#char-editor-lore-about-1',
         FieldLabel: '.field-label',
         RequiredMarker: '.required-marker',
         OptionTag: 'option',
@@ -3962,7 +4070,7 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
     const confirmModal = new ConfirmModal({ modalRoot, documentRef });
     const savedPayloads = [];
 
-    const editor = new CharacterTemplateEditor({
+    const editor = new CharacterEditorView({
       container: editorContainer,
       documentRef,
       confirmModal,
@@ -3986,23 +4094,28 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
 
     try {
       editor.open({
-        id: Task4Fixtures.CastTemplateId,
-        role: Task4Fixtures.RoleCast,
-        label: Fixtures.CastLabel,
-        name: Fixtures.CastName,
-        slug: Fixtures.CastSlug,
-        aliases: [],
-        tier: Task4Fixtures.TierMain,
-        card: CharacterCard.empty().toObject(),
-        lorebookEntries: [
-          { kind: suite.KindKnowledge, about: suite.TopicSilverSkin, text: suite.TextTopic },
-          { kind: suite.KindKnowledge, about: null, text: suite.TextNoTopic },
-        ],
-        avatarToken: Task4Fixtures.TokenTeal,
-        avatarInitials: Fixtures.CastInitials,
-        hasAvatar: false,
-        avatarUpdatedAt: null,
-        avatarPrompt: suite.EmptyText,
+        sourceMode: CharacterEditorView.Mode.Library,
+        initialSection: CharacterEditorView.Section.Lorebook,
+        template: {
+          id: Task4Fixtures.CastTemplateId,
+          role: Task4Fixtures.RoleCast,
+          label: Fixtures.CastLabel,
+          name: Fixtures.CastName,
+          slug: Fixtures.CastSlug,
+          aliases: [],
+          tier: Task4Fixtures.TierMain,
+          card: CharacterCard.empty().toObject(),
+          lorebookEntries: [
+            { kind: suite.KindKnowledge, about: suite.TopicSilverSkin, text: suite.TextTopic },
+            { kind: suite.KindKnowledge, about: null, text: suite.TextNoTopic },
+          ],
+          avatarToken: Task4Fixtures.TokenTeal,
+          avatarInitials: Fixtures.CastInitials,
+          hasAvatar: false,
+          avatarUpdatedAt: null,
+          avatarPrompt: suite.EmptyText,
+        },
+        defaultRole: Task4Fixtures.RoleCast,
       });
 
       const kindZero = editorContainer.querySelector(suite.Selector.LoreKindZero);
@@ -4064,7 +4177,7 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
     }
   });
 
-  it('Task 6 Step 2B: CharacterTemplateEditor mounts RelationshipsSection for Cast templates, omits it for Player, confirms delete, and round-trips presetRelationships through CharacterTemplate.validateInput', async () => {
+  it('Task 6 Step 2B: CharacterEditorView Library mode mounts RelationshipsSection for Cast templates, omits it for Player, confirms delete, and round-trips presetRelationships through CharacterTemplate.validateInput', async () => {
     const suite = Object.freeze({
       Zero: 0,
       One: 1,
@@ -4079,21 +4192,21 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
       SubmitEvent: 'submit',
       ConfirmDeleteLabel: 'Delete',
       Selector: Object.freeze({
-        RelSection: '#ct-relationships-section',
-        RelAddBtn: '#ct-rel-add-btn',
-        RelForm: '#ct-rel-form',
-        RelTo: '#ct-rel-to',
-        RelBond: '#ct-rel-bond',
-        RelTemp: '#ct-rel-temperature',
-        RelToggleZero: '#ct-rel-toggle-0',
-        RelDeleteZero: '#ct-rel-delete-0',
-        FacetAddZero: '#ct-rel-facet-add-0',
-        FacetKind: '#ct-rel-kind',
-        FacetStrength: '#ct-rel-strength',
-        FacetText: '#ct-rel-text',
-        MilestoneAddZero: '#ct-rel-milestone-add-0',
-        MilestoneSummary: '#ct-rel-summary-input',
-        MilestoneWeight: '#ct-rel-weight',
+        RelSection: '#char-section-relationships',
+        RelAddBtn: '#char-rel-add-btn',
+        RelForm: '#char-rel-form',
+        RelTo: '#char-rel-to',
+        RelBond: '#char-rel-bond',
+        RelTemp: '#char-rel-temperature',
+        RelToggleZero: '#char-rel-toggle-0',
+        RelDeleteZero: '#char-rel-delete-0',
+        FacetAddZero: '#char-rel-facet-add-0',
+        FacetKind: '#char-rel-kind',
+        FacetStrength: '#char-rel-strength',
+        FacetText: '#char-rel-text',
+        MilestoneAddZero: '#char-rel-milestone-add-0',
+        MilestoneSummary: '#char-rel-summary-input',
+        MilestoneWeight: '#char-rel-weight',
       }),
     });
 
@@ -4104,7 +4217,7 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
     const confirmModal = new ConfirmModal({ modalRoot, documentRef });
     const savedPayloads = [];
 
-    const editor = new CharacterTemplateEditor({
+    const editor = new CharacterEditorView({
       container: editorContainer,
       documentRef,
       confirmModal,
@@ -4127,25 +4240,30 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
     });
 
     try {
-      editor.open(null, { defaultRole: Task4Fixtures.RolePlayer });
-      assert.equal(editorContainer.querySelector(suite.Selector.RelSection), null);
+      editor.open({ sourceMode: CharacterEditorView.Mode.Library, template: null, defaultRole: Task4Fixtures.RolePlayer });
+      assert.equal(editorContainer.querySelector(Task4Fixtures.Selector.SectionBtnRelationships), null);
 
       editor.open({
-        id: Task4Fixtures.CastTemplateId,
-        role: Task4Fixtures.RoleCast,
-        label: Fixtures.CastLabel,
-        name: Fixtures.CastName,
-        slug: Fixtures.CastSlug,
-        aliases: [],
-        tier: Task4Fixtures.TierMain,
-        card: CharacterCard.empty().toObject(),
-        lorebookEntries: [],
-        presetRelationships: [],
-        avatarToken: Task4Fixtures.TokenTeal,
-        avatarInitials: Task4Fixtures.InitialsRw,
-        hasAvatar: false,
-        avatarUpdatedAt: null,
-        avatarPrompt: Fixtures.Empty,
+        sourceMode: CharacterEditorView.Mode.Library,
+        initialSection: CharacterEditorView.Section.Relationships,
+        template: {
+          id: Task4Fixtures.CastTemplateId,
+          role: Task4Fixtures.RoleCast,
+          label: Fixtures.CastLabel,
+          name: Fixtures.CastName,
+          slug: Fixtures.CastSlug,
+          aliases: [],
+          tier: Task4Fixtures.TierMain,
+          card: CharacterCard.empty().toObject(),
+          lorebookEntries: [],
+          presetRelationships: [],
+          avatarToken: Task4Fixtures.TokenTeal,
+          avatarInitials: Task4Fixtures.InitialsRw,
+          hasAvatar: false,
+          avatarUpdatedAt: null,
+          avatarPrompt: Fixtures.Empty,
+        },
+        defaultRole: Task4Fixtures.RoleCast,
       });
 
       assert.notEqual(editorContainer.querySelector(suite.Selector.RelSection), null);
@@ -4213,7 +4331,7 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
     }
   });
 
-  it('Task 6 Fix Round 1 M1: CharacterTemplateEditor deduplicates converted legacy relationship entries against base presets and within converted entries by normalized target', async () => {
+  it('Task 6 Fix Round 1 M1: CharacterEditorView Library mode deduplicates converted legacy relationship entries against base presets and within converted entries by normalized target', async () => {
     const suite = Object.freeze({
       Zero: 0,
       One: 1,
@@ -4236,7 +4354,7 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
     const editorContainer = documentRef.createElement(suite.DivTag);
     const savedPayloads = [];
 
-    const editor = new CharacterTemplateEditor({
+    const editor = new CharacterEditorView({
       documentRef,
       container: editorContainer,
       api: {
@@ -4246,8 +4364,7 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
         },
         listWorldTemplates: async () => ({ items: [], total: suite.Zero, nextCursor: null }),
       },
-      avatarPicker: { open: () => {} },
-      confirmModal: { open: () => {} },
+      confirmModal: { open: () => {}, isOpen: () => false },
       onSaved: () => {},
       onCancel: () => {},
       onDeleted: () => {},
@@ -4255,47 +4372,51 @@ describe('Task 4 — CharacterTemplateEditor, AvatarEditorModal Library Adapter 
 
     try {
       editor.open({
-        id: Task4Fixtures.CastTemplateId,
-        role: Task4Fixtures.RoleCast,
-        label: Fixtures.CastLabel,
-        name: Fixtures.CastName,
-        slug: Fixtures.CastSlug,
-        aliases: [],
-        tier: Task4Fixtures.TierMain,
-        card: CharacterCard.empty().toObject(),
-        lorebookEntries: [
-          {
-            kind: suite.LegacyRelationshipKind,
-            about: suite.DuplicateFrostSan,
-            text: suite.DuplicateFrostBond,
-          },
-          {
-            kind: suite.LegacyRelationshipKind,
-            about: suite.ConvertedWardenTarget,
-            text: suite.ConvertedWardenBond,
-          },
-          {
-            kind: suite.LegacyRelationshipKind,
-            about: suite.DuplicateWardenTarget,
-            text: suite.DuplicateWardenBond,
-          },
-        ],
-        presetRelationships: [
-          {
-            toLabel: suite.BaseFrostTarget,
-            bond: suite.BaseFrostBond,
-            temperature: Fixtures.Empty,
-            visibility: suite.VisibilityHidden,
-            pinned: true,
-            facets: [],
-            milestones: [],
-          },
-        ],
-        avatarToken: Task4Fixtures.TokenTeal,
-        avatarInitials: Task4Fixtures.InitialsRw,
-        hasAvatar: false,
-        avatarUpdatedAt: null,
-        avatarPrompt: Fixtures.Empty,
+        sourceMode: CharacterEditorView.Mode.Library,
+        template: {
+          id: Task4Fixtures.CastTemplateId,
+          role: Task4Fixtures.RoleCast,
+          label: Fixtures.CastLabel,
+          name: Fixtures.CastName,
+          slug: Fixtures.CastSlug,
+          aliases: [],
+          tier: Task4Fixtures.TierMain,
+          card: CharacterCard.empty().toObject(),
+          lorebookEntries: [
+            {
+              kind: suite.LegacyRelationshipKind,
+              about: suite.DuplicateFrostSan,
+              text: suite.DuplicateFrostBond,
+            },
+            {
+              kind: suite.LegacyRelationshipKind,
+              about: suite.ConvertedWardenTarget,
+              text: suite.ConvertedWardenBond,
+            },
+            {
+              kind: suite.LegacyRelationshipKind,
+              about: suite.DuplicateWardenTarget,
+              text: suite.DuplicateWardenBond,
+            },
+          ],
+          presetRelationships: [
+            {
+              toLabel: suite.BaseFrostTarget,
+              bond: suite.BaseFrostBond,
+              temperature: Fixtures.Empty,
+              visibility: suite.VisibilityHidden,
+              pinned: true,
+              facets: [],
+              milestones: [],
+            },
+          ],
+          avatarToken: Task4Fixtures.TokenTeal,
+          avatarInitials: Task4Fixtures.InitialsRw,
+          hasAvatar: false,
+          avatarUpdatedAt: null,
+          avatarPrompt: Fixtures.Empty,
+        },
+        defaultRole: Task4Fixtures.RoleCast,
       });
 
       const labelInput = editorContainer.querySelector(Task4Fixtures.Selector.LabelInput);

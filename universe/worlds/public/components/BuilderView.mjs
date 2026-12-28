@@ -21,8 +21,6 @@ export class BuilderView {
     SectionBtnPrefix: 'builder-section-btn-',
     TableSectionId: 'builder-table-section',
     ModelsCadenceSectionId: BuilderScenarioSection.Settings.Ids.ModelsCadenceSection,
-    CastFieldPrefix: 'builder-cast-',
-    CastIndexPattern: /^builder-cast-[a-z-]+-(\d+)$/,
     ValueType: Object.freeze({
       Object: 'object',
       String: 'string',
@@ -194,6 +192,7 @@ export class BuilderView {
   #getSettings;
   #onCampaignCreated;
   #onBackToPlay;
+  #onEditCharacter;
   #autoSaveDebounceMs;
   #searchDebounceMs;
   #successAutoDismissMs;
@@ -244,7 +243,7 @@ export class BuilderView {
   #statusDotEls = new Map();
 
   /**
-   * @param {{container: HTMLElement, documentRef?: Document | null, windowRef?: Window | object | null, storage?: Storage | null, api: object, confirmModal: object, getCatalog?: (() => object | null) | null, getSettings?: (() => object | null) | null, onCampaignCreated?: ((created: object) => void | Promise<void>) | null, onBackToPlay?: (() => void) | null, autoSaveDebounceMs?: number, searchDebounceMs?: number, successAutoDismissMs?: number, worldSection?: object | null, openingSection?: object | null}} [options]
+   * @param {{container: HTMLElement, documentRef?: Document | null, windowRef?: Window | object | null, storage?: Storage | null, api: object, confirmModal: object, getCatalog?: (() => object | null) | null, getSettings?: (() => object | null) | null, onCampaignCreated?: ((created: object) => void | Promise<void>) | null, onBackToPlay?: (() => void) | null, onEditCharacter?: ((payload: {draftTarget: {kind: string, index: number | null, isNew: boolean}, characterDraft: Record<string, unknown>, castNames: Array<string>, worldContext: Record<string, unknown>, campaignTitle: string, modelOverride: string | null}) => void) | null, autoSaveDebounceMs?: number, searchDebounceMs?: number, successAutoDismissMs?: number, worldSection?: object | null, openingSection?: object | null}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -263,6 +262,7 @@ export class BuilderView {
       getSettings = null,
       onCampaignCreated = null,
       onBackToPlay = null,
+      onEditCharacter = null,
       autoSaveDebounceMs = cfg.DefaultAutoSaveDebounceMs,
       searchDebounceMs = cfg.DefaultSearchDebounceMs,
       successAutoDismissMs = AlertBanner.DefaultSuccessAutoDismissMs,
@@ -287,6 +287,7 @@ export class BuilderView {
     this.#getSettings = typeof getSettings === cfg.ValueType.Function ? getSettings : () => null;
     this.#onCampaignCreated = typeof onCampaignCreated === cfg.ValueType.Function ? onCampaignCreated : () => {};
     this.#onBackToPlay = typeof onBackToPlay === cfg.ValueType.Function ? onBackToPlay : () => {};
+    this.#onEditCharacter = typeof onEditCharacter === cfg.ValueType.Function ? onEditCharacter : () => {};
     this.#autoSaveDebounceMs = typeof autoSaveDebounceMs === cfg.ValueType.Number && autoSaveDebounceMs >= cfg.Zero
       ? autoSaveDebounceMs
       : cfg.DefaultAutoSaveDebounceMs;
@@ -335,6 +336,24 @@ export class BuilderView {
     this.#charactersSection = new BuilderCharactersSection({
       ...sectionCallbacks,
       searchDebounceMs: this.#searchDebounceMs,
+      onEditCharacter: ({ kind, index, isNew, characterDraft }) => {
+        const isPlayer = kind === BuilderCharactersSection.Settings.RolePlayer;
+        const castNames = this.#draft.cast
+          .map((member) => member.name.trim())
+          .filter((memberName) => memberName.length > cfg.Zero);
+        const modelOverride = this.#draft.generatorModelOverride.trim();
+        this.#onEditCharacter({
+          draftTarget: { kind, index, isNew },
+          characterDraft,
+          castNames,
+          worldContext: BuilderDraftState.buildScenarioContext(this.#draft, {
+            includeSecretPremise: isPlayer,
+            includeProseSettings: false,
+          }),
+          campaignTitle: this.#draft.scenario.title.trim(),
+          modelOverride: modelOverride.length > cfg.Zero ? modelOverride : null,
+        });
+      },
     });
 
     this.#worldSection = worldSection ?? new BuilderWorldSection({
@@ -475,6 +494,50 @@ export class BuilderView {
     this.#openGeneration += cfg.One;
     this.#launching = false;
     this.#busyDraftActionId = null;
+  }
+
+  /**
+   * @param {{kind: string, index: number | null, isNew: boolean}} draftTarget
+   * @param {Record<string, unknown>} nextCharacterDraft
+   * @returns {void}
+   */
+  applyEditedCharacter(draftTarget, nextCharacterDraft) {
+    const cfg = BuilderView.Settings;
+    if (
+      this.#destroyed ||
+      draftTarget === null ||
+      typeof draftTarget !== cfg.ValueType.Object ||
+      nextCharacterDraft === null ||
+      typeof nextCharacterDraft !== cfg.ValueType.Object
+    ) {
+      return;
+    }
+    let focusId = cfg.Empty;
+    if (draftTarget.kind === BuilderCharactersSection.Settings.RolePlayer) {
+      this.#draft.player = nextCharacterDraft;
+      this.#draft.playerIncluded = true;
+      focusId = BuilderDraftState.FieldIds.PlayerEditBtn;
+    } else if (draftTarget.kind === BuilderCharactersSection.Settings.RoleCast) {
+      if (draftTarget.isNew === true) {
+        this.#draft.cast.push(nextCharacterDraft);
+        focusId = `${BuilderDraftState.FieldIds.CastEditPrefix}${this.#draft.cast.length - cfg.One}`;
+      } else if (
+        Number.isInteger(draftTarget.index) &&
+        draftTarget.index >= cfg.Zero &&
+        draftTarget.index < this.#draft.cast.length
+      ) {
+        this.#draft.cast[draftTarget.index] = nextCharacterDraft;
+        focusId = `${BuilderDraftState.FieldIds.CastEditPrefix}${draftTarget.index}`;
+      } else {
+        return;
+      }
+    } else {
+      return;
+    }
+    this.#markDraftMutated();
+    if (this.#isOpen) {
+      this.#keepRender(focusId);
+    }
   }
 
   /**
@@ -1353,14 +1416,9 @@ export class BuilderView {
             const validation = BuilderDraftState.validateFullDraft(this.#draft);
             if (!validation.valid) {
               const firstError = validation.errors[cfg.Zero];
+              const focusFieldId = firstError.summaryFieldId ?? firstError.fieldId;
               this.#activeSection = firstError.section;
-              this.#invalidFieldId = firstError.fieldId;
-              if (firstError.section === BuilderDraftState.Section.Cast && firstError.fieldId.startsWith(cfg.CastFieldPrefix)) {
-                const match = cfg.CastIndexPattern.exec(firstError.fieldId);
-                if (match !== null) {
-                  this.#charactersSection.expandCastIndex(Number.parseInt(match[cfg.One], BuilderDraftState.Limits.DecimalRadix));
-                }
-              }
+              this.#invalidFieldId = focusFieldId;
               const shouldExpandCadence =
                 firstError.expandCadenceSection === true ||
                 firstError.fieldId.startsWith(BuilderDraftState.FieldIds.CadencePrefix);
@@ -1384,7 +1442,7 @@ export class BuilderView {
                   cadenceSection.open = true;
                 }
               }
-              const targetField = this.#container.querySelector(`#${firstError.fieldId}`);
+              const targetField = this.#container.querySelector(`#${focusFieldId}`);
               if (targetField !== null) {
                 targetField.setAttribute(cfg.Attr.AriaInvalid, cfg.Attr.True);
                 if (typeof targetField.focus === cfg.ValueType.Function) {

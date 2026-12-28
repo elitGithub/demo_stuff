@@ -1,5 +1,4 @@
 import { AlertBanner } from './AlertBanner.mjs';
-import { CharacterTemplateEditor } from './CharacterTemplateEditor.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { FocusKeeper } from './FocusKeeper.mjs';
 import { WorldTemplateEditor } from './WorldTemplateEditor.mjs';
@@ -41,7 +40,6 @@ export class LibraryView {
     Mode: Object.freeze({
       List: 'list',
       WorldEditor: 'world_editor',
-      CharacterEditor: 'character_editor',
     }),
     TabDefs: Object.freeze([
       Object.freeze({ id: LibraryView.Tab.WorldTemplates, label: 'World Templates' }),
@@ -248,11 +246,11 @@ export class LibraryView {
   #restoreAbort = null;
   #isOpen = false;
   #worldEditor;
-  #characterEditor;
+  #onOpenCharacterEditor;
   #destroyed = false;
 
   /**
-   * @param {{container: HTMLElement, documentRef?: Document | null, api: object, confirmModal: object, avatarEditorModal?: object | null, getCatalog?: (() => object | null) | null, getSettings?: (() => object | null) | null, searchDebounceMs?: number, successAutoDismissMs?: number}} [options]
+   * @param {{container: HTMLElement, documentRef?: Document | null, api: object, confirmModal: object, onOpenCharacterEditor?: ((options: {template: object | null, defaultRole: string}) => void) | null, searchDebounceMs?: number, successAutoDismissMs?: number}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -265,9 +263,7 @@ export class LibraryView {
       documentRef = null,
       api,
       confirmModal,
-      avatarEditorModal = null,
-      getCatalog = null,
-      getSettings = null,
+      onOpenCharacterEditor = null,
       searchDebounceMs = settings.DefaultSearchDebounceMs,
       successAutoDismissMs = AlertBanner.DefaultSuccessAutoDismissMs,
     } = options;
@@ -285,6 +281,9 @@ export class LibraryView {
     this.#documentRef = documentRef ?? (typeof document !== settings.ValueType.Undefined ? document : null);
     this.#api = api;
     this.#confirmModal = confirmModal;
+    this.#onOpenCharacterEditor = typeof onOpenCharacterEditor === settings.ValueType.Function
+      ? onOpenCharacterEditor
+      : null;
     this.#searchDebounceMs = typeof searchDebounceMs === settings.ValueType.Number && searchDebounceMs >= settings.Zero
       ? searchDebounceMs
       : settings.DefaultSearchDebounceMs;
@@ -328,59 +327,6 @@ export class LibraryView {
         ]);
       },
     });
-
-    this.#characterEditor = new CharacterTemplateEditor({
-      container: this.#container,
-      documentRef: this.#documentRef,
-      api: this.#api,
-      confirmModal: this.#confirmModal,
-      avatarEditorModal,
-      getCatalog,
-      getSettings,
-      successAutoDismissMs: this.#successAutoDismissMs,
-      onBack: () => {
-        this.#mode = settings.Mode.List;
-        this.#render();
-        void this.#loadActiveTab({ append: false });
-      },
-      onSaved: async (savedTemplate) => {
-        if (savedTemplate?.role === settings.RolePlayer) {
-          this.#activeTab = LibraryView.Tab.PlayerPersonas;
-        } else if (savedTemplate?.role === settings.RoleCast) {
-          this.#activeTab = LibraryView.Tab.CastCards;
-        }
-        await this.#refreshTabCounts();
-      },
-      onDuplicated: async () => {
-        await this.#refreshTabCounts();
-      },
-      onDeleted: async () => {
-        this.#mode = settings.Mode.List;
-        this.#setBanner(settings.Text.DeletedCharacterSuccess, settings.BannerLevel.Success);
-        this.#render();
-        await Promise.all([
-          this.#loadActiveTab({ append: false }),
-          this.#refreshTabCounts(),
-        ]);
-      },
-      onAvatarChanged: async (updatedTemplate) => {
-        if (updatedTemplate !== null && typeof updatedTemplate === settings.ValueType.Object) {
-          for (const charTab of [LibraryView.Tab.PlayerPersonas, LibraryView.Tab.CastCards]) {
-            const page = this.#pages[charTab];
-            page.items = page.items.map((existing) => (
-              existing.id === updatedTemplate.id
-                ? {
-                    ...existing,
-                    hasAvatar: updatedTemplate.hasAvatar === true,
-                    avatarUpdatedAt: updatedTemplate.avatarUpdatedAt ?? null,
-                  }
-                : existing
-            ));
-          }
-        }
-        await this.#refreshTabCounts();
-      },
-    });
   }
 
   /**
@@ -420,7 +366,6 @@ export class LibraryView {
       const editController = new AbortController();
       this.#editAbort = editController;
       this.#worldEditor.close();
-      this.#characterEditor.close();
       this.#mode = settings.Mode.List;
       this.#openingItemId = targetId;
       this.#render();
@@ -472,7 +417,6 @@ export class LibraryView {
       const editController = new AbortController();
       this.#editAbort = editController;
       this.#worldEditor.close();
-      this.#characterEditor.close();
       this.#mode = settings.Mode.List;
       this.#openingItemId = targetId;
       this.#render();
@@ -496,9 +440,16 @@ export class LibraryView {
           ? LibraryView.Tab.PlayerPersonas
           : LibraryView.Tab.CastCards;
         this.#openingItemId = null;
-        this.#mode = settings.Mode.CharacterEditor;
-        this.#characterEditor.open(loadedTemplate);
+        this.#mode = settings.Mode.List;
+        this.#render();
+        void this.#loadActiveTab({ append: false });
         void this.#refreshTabCounts();
+        if (this.#onOpenCharacterEditor !== null) {
+          this.#onOpenCharacterEditor({
+            template: loadedTemplate,
+            defaultRole: loadedTemplate.role === settings.RolePlayer ? settings.RolePlayer : settings.RoleCast,
+          });
+        }
       } catch (openError) {
         if (this.#destroyed || !this.#isOpen || openSeq !== this.#openSeq || this.#editAbort !== editController) {
           return;
@@ -522,13 +473,91 @@ export class LibraryView {
     }
 
     this.#worldEditor.close();
-    this.#characterEditor.close();
     this.#mode = settings.Mode.List;
     this.#render();
     await Promise.all([
       this.#loadActiveTab({ append: false }),
       this.#refreshTabCounts(),
     ]);
+  }
+
+  /**
+   * @param {object | null} savedTemplate
+   * @returns {Promise<void>}
+   */
+  async notifyCharacterSaved(savedTemplate) {
+    if (this.#destroyed || !this.#isOpen) {
+      return;
+    }
+    const settings = LibraryView.Settings;
+    if (savedTemplate?.role === settings.RolePlayer) {
+      this.#activeTab = LibraryView.Tab.PlayerPersonas;
+    } else if (savedTemplate?.role === settings.RoleCast) {
+      this.#activeTab = LibraryView.Tab.CastCards;
+    }
+    await Promise.all([
+      this.#loadActiveTab({ append: false }),
+      this.#refreshTabCounts(),
+    ]);
+  }
+
+  /**
+   * @returns {Promise<void>}
+   */
+  async notifyCharacterDuplicated() {
+    if (this.#destroyed || !this.#isOpen) {
+      return;
+    }
+    await Promise.all([
+      this.#loadActiveTab({ append: false }),
+      this.#refreshTabCounts(),
+    ]);
+  }
+
+  /**
+   * @returns {Promise<void>}
+   */
+  async notifyCharacterDeleted() {
+    if (this.#destroyed || !this.#isOpen) {
+      return;
+    }
+    const settings = LibraryView.Settings;
+    this.#mode = settings.Mode.List;
+    this.#setBanner(settings.Text.DeletedCharacterSuccess, settings.BannerLevel.Success);
+    this.#render();
+    await Promise.all([
+      this.#loadActiveTab({ append: false }),
+      this.#refreshTabCounts(),
+    ]);
+  }
+
+  /**
+   * @param {object | null} updatedTemplate
+   * @returns {Promise<void>}
+   */
+  async notifyCharacterAvatarChanged(updatedTemplate) {
+    if (this.#destroyed || !this.#isOpen) {
+      return;
+    }
+    const settings = LibraryView.Settings;
+    if (updatedTemplate !== null && typeof updatedTemplate === settings.ValueType.Object) {
+      for (const charTab of [LibraryView.Tab.PlayerPersonas, LibraryView.Tab.CastCards]) {
+        const page = this.#pages[charTab];
+        page.items = page.items.map((existing) => (
+          existing.id === updatedTemplate.id
+            ? {
+                ...existing,
+                hasAvatar: updatedTemplate.hasAvatar === true,
+                avatarUpdatedAt: updatedTemplate.avatarUpdatedAt ?? null,
+              }
+            : existing
+        ));
+      }
+      if (this.#mode === settings.Mode.List) {
+        this.#render();
+      }
+    }
+    await this.#refreshTabCounts();
   }
 
   /**
@@ -556,7 +585,6 @@ export class LibraryView {
     this.#openingItemId = null;
     this.#busyItemId = null;
     this.#worldEditor.close();
-    this.#characterEditor.close();
     this.#mode = settings.Mode.List;
   }
 
@@ -564,10 +592,7 @@ export class LibraryView {
    * @returns {boolean}
    */
   hasUnsavedChanges() {
-    return (
-      (this.#mode === LibraryView.Settings.Mode.WorldEditor && this.#worldEditor.hasUnsavedChanges()) ||
-      (this.#mode === LibraryView.Settings.Mode.CharacterEditor && this.#characterEditor.hasUnsavedChanges())
-    );
+    return this.#mode === LibraryView.Settings.Mode.WorldEditor && this.#worldEditor.hasUnsavedChanges();
   }
 
   /**
@@ -577,13 +602,6 @@ export class LibraryView {
   requestDiscardIfDirty(onProceed) {
     if (this.#mode === LibraryView.Settings.Mode.WorldEditor) {
       this.#worldEditor.requestClose(() => {
-        this.#mode = LibraryView.Settings.Mode.List;
-        onProceed();
-      });
-      return;
-    }
-    if (this.#mode === LibraryView.Settings.Mode.CharacterEditor) {
-      this.#characterEditor.requestClose(() => {
         this.#mode = LibraryView.Settings.Mode.List;
         onProceed();
       });
@@ -599,7 +617,6 @@ export class LibraryView {
     this.#destroyed = true;
     this.close();
     this.#worldEditor.destroy();
-    this.#characterEditor.destroy();
   }
 
   /**
@@ -1046,7 +1063,6 @@ export class LibraryView {
               this.#abortController(this.#listAbort);
               this.#listAbort = null;
               if (isWorldTab) {
-                this.#characterEditor.close();
                 this.#mode = settings.Mode.WorldEditor;
                 this.#worldEditor.open(null);
                 return;
@@ -1055,8 +1071,10 @@ export class LibraryView {
                 ? settings.RolePlayer
                 : settings.RoleCast;
               this.#worldEditor.close();
-              this.#mode = settings.Mode.CharacterEditor;
-              this.#characterEditor.open(null, { defaultRole: role });
+              this.#mode = settings.Mode.List;
+              if (this.#onOpenCharacterEditor !== null) {
+                this.#onOpenCharacterEditor({ template: null, defaultRole: role });
+              }
             },
           }),
         );

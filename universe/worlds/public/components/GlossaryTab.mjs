@@ -462,6 +462,7 @@ export class GlossaryTab {
   #viewMode = GlossaryTab.ViewMode.All;
   #characters = [];
   #worldDefault = null;
+  #worldDefaultExplicit = false;
   #worldDefaultSets = null;
   #worldDefaultSetsRequested = false;
   #worldDefaultSetsError = GlossaryTab.#Empty;
@@ -1352,21 +1353,32 @@ export class GlossaryTab {
 
   /**
    * @param {string | null} campaignId
-   * @param {{campaignTitle?: string, inFlashback?: boolean, worldDefault?: string | null}} [options]
+   * @param {{campaignTitle?: string, inFlashback?: boolean, worldDefault?: string | null, worldDefaultExplicit?: boolean}} [options]
    * @returns {void}
    */
-  setCampaign(campaignId, { campaignTitle = GlossaryTab.#Empty, inFlashback = false, worldDefault = null } = {}) {
+  setCampaign(
+    campaignId,
+    { campaignTitle = GlossaryTab.#Empty, inFlashback = false, worldDefault = null, worldDefaultExplicit = false } = {},
+  ) {
     const nextTitle = typeof campaignTitle === GlossaryTab.#SaveTemplateLimits.StringType
       ? campaignTitle.trim()
       : GlossaryTab.#Empty;
+    const nextWorldDefaultExplicit = worldDefaultExplicit === true;
+    const worldDefaultChanged =
+      this.#worldDefault !== worldDefault ||
+      this.#worldDefaultExplicit !== nextWorldDefaultExplicit;
     this.#inFlashback = inFlashback === true;
     this.#worldDefault = worldDefault;
+    this.#worldDefaultExplicit = nextWorldDefaultExplicit;
     if (this.#inFlashback) {
       this.#hooksState.addOpen = false;
       this.#hooksState.editingId = null;
     }
     if (campaignId === this.#campaignId) {
       this.#campaignTitle = nextTitle;
+      if (worldDefaultChanged) {
+        this.#requestRender();
+      }
       return;
     }
     this.#campaignVersion += 1;
@@ -3024,7 +3036,12 @@ export class GlossaryTab {
     actions.className = GlossaryTab.#Css.Actions;
     const resetHeading = resetEntry === null
       ? null
-      : WorldDefaultChoices.setHeading(this.#worldDefaultSets, this.#worldDefault, resetEntry.worldDefaultHeading);
+      : WorldDefaultChoices.setHeading(
+        this.#worldDefaultSets,
+        this.#worldDefault,
+        resetEntry.worldDefaultHeading,
+        this.#worldDefaultExplicit,
+      );
     if (resetHeading !== null) {
       const variants = WorldDefaultChoices.variantOptions(resetHeading);
       let variantKey = null;

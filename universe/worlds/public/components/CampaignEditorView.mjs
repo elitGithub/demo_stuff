@@ -112,6 +112,7 @@ export class CampaignEditorView {
     Sensual: 'sensual',
     Explicit: 'explicit',
     ExplicitOpen: 'explicit_open',
+    ExplicitNsfw: 'explicit_nsfw',
   });
 
   static #ContentCeilingOptions = Object.freeze([
@@ -119,6 +120,7 @@ export class CampaignEditorView {
     Object.freeze({ value: CampaignEditorView.#ContentCeiling.Sensual, label: 'Sensual (non-graphic)' }),
     Object.freeze({ value: CampaignEditorView.#ContentCeiling.Explicit, label: 'Explicit (player-led)' }),
     Object.freeze({ value: CampaignEditorView.#ContentCeiling.ExplicitOpen, label: 'Explicit (world-driven)' }),
+    Object.freeze({ value: CampaignEditorView.#ContentCeiling.ExplicitNsfw, label: 'Explicit / NSFW' }),
   ]);
 
   static #ContentCeilingSet = Object.freeze(
@@ -287,6 +289,7 @@ export class CampaignEditorView {
     'brainAutoApply',
     'playerCharacterId',
     'worldDefault',
+    'worldDefaultExplicit',
   ]);
 
   static #Defaults = Object.freeze({
@@ -346,6 +349,7 @@ export class CampaignEditorView {
     SceneStylePrefix: 'campaign-scene-style-',
     HookPrefix: 'campaign-hook-',
     WorldDefaultSelect: 'campaign-world-default-select',
+    WorldDefaultExplicitInput: 'campaign-world-default-explicit-input',
     CopyDefaultsButton: 'campaign-copy-defaults-btn',
     AmbienceCadenceSelect: 'campaign-ambience-cadence-select',
     StreetLifeSection: 'campaign-street-life-section',
@@ -482,12 +486,15 @@ export class CampaignEditorView {
     ResetRulesFailed: 'Could not load default rules: ',
     ResetStylesFailed: 'Could not load default scene styles: ',
     WorldDefaultLabel: 'World default',
+    WorldDefaultExplicitLabel: 'Include explicit world defaults (consenting adults only)',
     WorldDefaultsLoading: 'Loading world defaults...',
     WorldDefaultsLoadFailed: 'World defaults could not be loaded: ',
     CopyDefaults: 'Copy defaults into this campaign',
     CopyDefaultsHint: 'Select a world default to copy it.',
     CopiedPrefix: 'Copied headings: ',
     CopiedSuffix: '.',
+    UpdatedPrefix: 'Updated headings: ',
+    UpdatedSuffix: '.',
     CopiedPoolsPrefix: 'Copied place types: ',
     CopiedPoolsSuffix: '.',
     CopiedSeparator: ' ',
@@ -633,7 +640,7 @@ export class CampaignEditorView {
   #dirtyPillElement = null;
 
   /**
-   * @param {{container: HTMLElement, documentRef?: Document | null, onSave: (payload: Record<string, unknown>, existingCampaign: object) => Promise<void>, onCancel?: (() => void) | null, onRequestDelete?: ((campaign: object) => void) | null, onRequestReset?: ((campaign: object) => void) | null, loadHooks?: ((campaignId: string) => Promise<Array<object>>) | null, onCreateHook?: ((campaignId: string, payload: {text: string}) => Promise<object | null | void>) | null, onUpdateHook?: ((campaignId: string, hookId: string, patch: Record<string, unknown>) => Promise<object | null | void>) | null, onDeleteHook?: ((campaignId: string, hookId: string) => Promise<void>) | null, onCopyWorldDefaults?: ((campaignId: string, worldDefault: string) => Promise<{copied: number, skippedWorldDefaultHeadings: string[], poolsCopied?: number, campaign?: object}>) | null, onRequestConfirm?: ((config: {title: string, message: string, confirmLabel?: string, busyLabel?: string, onConfirm: () => Promise<void> | void}) => void) | null, isConfirmOpen?: (() => boolean) | null}} [options]
+   * @param {{container: HTMLElement, documentRef?: Document | null, onSave: (payload: Record<string, unknown>, existingCampaign: object) => Promise<void>, onCancel?: (() => void) | null, onRequestDelete?: ((campaign: object) => void) | null, onRequestReset?: ((campaign: object) => void) | null, loadHooks?: ((campaignId: string) => Promise<Array<object>>) | null, onCreateHook?: ((campaignId: string, payload: {text: string}) => Promise<object | null | void>) | null, onUpdateHook?: ((campaignId: string, hookId: string, patch: Record<string, unknown>) => Promise<object | null | void>) | null, onDeleteHook?: ((campaignId: string, hookId: string) => Promise<void>) | null, onCopyWorldDefaults?: ((campaignId: string, options: {worldDefault: string, worldDefaultExplicit: boolean}) => Promise<{copied: number, updated?: number, skippedWorldDefaultHeadings: string[], poolsCopied?: number, campaign?: object}>) | null, onRequestConfirm?: ((config: {title: string, message: string, confirmLabel?: string, busyLabel?: string, onConfirm: () => Promise<void> | void}) => void) | null, isConfirmOpen?: (() => boolean) | null}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -870,6 +877,8 @@ export class CampaignEditorView {
       : CampaignEditorView.#Empty;
     const initialVisualStyle = VisualStylePresets.normalizeVisualStyle(campaign.visualStyle);
     const storedWorldDefault = campaign.worldDefault ?? CampaignEditorView.#Empty;
+    const storedWorldDefaultExplicit = storedWorldDefault !== CampaignEditorView.#Empty
+      && Boolean(campaign.worldDefaultExplicit);
     const initialPools = CampaignEditorView.#poolsToDraft(campaign.streetLifePools);
     const initialValues = {
       campaignType,
@@ -920,6 +929,7 @@ export class CampaignEditorView {
         ? campaign.playerCharacterId
         : CampaignEditorView.#Empty,
       worldDefault: storedWorldDefault,
+      worldDefaultExplicit: storedWorldDefaultExplicit,
     };
 
     this.#state = {
@@ -933,9 +943,10 @@ export class CampaignEditorView {
         values: { ...initialValues },
         streetLifePools: CampaignEditorView.#clonePoolsDraft(initialPools),
       },
-      startedWithEmptyPools: initialPools.length === CampaignEditorView.#ZeroLength,
       poolsCustomized: false,
       storedWorldDefault,
+      storedWorldDefaultExplicit,
+      worldDefaultExplicitManual: false,
       loadWorldDefaults,
       worldDefaultPhase: CampaignEditorView.#ProtocolPhase.Loading,
       worldDefaultSets: [],
@@ -1001,6 +1012,18 @@ export class CampaignEditorView {
           }
           state.worldDefaultSets = sets;
           state.worldDefaultPhase = CampaignEditorView.#ProtocolPhase.Loaded;
+          if (
+            !state.poolsCustomized &&
+            (
+              state.values.worldDefaultExplicit !== state.storedWorldDefaultExplicit ||
+              state.values.worldDefault !== state.storedWorldDefault
+            )
+          ) {
+            this.#maybeSwapStockPools(state, {
+              nextSetKey: state.values.worldDefault,
+              nextExplicit: state.values.worldDefaultExplicit,
+            });
+          }
           this.#renderKeepingFocus();
         },
         (worldError) => {
@@ -1392,14 +1415,47 @@ export class CampaignEditorView {
                 state.values.worldDefault = nextValue;
                 state.copyNotice = CampaignEditorView.#Empty;
                 state.copyError = CampaignEditorView.#Empty;
-                if (state.startedWithEmptyPools && !state.poolsCustomized) {
-                  const defaultPools = CampaignEditorView.#findWorldDefaultPools(state.worldDefaultSets, nextValue);
-                  state.streetLifePools = CampaignEditorView.#poolsToDraft(defaultPools);
+                if (nextValue === CampaignEditorView.#Empty) {
+                  state.values.worldDefaultExplicit = false;
+                  state.worldDefaultExplicitManual = false;
+                } else if (!state.worldDefaultExplicitManual) {
+                  state.values.worldDefaultExplicit = CampaignEditorView.#usesExplicitWorldDefaults(
+                    state.values.contentCeiling,
+                  );
                 }
+                this.#maybeSwapStockPools(state, {
+                  nextSetKey: nextValue,
+                  nextExplicit: state.values.worldDefaultExplicit,
+                });
                 this.#renderKeepingFocus({ returnFocusId: CampaignEditorView.#Ids.WorldDefaultSelect });
               },
             }),
           );
+          if (state.values.worldDefault !== CampaignEditorView.#Empty) {
+            const explicitRow = this.#documentRef.createElement(CampaignEditorView.#Tag.Label);
+            explicitRow.className = CampaignEditorView.#Css.CheckboxRow;
+            const explicitCheckbox = this.#documentRef.createElement(CampaignEditorView.#Tag.Input);
+            explicitCheckbox.id = CampaignEditorView.#Ids.WorldDefaultExplicitInput;
+            explicitCheckbox.type = CampaignEditorView.#InputType.Checkbox;
+            explicitCheckbox.checked = state.values.worldDefaultExplicit;
+            explicitCheckbox.disabled = isBusy;
+            explicitCheckbox.addEventListener(CampaignEditorView.#Event.Change, () => {
+              const nextExplicit = explicitCheckbox.checked;
+              state.values.worldDefaultExplicit = nextExplicit;
+              state.worldDefaultExplicitManual = true;
+              state.copyNotice = CampaignEditorView.#Empty;
+              state.copyError = CampaignEditorView.#Empty;
+              this.#maybeSwapStockPools(state, {
+                nextSetKey: state.values.worldDefault,
+                nextExplicit,
+              });
+              this.#renderKeepingFocus({ returnFocusId: CampaignEditorView.#Ids.WorldDefaultExplicitInput });
+            });
+            const explicitLabel = this.#documentRef.createElement(CampaignEditorView.#Tag.Span);
+            explicitLabel.textContent = CampaignEditorView.#Text.WorldDefaultExplicitLabel;
+            explicitRow.append(explicitCheckbox, explicitLabel);
+            worldDefaultField.append(explicitRow);
+          }
           sectionHost.append(worldDefaultField);
 
           if (this.#onCopyWorldDefaults !== null) {
@@ -1417,37 +1473,55 @@ export class CampaignEditorView {
                 return;
               }
               const requestedWorldDefault = state.values.worldDefault;
+              const requestedWorldDefaultExplicit = state.values.worldDefaultExplicit;
               state.copyingDefaults = true;
               state.copyNotice = CampaignEditorView.#Empty;
               state.copyError = CampaignEditorView.#Empty;
               this.#renderKeepingFocus();
               try {
-                const copyResult = await this.#onCopyWorldDefaults(state.campaign.id, requestedWorldDefault);
+                const copyResult = await this.#onCopyWorldDefaults(state.campaign.id, {
+                  worldDefault: requestedWorldDefault,
+                  worldDefaultExplicit: requestedWorldDefaultExplicit,
+                });
                 if (this.#state !== state) {
                   return;
                 }
                 const savedWorldDefault = typeof copyResult?.campaign?.worldDefault === CampaignEditorView.#ValueType.String
                   ? copyResult.campaign.worldDefault
                   : requestedWorldDefault;
+                const savedWorldDefaultExplicit = typeof copyResult?.campaign?.worldDefaultExplicit === CampaignEditorView.#ValueType.Boolean
+                  ? copyResult.campaign.worldDefaultExplicit
+                  : requestedWorldDefaultExplicit;
                 state.storedWorldDefault = savedWorldDefault;
                 state.baseline.values.worldDefault = savedWorldDefault;
+                state.storedWorldDefaultExplicit = savedWorldDefaultExplicit;
+                state.baseline.values.worldDefaultExplicit = savedWorldDefaultExplicit;
                 const { copied, skippedWorldDefaultHeadings } = copyResult;
+                const updated = Number.isInteger(copyResult.updated)
+                  ? copyResult.updated
+                  : CampaignEditorView.#ZeroLength;
                 const poolsCopied = Number.isInteger(copyResult.poolsCopied)
                   ? copyResult.poolsCopied
                   : CampaignEditorView.#ZeroLength;
                 if (poolsCopied > CampaignEditorView.#ZeroLength) {
                   const copiedPools = Array.isArray(copyResult.campaign?.streetLifePools)
                     ? copyResult.campaign.streetLifePools
-                    : CampaignEditorView.#findWorldDefaultPools(state.worldDefaultSets, savedWorldDefault);
+                    : WorldDefaultChoices.poolsFor(
+                      state.worldDefaultSets,
+                      savedWorldDefault,
+                      savedWorldDefaultExplicit,
+                    );
                   const copiedPoolsDraft = CampaignEditorView.#poolsToDraft(copiedPools);
                   state.baseline.streetLifePools = CampaignEditorView.#clonePoolsDraft(copiedPoolsDraft);
-                  state.startedWithEmptyPools = false;
                   if (!state.poolsCustomized) {
                     state.streetLifePools = CampaignEditorView.#clonePoolsDraft(copiedPoolsDraft);
                   }
                 }
                 state.copyNotice = [
                   `${CampaignEditorView.#Text.CopiedPrefix}${copied}${CampaignEditorView.#Text.CopiedSuffix}`,
+                  updated > CampaignEditorView.#ZeroLength
+                    ? `${CampaignEditorView.#Text.UpdatedPrefix}${updated}${CampaignEditorView.#Text.UpdatedSuffix}`
+                    : CampaignEditorView.#Empty,
                   poolsCopied > CampaignEditorView.#ZeroLength
                     ? `${CampaignEditorView.#Text.CopiedPoolsPrefix}${poolsCopied}${CampaignEditorView.#Text.CopiedPoolsSuffix}`
                     : CampaignEditorView.#Empty,
@@ -1557,7 +1631,23 @@ export class CampaignEditorView {
              */
             onChange: (nextValue) => {
               state.values.contentCeiling = nextValue;
-              this.#syncDirtyIndicator();
+              let didSwapPools = false;
+              if (!state.worldDefaultExplicitManual && state.values.worldDefault !== CampaignEditorView.#Empty) {
+                const previousExplicit = state.values.worldDefaultExplicit;
+                const nextExplicit = CampaignEditorView.#usesExplicitWorldDefaults(nextValue);
+                if (previousExplicit !== nextExplicit) {
+                  state.values.worldDefaultExplicit = nextExplicit;
+                  didSwapPools = this.#maybeSwapStockPools(state, {
+                    nextSetKey: state.values.worldDefault,
+                    nextExplicit,
+                  });
+                }
+              }
+              if (didSwapPools) {
+                this.#renderKeepingFocus({ returnFocusId: CampaignEditorView.#Ids.ContentCeilingSelect });
+              } else {
+                this.#syncDirtyIndicator();
+              }
             },
           }),
         ),
@@ -1668,9 +1758,10 @@ export class CampaignEditorView {
       });
       streetLifeActions.append(addPoolButton);
 
-      const selectedDefaultPools = CampaignEditorView.#findWorldDefaultPools(
+      const selectedDefaultPools = WorldDefaultChoices.poolsFor(
         state.worldDefaultSets,
         state.values.worldDefault,
+        state.values.worldDefaultExplicit,
       );
       if (selectedDefaultPools.length > CampaignEditorView.#ZeroLength && this.#onRequestConfirm !== null) {
         const resetPoolsButton = this.#documentRef.createElement(CampaignEditorView.#Tag.Button);
@@ -1695,9 +1786,10 @@ export class CampaignEditorView {
               if (this.#state !== state) {
                 return;
               }
-              const freshDefaultPools = CampaignEditorView.#findWorldDefaultPools(
+              const freshDefaultPools = WorldDefaultChoices.poolsFor(
                 state.worldDefaultSets,
                 state.values.worldDefault,
+                state.values.worldDefaultExplicit,
               );
               state.streetLifePools = CampaignEditorView.#poolsToDraft(freshDefaultPools);
               state.poolsCustomized = false;
@@ -2643,6 +2735,12 @@ export class CampaignEditorView {
           ? null
           : state.values.worldDefault;
       }
+      if (
+        state.values.worldDefault !== CampaignEditorView.#Empty &&
+        state.values.worldDefaultExplicit !== state.storedWorldDefaultExplicit
+      ) {
+        payload.worldDefaultExplicit = state.values.worldDefaultExplicit;
+      }
       payload.playerCharacterId = state.values.playerCharacterId.length > CampaignEditorView.#ZeroLength
         ? state.values.playerCharacterId
         : null;
@@ -2778,25 +2876,53 @@ export class CampaignEditorView {
   }
 
   /**
-   * @param {unknown} sets
-   * @param {string} setKey
-   * @returns {ReadonlyArray<object>}
+   * @param {string} ceiling
+   * @returns {boolean}
    */
-  static #findWorldDefaultPools(sets, setKey) {
-    if (
-      !Array.isArray(sets) ||
-      typeof setKey !== CampaignEditorView.#ValueType.String ||
-      setKey === CampaignEditorView.#Empty
-    ) {
-      return [];
-    }
-    const matched = sets.find(
-      (candidate) => candidate !== null && typeof candidate === CampaignEditorView.#ValueType.Object && candidate.key === setKey,
+  static #usesExplicitWorldDefaults(ceiling) {
+    return (
+      ceiling === CampaignEditorView.#ContentCeiling.ExplicitOpen ||
+      ceiling === CampaignEditorView.#ContentCeiling.ExplicitNsfw
     );
-    if (matched === undefined || !Array.isArray(matched.pools)) {
-      return [];
+  }
+
+  /**
+   * @param {object} state
+   * @param {{nextSetKey: string, nextExplicit: boolean}} target
+   * @returns {boolean}
+   */
+  #maybeSwapStockPools(state, { nextSetKey, nextExplicit }) {
+    if (
+      state.poolsCustomized ||
+      state.worldDefaultPhase !== CampaignEditorView.#ProtocolPhase.Loaded
+    ) {
+      return false;
     }
-    return matched.pools;
+    const canSwap =
+      state.streetLifePools.length === CampaignEditorView.#ZeroLength ||
+      state.worldDefaultSets.some(
+        (candidateSet) =>
+          WorldDefaultChoices.poolsMatchStock(
+            state.worldDefaultSets,
+            candidateSet.key,
+            state.streetLifePools,
+            false,
+          ) ||
+          WorldDefaultChoices.poolsMatchStock(
+            state.worldDefaultSets,
+            candidateSet.key,
+            state.streetLifePools,
+            true,
+          ),
+      );
+    if (!canSwap) {
+      return false;
+    }
+    const nextPools = nextSetKey === CampaignEditorView.#Empty
+      ? WorldDefaultChoices.Settings.NoSets
+      : WorldDefaultChoices.poolsFor(state.worldDefaultSets, nextSetKey, nextExplicit);
+    state.streetLifePools = CampaignEditorView.#poolsToDraft(nextPools);
+    return true;
   }
 
   /**

@@ -827,9 +827,17 @@ export class WorldsApp {
           documentRef: this.#documentRef,
           api: this.#api,
           confirmModal: this.#confirmModal,
-          avatarEditorModal: this.#avatarEditorModal,
-          getCatalog: () => this.#modelCatalog,
-          getSettings: () => this.#settings,
+          onOpenCharacterEditor: ({ template = null, defaultRole = LibraryView.Settings.RoleCast } = {}) => {
+            if (this.#characterEditorView === null) {
+              return;
+            }
+            this.#characterEditorReturnView = WorldsApp.#WorkspaceView.Library;
+            this.#enterWorkspaceView(WorldsApp.#WorkspaceView.CharacterEditor, {
+              sourceMode: CharacterEditorView.Mode.Library,
+              template,
+              defaultRole,
+            });
+          },
           successAutoDismissMs: this.#successAutoDismissMs,
         })
       : null;
@@ -844,6 +852,16 @@ export class WorldsApp {
           getCatalog: () => this.#modelCatalog,
           getSettings: () => this.#settings,
           successAutoDismissMs: this.#successAutoDismissMs,
+          onEditCharacter: (editorPayload) => {
+            if (this.#characterEditorView === null) {
+              return;
+            }
+            this.#characterEditorReturnView = WorldsApp.#WorkspaceView.Builder;
+            this.#enterWorkspaceView(WorldsApp.#WorkspaceView.CharacterEditor, {
+              sourceMode: CharacterEditorView.Mode.Builder,
+              ...editorPayload,
+            });
+          },
           onCampaignCreated: async (created) => {
             const campaignsPage = await this.#api.listCampaigns({ limit: WorldsApp.#CampaignPinning.ListLimit });
             const fetchedItems = Array.isArray(campaignsPage.items) ? campaignsPage.items : [];
@@ -902,13 +920,19 @@ export class WorldsApp {
           },
           /**
            * @param {string} campaignId
-           * @param {string} [worldDefault]
-           * @returns {Promise<{copied: number, skippedWorldDefaultHeadings: string[], poolsCopied?: number, campaign?: object}>}
+           * @param {{worldDefault?: string, worldDefaultExplicit?: boolean}} [copyOptions]
+           * @returns {Promise<{copied: number, updated?: number, skippedWorldDefaultHeadings: string[], poolsCopied?: number, campaign?: object}>}
            * @throws {Error}
            */
-          onCopyWorldDefaults: async (campaignId, worldDefault = undefined) => {
-            const copyOptions = worldDefault !== undefined ? { worldDefault } : {};
-            const result = await this.#api.copyWorldDefaults(campaignId, copyOptions);
+          onCopyWorldDefaults: async (campaignId, copyOptions = {}) => {
+            const normalizedOptions = {};
+            if (copyOptions.worldDefault !== undefined) {
+              normalizedOptions.worldDefault = copyOptions.worldDefault;
+            }
+            if (copyOptions.worldDefaultExplicit !== undefined) {
+              normalizedOptions.worldDefaultExplicit = copyOptions.worldDefaultExplicit;
+            }
+            const result = await this.#api.copyWorldDefaults(campaignId, normalizedOptions);
             if (result && result.campaign) {
               this.#applyUpdatedCampaign(result.campaign);
             }
@@ -1038,6 +1062,19 @@ export class WorldsApp {
             this.#enterWorkspaceView(returnView, isResume ? { resume: true } : {});
           },
           onSaved: async (savedEntity, meta) => {
+            if (meta?.sourceMode === CharacterEditorView.Mode.Builder) {
+              this.#builderView?.applyEditedCharacter(meta.draftTarget, savedEntity);
+              this.#characterEditorView?.close();
+              if (this.#activeWorkspaceView === WorldsApp.#WorkspaceView.CharacterEditor) {
+                this.#enterWorkspaceView(WorldsApp.#WorkspaceView.Builder, { resume: true });
+              }
+              return;
+            }
+            if (meta?.sourceMode === CharacterEditorView.Mode.Library) {
+              this.#syncDocumentIdentity(this.#getActiveCampaign());
+              await this.#libraryView?.notifyCharacterSaved(savedEntity);
+              return;
+            }
             if (meta?.sourceMode !== CharacterEditorView.Mode.Play) {
               return;
             }
@@ -1096,13 +1133,30 @@ export class WorldsApp {
               this.#syncDocumentIdentity(this.#getActiveCampaign());
             }
           },
+          onDuplicated: async () => {
+            this.#syncDocumentIdentity(this.#getActiveCampaign());
+            await this.#libraryView?.notifyCharacterDuplicated();
+          },
+          onDeleted: async () => {
+            await this.#libraryView?.notifyCharacterDeleted();
+            if (this.#activeWorkspaceView === WorldsApp.#WorkspaceView.CharacterEditor) {
+              this.#enterWorkspaceView(WorldsApp.#WorkspaceView.Library, { resume: true });
+            }
+          },
           onAvatarChanged: (updatedEntity) => {
+            const sourceMode = this.#characterEditorView?.getSourceMode();
             if (
-              this.#characterEditorView?.getSourceMode() === CharacterEditorView.Mode.Play &&
+              sourceMode === CharacterEditorView.Mode.Play &&
               updatedEntity !== null &&
               typeof updatedEntity === WorldsApp.#ValueType.Object
             ) {
               this.#applyUpdatedCharacter(updatedEntity);
+            } else if (
+              sourceMode === CharacterEditorView.Mode.Library &&
+              updatedEntity !== null &&
+              typeof updatedEntity === WorldsApp.#ValueType.Object
+            ) {
+              void this.#libraryView?.notifyCharacterAvatarChanged(updatedEntity);
             }
           },
           onSetPresence: async (characterId, mode) => {
@@ -3870,6 +3924,12 @@ export class WorldsApp {
               return;
             }
           }
+          if (
+            this.#characterEditorReturnView === viewSpec.Library &&
+            view !== viewSpec.Library
+          ) {
+            this.#libraryView?.close();
+          }
           const isResumeReturn = view === this.#characterEditorReturnView &&
             (view === viewSpec.Builder || view === viewSpec.Library);
           this.#enterWorkspaceView(view, isResumeReturn ? { ...options, resume: true } : options);
@@ -3901,7 +3961,7 @@ export class WorldsApp {
 
   /**
    * @param {string} targetView
-   * @param {{resume?: boolean, tab?: string | null, templateId?: string | null, characterTemplateId?: string | null, draftId?: string | null, onEnteredPlay?: (() => void) | null, campaign?: object | null, settings?: object | null, characters?: Array<object>, loadProtocol?: () => Promise<object>, loadDefaultProtocol?: (() => Promise<object>) | null, loadWorldDefaults?: (() => Promise<{sets: Array<object>}>) | null, sourceMode?: string, initialSection?: string, character?: object | null, castCharacters?: ReadonlyArray<object>, glossaryEntries?: ReadonlyArray<object>, presence?: string, showPresence?: boolean, bookHints?: Record<string, string> | null, modelCatalog?: object | null, modelCatalogLoading?: boolean, modelCatalogError?: string | null, onRefreshModels?: (() => Promise<void>) | null, onRelationshipsChanged?: (() => void) | null}} [options]
+   * @param {{resume?: boolean, tab?: string | null, templateId?: string | null, characterTemplateId?: string | null, draftId?: string | null, onEnteredPlay?: (() => void) | null, campaign?: object | null, settings?: object | null, characters?: Array<object>, loadProtocol?: () => Promise<object>, loadDefaultProtocol?: (() => Promise<object>) | null, loadWorldDefaults?: (() => Promise<{sets: Array<object>}>) | null, sourceMode?: string, initialSection?: string, character?: object | null, castCharacters?: ReadonlyArray<object>, glossaryEntries?: ReadonlyArray<object>, presence?: string, showPresence?: boolean, bookHints?: Record<string, string> | null, modelCatalog?: object | null, modelCatalogLoading?: boolean, modelCatalogError?: string | null, onRefreshModels?: (() => Promise<void>) | null, onRelationshipsChanged?: (() => void) | null, draftTarget?: {kind: string, index: number | null, isNew: boolean}, characterDraft?: object | null, castNames?: ReadonlyArray<string>, worldContext?: object | null, campaignTitle?: string, modelOverride?: string | null, template?: object | null, defaultRole?: string}} [options]
    * @returns {void}
    */
   #enterWorkspaceView(targetView, options = {}) {

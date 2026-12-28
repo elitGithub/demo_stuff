@@ -271,7 +271,10 @@ export class Router {
       EntryIndex: 4,
       ActionIndex: 5,
     }),
-    CopyWorldDefaultsKeys: Object.freeze(['worldDefault']),
+    CopyWorldDefaultsKeys: Object.freeze([
+      SqliteStore.Settings.WorldDefaultKey,
+      SqliteStore.Settings.WorldDefaultExplicitKey,
+    ]),
     CampaignResetRoute: Object.freeze({
       SegmentCount: 4,
       ResourceIndex: 3,
@@ -333,6 +336,7 @@ export class Router {
       CampaignModelSettings.Settings.ModelsKey,
       CampaignModelSettings.Settings.SamplingKey,
       SqliteStore.Settings.WorldDefaultKey,
+      SqliteStore.Settings.WorldDefaultExplicitKey,
       SqliteStore.Settings.WorldDefaultVariantsKey,
       SqliteStore.Settings.AmbienceCadenceKey,
       SqliteStore.Settings.StreetLifePoolsKey,
@@ -4983,7 +4987,13 @@ export class Router {
             this.#requireIdleCampaign(campaignId);
             const body = await Security.readJsonBody(request);
             this.#assertAllowedKeys(body, Router.#Solo.CopyWorldDefaultsKeys, Router.#Solo.Label.CopyWorldDefaults);
-            const copyOptions = body.worldDefault !== undefined ? { worldDefault: body.worldDefault } : {};
+            const copyOptions = {};
+            if (body[SqliteStore.Settings.WorldDefaultKey] !== undefined) {
+              copyOptions[SqliteStore.Settings.WorldDefaultKey] = body[SqliteStore.Settings.WorldDefaultKey];
+            }
+            if (body[SqliteStore.Settings.WorldDefaultExplicitKey] !== undefined) {
+              copyOptions[SqliteStore.Settings.WorldDefaultExplicitKey] = body[SqliteStore.Settings.WorldDefaultExplicitKey];
+            }
             this.#sendJson(
               response,
               Router.#Solo.Status.Ok,

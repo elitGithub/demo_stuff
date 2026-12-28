@@ -1,7 +1,6 @@
 import { BuilderDraftState } from './BuilderDraftState.mjs';
-import { CollapsibleSection } from './CollapsibleSection.mjs';
+import { CharacterCardSchema } from './CharacterCardSchema.mjs';
 import { ErrorText } from './ErrorText.mjs';
-import { RelationshipsSection } from './RelationshipsSection.mjs';
 
 export class BuilderCharactersSection {
   static Settings = Object.freeze({
@@ -9,15 +8,12 @@ export class BuilderCharactersSection {
     Space: ' ',
     Hyphen: '-',
     CommaSpace: ', ',
-    ColonSpace: ': ',
     DotSep: ' · ',
-    BracketOpen: '[',
-    BracketCloseSpace: '] ',
     AtPrefix: '@',
-    RequiredStar: '*',
+    Ellipsis: '...',
     Zero: 0,
     One: 1,
-    Two: 2,
+    SnippetMaxChars: 72,
     PageLimit: 25,
     DefaultSearchDebounceMs: 250,
     CompactRows: 2,
@@ -26,13 +22,7 @@ export class BuilderCharactersSection {
     RoleCast: 'cast',
     DefaultAvatarToken: 'slate',
     PlayerBadgeToken: 'player',
-    DefaultInitials: 'CH',
-    SpeechExampleField: 'speechExample',
     AvatarClassPrefix: 'avatar-',
-    LorebookPatternSingleLine: /[\p{Cc}\p{Zl}\p{Zp}<>]/u,
-    NameCharPattern: /[\p{L}\p{N}]/u,
-    WhitespaceSplitPattern: /\s+/,
-    CastGroupKeyPattern: /^builder-cast-group-(\d+)-(.+)$/,
     ValueType: Object.freeze({
       Object: 'object',
       String: 'string',
@@ -78,8 +68,6 @@ export class BuilderCharactersSection {
     Attr: Object.freeze({
       For: 'for',
       Alt: 'alt',
-      AriaHidden: 'aria-hidden',
-      AriaRequired: 'aria-required',
       AriaExpanded: 'aria-expanded',
       True: 'true',
       False: 'false',
@@ -89,18 +77,11 @@ export class BuilderCharactersSection {
       PlayerSkipBtn: 'builder-player-skip-btn',
       PlayerLibraryToggle: 'builder-player-library-toggle',
       PlayerAiToggle: 'builder-player-ai-toggle',
-      PlayerSaveLibraryToggle: 'builder-player-save-library-toggle',
       PlayerNameHint: 'builder-player-name-hint',
       PlayerConcept: 'builder-player-concept',
       GeneratePlayerBtn: 'builder-generate-player-btn',
-      PlayerName: BuilderDraftState.FieldIds.PlayerName,
-      PlayerSlug: BuilderDraftState.FieldIds.PlayerSlug,
-      PlayerAliases: BuilderDraftState.FieldIds.PlayerAliases,
-      PlayerAvatarToken: 'builder-player-avatar-token',
-      PlayerAvatarInitials: 'builder-player-avatar-initials',
-      PlayerCardFieldPrefix: 'builder-player-card-',
-      PlayerRegenPrefix: 'builder-player-regen-',
-      PlayerGroupPrefix: 'builder-player-group-',
+      PlayerCard: 'builder-player-card',
+      PlayerEditBtn: BuilderDraftState.FieldIds.PlayerEditBtn,
       CastLibraryToggle: 'builder-cast-library-toggle',
       CastAiToggle: 'builder-cast-ai-toggle',
       CastAddBlankBtn: 'builder-cast-add-blank-btn',
@@ -109,38 +90,13 @@ export class BuilderCharactersSection {
       GenerateCastBtn: 'builder-generate-cast-btn',
       CastList: 'builder-cast-list',
       CastCardPrefix: BuilderDraftState.FieldIds.CastCardPrefix,
-      CastEditPrefix: 'builder-cast-edit-',
+      CastEditPrefix: BuilderDraftState.FieldIds.CastEditPrefix,
       CastRemovePrefix: 'builder-cast-remove-',
-      CastSaveLibraryTogglePrefix: 'builder-cast-save-library-toggle-',
-      CastNamePrefix: BuilderDraftState.FieldIds.CastNamePrefix,
-      CastSlugPrefix: BuilderDraftState.FieldIds.CastSlugPrefix,
-      CastAliasesPrefix: BuilderDraftState.FieldIds.CastAliasesPrefix,
-      CastTierPrefix: 'builder-cast-tier-',
-      CastPresentPrefix: 'builder-cast-present-',
-      CastAvatarTokenPrefix: 'builder-cast-avatar-token-',
-      CastAvatarInitialsPrefix: 'builder-cast-avatar-initials-',
-      CastCardFieldPrefix: 'builder-cast-card-field-',
-      CastRegenPrefix: 'builder-cast-regen-',
-      CastGroupPrefix: 'builder-cast-group-',
-      CastExampleInputPrefix: 'builder-cast-example-',
-      CastExampleRemovePrefix: 'builder-cast-example-remove-',
-      CastExampleAddPrefix: 'builder-cast-example-add-',
-      CastRegenExamplePrefix: 'builder-cast-regen-speechExample-',
-      CastLoreListPrefix: 'builder-cast-lore-list-',
-      CastLoreKindPrefix: 'builder-cast-lore-kind-',
-      CastLoreAboutPrefix: 'builder-cast-lore-about-',
-      CastLoreTextPrefix: 'builder-cast-lore-text-',
-      CastLoreAddPrefix: 'builder-cast-lore-add-',
-      CastLoreRemovePrefix: 'builder-cast-lore-remove-',
       PickerPanelPrefix: 'builder-library-picker-',
       PickerSearchPrefix: 'builder-library-search-',
       PickerCrossRolePrefix: 'builder-library-cross-role-',
       PickerLoadMorePrefix: 'builder-library-load-more-',
       PickerPickPrefix: 'builder-library-pick-',
-      SaveLibLabelPrefix: 'builder-save-lib-label-',
-      SaveLibSubmitPrefix: 'builder-save-lib-submit-',
-      SaveLibCancelPrefix: 'builder-save-lib-cancel-',
-      CastRelSectionPrefix: 'builder-cast-rel-',
     }),
     Css: Object.freeze({
       Stack: 'builder-section-stack',
@@ -151,9 +107,6 @@ export class BuilderCharactersSection {
       FieldGroup: 'field-group',
       FieldLabel: 'field-label',
       FieldControl: 'field-control',
-      FieldRow: 'builder-field-row',
-      HookRow: 'builder-hook-row',
-      RequiredMarker: 'required-marker',
       CheckboxRow: 'checkbox-row',
       HeaderActions: 'header-actions',
       ActionsEnd: 'action-row-end',
@@ -162,20 +115,20 @@ export class BuilderCharactersSection {
       CastCard: 'builder-cast-card',
       CharHeader: 'builder-character-header',
       CharIdentity: 'builder-character-identity',
-      PortraitPreview: 'builder-portrait-preview',
+      CharDetails: 'builder-character-details',
+      CharSummary: 'builder-character-summary',
+      CharActions: 'builder-character-actions',
       AvatarWrap: 'cast-avatar',
       AvatarImg: 'cast-avatar-img',
       AvatarBadge: 'cast-avatar-badge',
       PickerPanel: 'builder-picker-panel',
       PickerList: 'builder-picker-list',
       PickerItem: 'builder-picker-item',
-      SaveForm: 'builder-picker-panel char-save-library-form',
-      CardGroups: 'builder-card-groups',
       AlertInfo: 'inline-alert',
       Meta: 'item-meta',
       ItemTitle: 'item-title',
-      Copy: 'item-copy',
       TagPill: 'tag-pill',
+      TagPillDanger: 'tag-pill is-danger builder-summary-error-pill',
       ButtonPrimary: 'btn btn-primary',
       ButtonPrimaryLoading: 'btn btn-primary is-loading',
       ButtonSecondary: 'btn btn-secondary',
@@ -202,6 +155,7 @@ export class BuilderCharactersSection {
       LoadMore: 'Load more',
       RolePlayerBadge: 'Player Persona',
       RoleCastBadge: 'Cast Card',
+      PlayerTag: 'Player',
       AiGeneratePlayer: 'AI Generate Player',
       AiGenerateCast: 'AI Generate Cast Member',
       Generating: 'Generating...',
@@ -210,30 +164,14 @@ export class BuilderCharactersSection {
       PlayerConceptLabel: 'Concept (optional)',
       PlayerConceptPlaceholder: 'Role, background, personality, or traits',
       GeneratePlayer: 'Generate Player',
-      SavePlayerToLibrary: 'Save Player to Library',
-      SaveToLibrary: 'Save to Library',
-      LibraryLabelField: 'Library label',
-      LibraryLabelPlaceholder: 'Display label in Library',
-      Save: 'Save',
-      Saving: 'Saving...',
-      Cancel: 'Cancel',
-      NameLabel: 'Name',
-      NamePlaceholder: 'Character name',
-      SlugLabel: 'Slug',
-      SlugPlaceholder: 'lowercase_slug',
-      AliasesLabel: 'Aliases (comma-separated)',
-      AliasesPlaceholder: 'Optional comma-separated aliases',
       TierLabel: 'Tier',
-      AvatarTokenLabel: 'Badge color',
-      AvatarInitialsLabel: 'Initials (optional)',
-      AvatarInitialsPlaceholder: 'Auto',
+      TierMainLabel: 'Main',
+      TierRecurringLabel: 'Recurring',
       PortraitAltSuffix: ' portrait',
       LinkedTemplateHint: 'Portrait linked from Library template (copied automatically on campaign launch).',
-      Regen: 'Regen',
-      Regenerating: 'Regenerating...',
       CastHeading: 'Cast Members',
       SoloCastNotice: 'Solo campaigns are Narrator-led and do not run Character Brains. You can leave cast empty or add optional characters below.',
-      NewCastMember: '+ New Cast Member',
+      AddBlankCastMember: '+ Add Blank Cast Member',
       CastConceptLabel: 'Character concept (optional)',
       CastConceptPlaceholder: 'Archetype, role, relationships, and voice',
       GenerateCast: 'Generate Cast Member',
@@ -241,37 +179,20 @@ export class BuilderCharactersSection {
       UnnamedCharacter: 'Unnamed character',
       PresentTag: 'Present',
       OffstageTag: 'Offstage',
-      PresentLabel: 'Present in opening scene',
+      LoreCountSuffix: ' lore',
+      RelsCountSuffix: ' rels',
+      IssueSingularSuffix: ' issue',
+      IssuePluralSuffix: ' issues',
       Edit: 'Edit',
-      Collapse: 'Collapse',
       Remove: 'Remove',
-      SpeechExamplesLabel: 'Speech examples',
-      SpeechExamplePlaceholder: 'Example line of dialogue',
-      AddExample: '+ Add Example',
-      LorebookLabel: 'Lorebook entries',
-      LorebookKindLabel: 'Kind',
-      LorebookTopicLabel: 'Topic or person (optional)',
-      LorebookTopicPlaceholder: 'Optional person, faction, or topic',
-      LorebookKnowledgePrefix: 'Knows about ',
-      LorebookKnowledgeLabel: 'Knowledge',
-      LorebookTextPlaceholder: 'Single-line lorebook fact (<= 500 chars)',
-      AddLorebookEntry: 'Add entry',
       LoadedPlayerSuccess: 'Loaded player persona from Library.',
       AddedCastSuccess: 'Added character from Library to cast.',
       GeneratedPlayerSuccess: 'Generated player character.',
       GeneratedCastSuccess: 'Generated cast member.',
-      SavedToLibrarySuccess: 'Saved character template to Library.',
     }),
     Errors: Object.freeze({
       Options: 'BuilderCharactersSection options must be a plain object.',
       Api: 'BuilderCharactersSection api instance is required.',
-      SaveLabelRequired: 'Library label is required.',
-      SaveNameRequired: 'Character name is required before saving to Library.',
-      LorebookTextRequired: 'Lorebook entry text is required.',
-      LorebookTextInvalid: 'Lorebook entry text must be a single line (<= 500 chars) without < or >.',
-      LorebookAboutInvalid: 'About character must be <= 60 chars without <, >, or control characters.',
-      LorebookAboutNeedsName: 'About character must contain at least one letter or number.',
-      LorebookDuplicateStatus: 'Only one status lorebook entry is allowed per character.',
     }),
   });
 
@@ -281,35 +202,23 @@ export class BuilderCharactersSection {
   #onDraftMutated;
   #onRerender;
   #onAlert;
+  #onEditCharacter;
   #isOpenCheck;
 
   #generation = BuilderCharactersSection.Settings.Zero;
-  #openKeys = new Set();
-  #initializedGroupKeys = new Set();
-  #expandedCastIndices = new Set();
-  #playerSlugManual = false;
-  #castSlugManual = new Set();
-
   #playerAiOpen = false;
   #castAiOpen = false;
   #castConcept = BuilderCharactersSection.Settings.Empty;
   #castGenerateTier = BuilderDraftState.Tier.Main;
-  #castLoreDrafts = new Map();
-  #castRelSections = new Map();
-
-  #saveLibTargetKey = null;
-  #saveLibLabel = BuilderCharactersSection.Settings.Empty;
-  #savingLib = false;
 
   #busyActionKey = null;
   #aiAbort = null;
-  #saveLibAbort = null;
   #pickAbort = null;
 
   #pickers;
 
   /**
-   * @param {{documentRef?: Document | null, api: object, searchDebounceMs?: number, onDraftMutated?: (() => void) | null, onRerender?: ((focusId?: string) => void) | null, onAlert?: ((message: string, level?: string) => void) | null, isOpenCheck?: (() => boolean) | null}} [options]
+   * @param {{documentRef?: Document | null, api: object, searchDebounceMs?: number, onDraftMutated?: (() => void) | null, onRerender?: ((focusId?: string) => void) | null, onAlert?: ((message: string, level?: string) => void) | null, onEditCharacter?: ((payload: {kind: string, index: number | null, isNew: boolean, characterDraft: Record<string, unknown>}) => void) | null, isOpenCheck?: (() => boolean) | null}} [options]
    * @throws {TypeError}
    */
   constructor(options = {}) {
@@ -324,6 +233,7 @@ export class BuilderCharactersSection {
       onDraftMutated = null,
       onRerender = null,
       onAlert = null,
+      onEditCharacter = null,
       isOpenCheck = null,
     } = options;
     if (api === null || typeof api !== cfg.ValueType.Object) {
@@ -337,6 +247,7 @@ export class BuilderCharactersSection {
     this.#onDraftMutated = typeof onDraftMutated === cfg.ValueType.Function ? onDraftMutated : () => {};
     this.#onRerender = typeof onRerender === cfg.ValueType.Function ? onRerender : () => {};
     this.#onAlert = typeof onAlert === cfg.ValueType.Function ? onAlert : () => {};
+    this.#onEditCharacter = typeof onEditCharacter === cfg.ValueType.Function ? onEditCharacter : () => {};
     this.#isOpenCheck = typeof isOpenCheck === cfg.ValueType.Function ? isOpenCheck : () => true;
 
     this.#pickers = {
@@ -371,15 +282,6 @@ export class BuilderCharactersSection {
    */
   resetDraftUiState() {
     const cfg = BuilderCharactersSection.Settings;
-    this.#openKeys.clear();
-    this.#initializedGroupKeys.clear();
-    this.#expandedCastIndices.clear();
-    this.#playerSlugManual = false;
-    this.#castSlugManual.clear();
-    this.#castLoreDrafts.clear();
-    this.#castRelSections.clear();
-    this.#saveLibTargetKey = null;
-    this.#saveLibLabel = cfg.Empty;
     this.#playerAiOpen = false;
     this.#castAiOpen = false;
     for (const mode of [cfg.RolePlayer, cfg.RoleCast]) {
@@ -391,27 +293,14 @@ export class BuilderCharactersSection {
   }
 
   /**
-   * @param {number} castIndex
-   * @returns {void}
-   */
-  expandCastIndex(castIndex) {
-    if (Number.isInteger(castIndex) && castIndex >= BuilderCharactersSection.Settings.Zero) {
-      this.#expandedCastIndices.add(castIndex);
-    }
-  }
-
-  /**
    * @returns {void}
    */
   close() {
     const cfg = BuilderCharactersSection.Settings;
     this.#generation += cfg.One;
     this.#busyActionKey = null;
-    this.#savingLib = false;
     this.#abortController(this.#aiAbort);
     this.#aiAbort = null;
-    this.#abortController(this.#saveLibAbort);
-    this.#saveLibAbort = null;
     this.#abortController(this.#pickAbort);
     this.#pickAbort = null;
     for (const mode of [cfg.RolePlayer, cfg.RoleCast]) {
@@ -432,7 +321,6 @@ export class BuilderCharactersSection {
   destroy() {
     this.close();
     this.resetDraftUiState();
-    this.#openKeys.clear();
   }
 
   /**
@@ -446,8 +334,7 @@ export class BuilderCharactersSection {
       return;
     }
     const cfg = BuilderCharactersSection.Settings;
-    const limits = BuilderDraftState.Limits;
-    const isBusy = disabled || this.#busyActionKey !== null || this.#savingLib;
+    const isBusy = disabled || this.#busyActionKey !== null;
     const player = draft.player;
 
     const stack = this.#documentRef.createElement(cfg.Tag.Div);
@@ -495,24 +382,6 @@ export class BuilderCharactersSection {
     aiToggleBtn.setAttribute(cfg.Attr.AriaExpanded, this.#playerAiOpen ? cfg.Attr.True : cfg.Attr.False);
 
     headerActions.append(libToggleBtn, aiToggleBtn);
-    if (draft.playerIncluded) {
-      const saveLibToggle = this.#createButton(cfg.Text.SavePlayerToLibrary, {
-        id: cfg.Ids.PlayerSaveLibraryToggle,
-        compact: true,
-        disabled: isBusy,
-        onClick: () => {
-          if (this.#saveLibTargetKey === cfg.RolePlayer) {
-            this.#saveLibTargetKey = null;
-          } else {
-            this.#saveLibTargetKey = cfg.RolePlayer;
-            this.#saveLibLabel = player.name.trim();
-          }
-          this.#onRerender(cfg.Ids.PlayerSaveLibraryToggle);
-        },
-      });
-      headerActions.append(saveLibToggle);
-    }
-
     header.append(heading, headerActions);
     card.append(header);
 
@@ -539,7 +408,6 @@ export class BuilderCharactersSection {
           disabled: isBusy,
           onClick: () => {
             draft.playerIncluded = false;
-            this.#saveLibTargetKey = null;
             this.#onDraftMutated();
             this.#onRerender(cfg.Ids.PlayerIncluded);
           },
@@ -561,11 +429,10 @@ export class BuilderCharactersSection {
         });
         draft.player = cloned;
         draft.playerIncluded = true;
-        this.#playerSlugManual = cloned.slug.length > cfg.Zero;
         this.#pickers[cfg.RolePlayer].open = false;
         this.#onDraftMutated();
         this.#onAlert(cfg.Text.LoadedPlayerSuccess, cfg.BannerLevel.Success);
-        this.#onRerender(cfg.Ids.PlayerName);
+        this.#onRerender(cfg.Ids.PlayerEditBtn);
       },
     });
 
@@ -662,11 +529,10 @@ export class BuilderCharactersSection {
               }
               draft.player = nextPlayer;
               draft.playerIncluded = true;
-              this.#playerSlugManual = nextPlayer.slug.length > cfg.Zero;
               this.#busyActionKey = null;
               this.#onDraftMutated();
               this.#onAlert(cfg.Text.GeneratedPlayerSuccess, cfg.BannerLevel.Success);
-              this.#onRerender(cfg.Ids.PlayerName);
+              this.#onRerender(cfg.Ids.PlayerEditBtn);
             } catch (genError) {
               if (gen !== this.#generation || !this.#isOpenCheck()) {
                 return;
@@ -689,15 +555,6 @@ export class BuilderCharactersSection {
       card.append(aiPanel);
     }
 
-    if (draft.playerIncluded && this.#saveLibTargetKey === cfg.RolePlayer) {
-      this.#renderSaveToLibraryForm(card, {
-        targetKey: cfg.RolePlayer,
-        role: cfg.RolePlayer,
-        character: player,
-        disabled: isBusy,
-      });
-    }
-
     if (!draft.playerIncluded) {
       const skippedNotice = this.#documentRef.createElement(cfg.Tag.Paragraph);
       skippedNotice.className = cfg.Css.AlertInfo;
@@ -708,9 +565,19 @@ export class BuilderCharactersSection {
       return;
     }
 
-    const portraitRow = this.#documentRef.createElement(cfg.Tag.Div);
-    portraitRow.className = cfg.Css.PortraitPreview;
-    portraitRow.append(
+    const validation = BuilderDraftState.validateFullDraft(draft);
+    const playerErrors = validation.errors.filter((err) => err.summaryFieldId === cfg.Ids.PlayerEditBtn);
+
+    const summaryCard = this.#documentRef.createElement(cfg.Tag.Div);
+    summaryCard.id = cfg.Ids.PlayerCard;
+    summaryCard.className = cfg.Css.CastCard;
+
+    const cardHeader = this.#documentRef.createElement(cfg.Tag.Div);
+    cardHeader.className = cfg.Css.CharHeader;
+
+    const identity = this.#documentRef.createElement(cfg.Tag.Div);
+    identity.className = cfg.Css.CharIdentity;
+    identity.append(
       this.#buildPortraitElement({
         name: player.name,
         avatarToken: player.avatarToken,
@@ -721,111 +588,69 @@ export class BuilderCharactersSection {
         isPlayer: true,
       }),
     );
+
+    const detailsCol = this.#documentRef.createElement(cfg.Tag.Div);
+    detailsCol.className = cfg.Css.CharDetails;
+
+    const titleEl = this.#documentRef.createElement(cfg.Tag.Span);
+    titleEl.className = cfg.Css.ItemTitle;
+    const displayName = player.name.trim() || cfg.Text.UnnamedCharacter;
+    titleEl.textContent = player.slug.trim().length > cfg.Zero
+      ? `${displayName} (${cfg.AtPrefix}${player.slug.trim()})`
+      : displayName;
+
+    const badgesRow = this.#documentRef.createElement(cfg.Tag.Div);
+    badgesRow.className = cfg.Css.HeaderActions;
+    const playerTag = this.#documentRef.createElement(cfg.Tag.Span);
+    playerTag.className = cfg.Css.TagPill;
+    playerTag.textContent = cfg.Text.PlayerTag;
+    badgesRow.append(playerTag);
+
+    const validationBadge = this.#buildValidationBadge(playerErrors);
+    if (validationBadge !== null) {
+      badgesRow.append(validationBadge);
+    }
+
+    detailsCol.append(titleEl, badgesRow);
+
+    const summaryLineText = this.#buildSummaryLine(player, { isPlayer: true });
+    if (summaryLineText.length > cfg.Zero) {
+      const summaryEl = this.#documentRef.createElement(cfg.Tag.Paragraph);
+      summaryEl.className = cfg.Css.CharSummary;
+      summaryEl.textContent = summaryLineText;
+      detailsCol.append(summaryEl);
+    }
+
     if (player.hasAvatar === true && player.sourceTemplateId !== null) {
       const linkedNote = this.#documentRef.createElement(cfg.Tag.Span);
       linkedNote.className = cfg.Css.Meta;
       linkedNote.textContent = cfg.Text.LinkedTemplateHint;
-      portraitRow.append(linkedNote);
+      detailsCol.append(linkedNote);
     }
-    card.append(portraitRow);
 
-    const identityGrid = this.#documentRef.createElement(cfg.Tag.Div);
-    identityGrid.className = cfg.Css.GridTwo;
+    identity.append(detailsCol);
 
-    const slugInput = this.#createTextControl({
-      id: cfg.Ids.PlayerSlug,
-      value: player.slug,
-      disabled: isBusy,
-      required: true,
-      maxLength: limits.MaxSlugLength,
-      placeholder: cfg.Text.SlugPlaceholder,
-      onInput: (nextSlug) => {
-        this.#playerSlugManual = true;
-        player.slug = nextSlug;
-        this.#onDraftMutated();
-      },
-    });
-    const nameInput = this.#createTextControl({
-      id: cfg.Ids.PlayerName,
-      value: player.name,
-      disabled: isBusy,
-      required: true,
-      maxLength: limits.MaxNameLength,
-      placeholder: cfg.Text.NamePlaceholder,
-      onInput: (nextName) => {
-        player.name = nextName;
-        if (!this.#playerSlugManual) {
-          player.slug = BuilderDraftState.normalizeSlug(nextName, cfg.Empty);
-          slugInput.value = player.slug;
-        }
-        this.#onDraftMutated();
-      },
-    });
-    identityGrid.append(
-      this.#createField(cfg.Text.NameLabel, nameInput, { required: true }),
-      this.#createField(cfg.Text.SlugLabel, slugInput, { required: true }),
+    const actions = this.#documentRef.createElement(cfg.Tag.Div);
+    actions.className = cfg.Css.CharActions;
+    actions.append(
+      this.#createButton(cfg.Text.Edit, {
+        id: cfg.Ids.PlayerEditBtn,
+        compact: true,
+        disabled: isBusy,
+        onClick: () => {
+          this.#onEditCharacter({
+            kind: cfg.RolePlayer,
+            index: null,
+            isNew: false,
+            characterDraft: player,
+          });
+        },
+      }),
     );
-    card.append(identityGrid);
 
-    const metaGrid = this.#documentRef.createElement(cfg.Tag.Div);
-    metaGrid.className = cfg.Css.GridTwo;
-    metaGrid.append(
-      this.#createField(
-        cfg.Text.AliasesLabel,
-        this.#createTextControl({
-          id: cfg.Ids.PlayerAliases,
-          value: player.aliasesText,
-          disabled: isBusy,
-          placeholder: cfg.Text.AliasesPlaceholder,
-          onInput: (nextVal) => {
-            player.aliasesText = nextVal;
-            this.#onDraftMutated();
-          },
-        }),
-      ),
-      this.#createField(
-        cfg.Text.AvatarTokenLabel,
-        this.#createSelect({
-          id: cfg.Ids.PlayerAvatarToken,
-          value: BuilderDraftState.ValidAvatarTokens.has(player.avatarToken)
-            ? player.avatarToken
-            : cfg.DefaultAvatarToken,
-          options: BuilderDraftState.AvatarTokens,
-          disabled: isBusy,
-          onChange: (nextToken) => {
-            player.avatarToken = nextToken;
-            this.#onDraftMutated();
-            this.#onRerender(cfg.Ids.PlayerAvatarToken);
-          },
-        }),
-      ),
-      this.#createField(
-        cfg.Text.AvatarInitialsLabel,
-        this.#createTextControl({
-          id: cfg.Ids.PlayerAvatarInitials,
-          value: player.avatarInitials,
-          disabled: isBusy,
-          maxLength: limits.MaxInitialsLength,
-          placeholder: cfg.Text.AvatarInitialsPlaceholder,
-          onInput: (nextInitials) => {
-            player.avatarInitials = nextInitials;
-            this.#onDraftMutated();
-          },
-        }),
-      ),
-    );
-    card.append(metaGrid);
-
-    this.#renderCardGroups(card, {
-      draft,
-      character: player,
-      isPlayer: true,
-      idPrefix: cfg.Ids.PlayerCardFieldPrefix,
-      regenPrefix: cfg.Ids.PlayerRegenPrefix,
-      groupPrefix: cfg.Ids.PlayerGroupPrefix,
-      actionScope: cfg.RolePlayer,
-      disabled: isBusy,
-    });
+    cardHeader.append(identity, actions);
+    summaryCard.append(cardHeader);
+    card.append(summaryCard);
 
     stack.append(card);
     container.replaceChildren(stack);
@@ -842,8 +667,7 @@ export class BuilderCharactersSection {
       return;
     }
     const cfg = BuilderCharactersSection.Settings;
-    const limits = BuilderDraftState.Limits;
-    const isBusy = disabled || this.#busyActionKey !== null || this.#savingLib;
+    const isBusy = disabled || this.#busyActionKey !== null;
     const isSolo = draft.campaignType === BuilderDraftState.CampaignType.Solo;
 
     const stack = this.#documentRef.createElement(cfg.Tag.Div);
@@ -890,19 +714,17 @@ export class BuilderCharactersSection {
     });
     aiToggleBtn.setAttribute(cfg.Attr.AriaExpanded, this.#castAiOpen ? cfg.Attr.True : cfg.Attr.False);
 
-    const addBlankBtn = this.#createButton(cfg.Text.NewCastMember, {
+    const addBlankBtn = this.#createButton(cfg.Text.AddBlankCastMember, {
       id: cfg.Ids.CastAddBlankBtn,
       compact: true,
       disabled: isBusy,
       onClick: () => {
-        const blank = BuilderDraftState.createEmptyCharacter({ isPlayer: false });
-        const takenSlugs = this.#collectTakenSlugs(draft, null);
-        blank.slug = BuilderDraftState.deduplicateSlug(cfg.Empty, takenSlugs);
-        draft.cast.push(blank);
-        const newIndex = draft.cast.length - cfg.One;
-        this.#expandedCastIndices.add(newIndex);
-        this.#onDraftMutated();
-        this.#onRerender(`${cfg.Ids.CastNamePrefix}${newIndex}`);
+        this.#onEditCharacter({
+          kind: cfg.RoleCast,
+          index: null,
+          isNew: true,
+          characterDraft: BuilderDraftState.createEmptyCharacter({ isPlayer: false }),
+        });
       },
     });
 
@@ -924,18 +746,16 @@ export class BuilderCharactersSection {
       crossRoleLabel: cfg.Text.IncludePlayerPersonas,
       actionLabel: cfg.Text.AddTemplate,
       onPick: (templateData) => {
-        const takenSlugs = this.#collectTakenSlugs(draft, null);
+        const takenSlugs = this.#collectTakenSlugs(draft);
         const cloned = BuilderCharactersSection.#characterFromTemplate(templateData, {
           isPlayer: false,
           takenSlugs,
         });
         draft.cast.push(cloned);
         const newIndex = draft.cast.length - cfg.One;
-        this.#expandedCastIndices.add(newIndex);
-        this.#castSlugManual.add(newIndex);
         this.#onDraftMutated();
         this.#onAlert(cfg.Text.AddedCastSuccess, cfg.BannerLevel.Success);
-        this.#onRerender(`${cfg.Ids.CastCardPrefix}${newIndex}`);
+        this.#onRerender(`${cfg.Ids.CastEditPrefix}${newIndex}`);
       },
     });
 
@@ -944,6 +764,22 @@ export class BuilderCharactersSection {
       aiPanel.className = cfg.Css.PickerPanel;
       const aiGrid = this.#documentRef.createElement(cfg.Tag.Div);
       aiGrid.className = cfg.Css.GridTwo;
+
+      const tierSelect = this.#documentRef.createElement(cfg.Tag.Select);
+      tierSelect.id = cfg.Ids.CastGenerateTier;
+      tierSelect.className = cfg.Css.FieldControl;
+      tierSelect.disabled = isBusy;
+      for (const optionDef of BuilderDraftState.TierOptions) {
+        const opt = this.#documentRef.createElement(cfg.Tag.Option);
+        opt.value = optionDef.value;
+        opt.textContent = optionDef.label;
+        tierSelect.append(opt);
+      }
+      tierSelect.value = this.#castGenerateTier;
+      tierSelect.addEventListener(cfg.Event.Change, () => {
+        this.#castGenerateTier = tierSelect.value;
+      });
+
       aiGrid.append(
         this.#createField(
           cfg.Text.CastConceptLabel,
@@ -959,18 +795,7 @@ export class BuilderCharactersSection {
             },
           }),
         ),
-        this.#createField(
-          cfg.Text.TierLabel,
-          this.#createSelect({
-            id: cfg.Ids.CastGenerateTier,
-            value: this.#castGenerateTier,
-            options: BuilderDraftState.TierOptions,
-            disabled: isBusy,
-            onChange: (nextTier) => {
-              this.#castGenerateTier = nextTier;
-            },
-          }),
-        ),
+        this.#createField(cfg.Text.TierLabel, tierSelect),
       );
       const aiActions = this.#documentRef.createElement(cfg.Tag.Div);
       aiActions.className = cfg.Css.ActionsEnd;
@@ -1010,7 +835,7 @@ export class BuilderCharactersSection {
               if (gen !== this.#generation || !this.#isOpenCheck()) {
                 return;
               }
-              const takenSlugs = this.#collectTakenSlugs(draft, null);
+              const takenSlugs = this.#collectTakenSlugs(draft);
               const member = BuilderDraftState.createEmptyCharacter({
                 isPlayer: false,
                 tier: generated?.tier === BuilderDraftState.Tier.Recurring
@@ -1053,12 +878,10 @@ export class BuilderCharactersSection {
               }
               draft.cast.push(member);
               const newIndex = draft.cast.length - cfg.One;
-              this.#expandedCastIndices.add(newIndex);
-              this.#castSlugManual.add(newIndex);
               this.#busyActionKey = null;
               this.#onDraftMutated();
               this.#onAlert(cfg.Text.GeneratedCastSuccess, cfg.BannerLevel.Success);
-              this.#onRerender(`${cfg.Ids.CastNamePrefix}${newIndex}`);
+              this.#onRerender(`${cfg.Ids.CastEditPrefix}${newIndex}`);
             } catch (genError) {
               if (gen !== this.#generation || !this.#isOpenCheck()) {
                 return;
@@ -1087,14 +910,15 @@ export class BuilderCharactersSection {
       emptyNote.textContent = cfg.Text.EmptyCast;
       topCard.append(emptyNote);
     } else {
+      const validation = BuilderDraftState.validateFullDraft(draft);
       const castList = this.#documentRef.createElement(cfg.Tag.Div);
       castList.id = cfg.Ids.CastList;
       castList.className = cfg.Css.CardList;
 
       for (let castIndex = cfg.Zero; castIndex < draft.cast.length; castIndex += cfg.One) {
         const member = draft.cast[castIndex];
-        const isExpanded = this.#expandedCastIndices.has(castIndex);
-        const saveKey = `${cfg.RoleCast}${cfg.Hyphen}${castIndex}`;
+        const editBtnId = `${cfg.Ids.CastEditPrefix}${castIndex}`;
+        const memberErrors = validation.errors.filter((err) => err.summaryFieldId === editBtnId);
 
         const memberCard = this.#documentRef.createElement(cfg.Tag.Div);
         memberCard.id = `${cfg.Ids.CastCardPrefix}${castIndex}`;
@@ -1117,53 +941,59 @@ export class BuilderCharactersSection {
           }),
         );
 
-        const titleCol = this.#documentRef.createElement(cfg.Tag.Div);
+        const detailsCol = this.#documentRef.createElement(cfg.Tag.Div);
+        detailsCol.className = cfg.Css.CharDetails;
+
         const titleEl = this.#documentRef.createElement(cfg.Tag.Span);
         titleEl.className = cfg.Css.ItemTitle;
         const displayName = member.name.trim() || cfg.Text.UnnamedCharacter;
         titleEl.textContent = member.slug.trim().length > cfg.Zero
           ? `${displayName} (${cfg.AtPrefix}${member.slug.trim()})`
           : displayName;
+
         const badgesRow = this.#documentRef.createElement(cfg.Tag.Div);
         badgesRow.className = cfg.Css.HeaderActions;
         const tierBadge = this.#documentRef.createElement(cfg.Tag.Span);
         tierBadge.className = cfg.Css.TagPill;
-        tierBadge.textContent = member.tier;
+        tierBadge.textContent = member.tier === BuilderDraftState.Tier.Recurring
+          ? cfg.Text.TierRecurringLabel
+          : cfg.Text.TierMainLabel;
         const presentBadge = this.#documentRef.createElement(cfg.Tag.Span);
         presentBadge.className = cfg.Css.TagPill;
-        presentBadge.textContent = member.present ? cfg.Text.PresentTag : cfg.Text.OffstageTag;
+        presentBadge.textContent = member.present !== false ? cfg.Text.PresentTag : cfg.Text.OffstageTag;
         badgesRow.append(tierBadge, presentBadge);
-        titleCol.append(titleEl, badgesRow);
-        identity.append(titleCol);
+
+        const validationBadge = this.#buildValidationBadge(memberErrors);
+        if (validationBadge !== null) {
+          badgesRow.append(validationBadge);
+        }
+
+        detailsCol.append(titleEl, badgesRow);
+
+        const summaryLineText = this.#buildSummaryLine(member, { isPlayer: false });
+        if (summaryLineText.length > cfg.Zero) {
+          const summaryEl = this.#documentRef.createElement(cfg.Tag.Paragraph);
+          summaryEl.className = cfg.Css.CharSummary;
+          summaryEl.textContent = summaryLineText;
+          detailsCol.append(summaryEl);
+        }
+
+        identity.append(detailsCol);
 
         const actions = this.#documentRef.createElement(cfg.Tag.Div);
-        actions.className = cfg.Css.HeaderActions;
+        actions.className = cfg.Css.CharActions;
         actions.append(
-          this.#createButton(isExpanded ? cfg.Text.Collapse : cfg.Text.Edit, {
-            id: `${cfg.Ids.CastEditPrefix}${castIndex}`,
+          this.#createButton(cfg.Text.Edit, {
+            id: editBtnId,
             compact: true,
             disabled: isBusy,
             onClick: () => {
-              if (this.#expandedCastIndices.has(castIndex)) {
-                this.#expandedCastIndices.delete(castIndex);
-              } else {
-                this.#expandedCastIndices.add(castIndex);
-              }
-              this.#onRerender(`${cfg.Ids.CastEditPrefix}${castIndex}`);
-            },
-          }),
-          this.#createButton(cfg.Text.SaveToLibrary, {
-            id: `${cfg.Ids.CastSaveLibraryTogglePrefix}${castIndex}`,
-            compact: true,
-            disabled: isBusy,
-            onClick: () => {
-              if (this.#saveLibTargetKey === saveKey) {
-                this.#saveLibTargetKey = null;
-              } else {
-                this.#saveLibTargetKey = saveKey;
-                this.#saveLibLabel = member.name.trim();
-              }
-              this.#onRerender(`${cfg.Ids.CastSaveLibraryTogglePrefix}${castIndex}`);
+              this.#onEditCharacter({
+                kind: cfg.RoleCast,
+                index: castIndex,
+                isNew: false,
+                characterDraft: member,
+              });
             },
           }),
           this.#createButton(cfg.Text.Remove, {
@@ -1171,54 +1001,7 @@ export class BuilderCharactersSection {
             variant: cfg.Variant.Danger,
             disabled: isBusy,
             onClick: () => {
-              const [removedMember] = draft.cast.splice(castIndex, cfg.One);
-              if (removedMember !== undefined) {
-                this.#castRelSections.delete(removedMember);
-              }
-              const nextExpanded = new Set();
-              for (const existingIdx of this.#expandedCastIndices) {
-                if (existingIdx < castIndex) {
-                  nextExpanded.add(existingIdx);
-                } else if (existingIdx > castIndex) {
-                  nextExpanded.add(existingIdx - cfg.One);
-                }
-              }
-              this.#expandedCastIndices = nextExpanded;
-              const nextManual = new Set();
-              for (const existingIdx of this.#castSlugManual) {
-                if (existingIdx < castIndex) {
-                  nextManual.add(existingIdx);
-                } else if (existingIdx > castIndex) {
-                  nextManual.add(existingIdx - cfg.One);
-                }
-              }
-              this.#castSlugManual = nextManual;
-              const nextLoreDrafts = new Map();
-              for (const [entryIdx, entryDraft] of this.#castLoreDrafts.entries()) {
-                if (entryIdx < castIndex) {
-                  nextLoreDrafts.set(entryIdx, entryDraft);
-                } else if (entryIdx > castIndex) {
-                  nextLoreDrafts.set(entryIdx - cfg.One, entryDraft);
-                }
-              }
-              this.#castLoreDrafts = nextLoreDrafts;
-              const castSavePrefix = `${cfg.RoleCast}${cfg.Hyphen}`;
-              if (this.#saveLibTargetKey === saveKey) {
-                this.#saveLibTargetKey = null;
-              } else if (
-                typeof this.#saveLibTargetKey === cfg.ValueType.String &&
-                this.#saveLibTargetKey.startsWith(castSavePrefix)
-              ) {
-                const targetIdx = Number.parseInt(
-                  this.#saveLibTargetKey.slice(castSavePrefix.length),
-                  limits.DecimalRadix,
-                );
-                if (Number.isInteger(targetIdx) && targetIdx > castIndex) {
-                  this.#saveLibTargetKey = `${castSavePrefix}${targetIdx - cfg.One}`;
-                }
-              }
-              this.#openKeys = this.#reindexGroupKeySet(this.#openKeys, castIndex);
-              this.#initializedGroupKeys = this.#reindexGroupKeySet(this.#initializedGroupKeys, castIndex);
+              draft.cast.splice(castIndex, cfg.One);
               this.#onDraftMutated();
               this.#onRerender();
             },
@@ -1226,430 +1009,6 @@ export class BuilderCharactersSection {
         );
         cardHeader.append(identity, actions);
         memberCard.append(cardHeader);
-
-        if (this.#saveLibTargetKey === saveKey) {
-          this.#renderSaveToLibraryForm(memberCard, {
-            targetKey: saveKey,
-            role: cfg.RoleCast,
-            character: member,
-            disabled: isBusy,
-          });
-        }
-
-        if (isExpanded) {
-          const idGrid = this.#documentRef.createElement(cfg.Tag.Div);
-          idGrid.className = cfg.Css.GridTwo;
-
-          /**
-           * @returns {void}
-           */
-          const syncCardTitle = () => {
-            const nextDisplayName = member.name.trim() || cfg.Text.UnnamedCharacter;
-            const nextSlugText = member.slug.trim();
-            titleEl.textContent = nextSlugText.length > cfg.Zero
-              ? `${nextDisplayName} (${cfg.AtPrefix}${nextSlugText})`
-              : nextDisplayName;
-          };
-
-          const slugInput = this.#createTextControl({
-            id: `${cfg.Ids.CastSlugPrefix}${castIndex}`,
-            value: member.slug,
-            disabled: isBusy,
-            required: true,
-            maxLength: limits.MaxSlugLength,
-            placeholder: cfg.Text.SlugPlaceholder,
-            onInput: (nextSlug) => {
-              this.#castSlugManual.add(castIndex);
-              member.slug = nextSlug;
-              syncCardTitle();
-              this.#onDraftMutated();
-            },
-          });
-          const nameInput = this.#createTextControl({
-            id: `${cfg.Ids.CastNamePrefix}${castIndex}`,
-            value: member.name,
-            disabled: isBusy,
-            required: true,
-            maxLength: limits.MaxNameLength,
-            placeholder: cfg.Text.NamePlaceholder,
-            onInput: (nextName) => {
-              member.name = nextName;
-              if (!this.#castSlugManual.has(castIndex)) {
-                const takenSlugs = this.#collectTakenSlugs(draft, castIndex);
-                member.slug = BuilderDraftState.deduplicateSlug(nextName, takenSlugs);
-                slugInput.value = member.slug;
-              }
-              syncCardTitle();
-              this.#onDraftMutated();
-            },
-          });
-          idGrid.append(
-            this.#createField(cfg.Text.NameLabel, nameInput, { required: true }),
-            this.#createField(cfg.Text.SlugLabel, slugInput, { required: true }),
-          );
-          memberCard.append(idGrid);
-
-          const metaGrid = this.#documentRef.createElement(cfg.Tag.Div);
-          metaGrid.className = cfg.Css.GridTwo;
-          metaGrid.append(
-            this.#createField(
-              cfg.Text.AliasesLabel,
-              this.#createTextControl({
-                id: `${cfg.Ids.CastAliasesPrefix}${castIndex}`,
-                value: member.aliasesText,
-                disabled: isBusy,
-                placeholder: cfg.Text.AliasesPlaceholder,
-                onInput: (nextVal) => {
-                  member.aliasesText = nextVal;
-                  this.#onDraftMutated();
-                },
-              }),
-            ),
-            this.#createField(
-              cfg.Text.TierLabel,
-              this.#createSelect({
-                id: `${cfg.Ids.CastTierPrefix}${castIndex}`,
-                value: member.tier,
-                options: BuilderDraftState.TierOptions,
-                disabled: isBusy,
-                onChange: (nextTier) => {
-                  member.tier = nextTier;
-                  tierBadge.textContent = nextTier;
-                  this.#onDraftMutated();
-                },
-              }),
-            ),
-            this.#createField(
-              cfg.Text.AvatarTokenLabel,
-              this.#createSelect({
-                id: `${cfg.Ids.CastAvatarTokenPrefix}${castIndex}`,
-                value: BuilderDraftState.ValidAvatarTokens.has(member.avatarToken)
-                  ? member.avatarToken
-                  : cfg.DefaultAvatarToken,
-                options: BuilderDraftState.AvatarTokens,
-                disabled: isBusy,
-                onChange: (nextToken) => {
-                  member.avatarToken = nextToken;
-                  this.#onDraftMutated();
-                  this.#onRerender(`${cfg.Ids.CastAvatarTokenPrefix}${castIndex}`);
-                },
-              }),
-            ),
-            this.#createField(
-              cfg.Text.AvatarInitialsLabel,
-              this.#createTextControl({
-                id: `${cfg.Ids.CastAvatarInitialsPrefix}${castIndex}`,
-                value: member.avatarInitials,
-                disabled: isBusy,
-                maxLength: limits.MaxInitialsLength,
-                placeholder: cfg.Text.AvatarInitialsPlaceholder,
-                onInput: (nextInitials) => {
-                  member.avatarInitials = nextInitials;
-                  this.#onDraftMutated();
-                },
-              }),
-            ),
-          );
-          memberCard.append(
-            metaGrid,
-            this.#createCheckboxRow({
-              id: `${cfg.Ids.CastPresentPrefix}${castIndex}`,
-              label: cfg.Text.PresentLabel,
-              checked: member.present !== false,
-              disabled: isBusy,
-              onChange: (checked) => {
-                member.present = checked;
-                presentBadge.textContent = checked ? cfg.Text.PresentTag : cfg.Text.OffstageTag;
-                this.#onDraftMutated();
-              },
-            }),
-          );
-
-          this.#renderCardGroups(memberCard, {
-            draft,
-            character: member,
-            isPlayer: false,
-            idPrefix: `${cfg.Ids.CastCardFieldPrefix}${castIndex}${cfg.Hyphen}`,
-            regenPrefix: `${cfg.Ids.CastRegenPrefix}${castIndex}${cfg.Hyphen}`,
-            groupPrefix: `${cfg.Ids.CastGroupPrefix}${castIndex}${cfg.Hyphen}`,
-            actionScope: `${cfg.RoleCast}${cfg.Hyphen}${castIndex}`,
-            disabled: isBusy,
-          });
-
-          const examplesGroup = this.#documentRef.createElement(cfg.Tag.Div);
-          examplesGroup.className = cfg.Css.FieldGroup;
-          const examplesHead = this.#documentRef.createElement(cfg.Tag.Div);
-          examplesHead.className = cfg.Css.ActionsSplit;
-          const examplesLabel = this.#documentRef.createElement(cfg.Tag.Span);
-          examplesLabel.className = cfg.Css.FieldLabel;
-          examplesLabel.textContent = cfg.Text.SpeechExamplesLabel;
-          const speechActionKey = `${cfg.RoleCast}${cfg.Hyphen}${castIndex}${cfg.Hyphen}${cfg.SpeechExampleField}`;
-          examplesHead.append(
-            examplesLabel,
-            this.#createButton(cfg.Text.Regen, {
-              id: `${cfg.Ids.CastRegenExamplePrefix}${castIndex}`,
-              compact: true,
-              disabled: isBusy,
-              busy: this.#busyActionKey === speechActionKey,
-              busyLabel: cfg.Text.Regenerating,
-              onClick: () => {
-                void this.#regenerateField(draft, member, {
-                  isPlayer: false,
-                  fieldName: cfg.SpeechExampleField,
-                  actionKey: speechActionKey,
-                  focusId: `${cfg.Ids.CastRegenExamplePrefix}${castIndex}`,
-                });
-              },
-            }),
-          );
-          examplesGroup.append(examplesHead);
-
-          for (let exIdx = cfg.Zero; exIdx < member.speechExamples.length; exIdx += cfg.One) {
-            const exRow = this.#documentRef.createElement(cfg.Tag.Div);
-            exRow.className = cfg.Css.HookRow;
-            exRow.append(
-              this.#createTextControl({
-                id: `${cfg.Ids.CastExampleInputPrefix}${castIndex}${cfg.Hyphen}${exIdx}`,
-                value: member.speechExamples[exIdx],
-                disabled: isBusy,
-                placeholder: cfg.Text.SpeechExamplePlaceholder,
-                onInput: (nextVal) => {
-                  member.speechExamples[exIdx] = nextVal;
-                  this.#onDraftMutated();
-                },
-              }),
-              this.#createButton(cfg.Text.Remove, {
-                id: `${cfg.Ids.CastExampleRemovePrefix}${castIndex}${cfg.Hyphen}${exIdx}`,
-                variant: cfg.Variant.Danger,
-                disabled: isBusy,
-                onClick: () => {
-                  member.speechExamples.splice(exIdx, cfg.One);
-                  this.#onDraftMutated();
-                  this.#onRerender();
-                },
-              }),
-            );
-            examplesGroup.append(exRow);
-          }
-          examplesGroup.append(
-            this.#createButton(cfg.Text.AddExample, {
-              id: `${cfg.Ids.CastExampleAddPrefix}${castIndex}`,
-              compact: true,
-              disabled: isBusy,
-              onClick: () => {
-                member.speechExamples.push(cfg.Empty);
-                this.#onDraftMutated();
-                this.#onRerender(
-                  `${cfg.Ids.CastExampleInputPrefix}${castIndex}${cfg.Hyphen}${member.speechExamples.length - cfg.One}`,
-                );
-              },
-            }),
-          );
-          memberCard.append(examplesGroup);
-
-          const loreGroup = this.#documentRef.createElement(cfg.Tag.Div);
-          loreGroup.className = cfg.Css.FieldGroup;
-          const loreTitle = this.#documentRef.createElement(cfg.Tag.Span);
-          loreTitle.className = cfg.Css.FieldLabel;
-          loreTitle.textContent = `${cfg.Text.LorebookLabel} (${member.lorebookEntries.length})`;
-          loreGroup.append(loreTitle);
-
-          if (member.lorebookEntries.length > cfg.Zero) {
-            const loreList = this.#documentRef.createElement(cfg.Tag.Div);
-            loreList.id = `${cfg.Ids.CastLoreListPrefix}${castIndex}`;
-            loreList.className = cfg.Css.CardList;
-            for (let loreIdx = cfg.Zero; loreIdx < member.lorebookEntries.length; loreIdx += cfg.One) {
-              const loreItem = member.lorebookEntries[loreIdx];
-              const loreRow = this.#documentRef.createElement(cfg.Tag.Div);
-              loreRow.className = cfg.Css.HookRow;
-              const loreCopy = this.#documentRef.createElement(cfg.Tag.Span);
-              loreCopy.className = cfg.Css.Copy;
-              if (loreItem.kind === BuilderDraftState.LorebookKind.Knowledge) {
-                const trimmedTopic = typeof loreItem.about === cfg.ValueType.String ? loreItem.about.trim() : cfg.Empty;
-                loreCopy.textContent = trimmedTopic.length > cfg.Zero
-                  ? `${cfg.Text.LorebookKnowledgePrefix}${trimmedTopic}${cfg.ColonSpace}${loreItem.text}`
-                  : `${cfg.Text.LorebookKnowledgeLabel}${cfg.ColonSpace}${loreItem.text}`;
-              } else {
-                const prefix = `${cfg.BracketOpen}${loreItem.kind}${cfg.BracketCloseSpace}`;
-                loreCopy.textContent = `${prefix}${loreItem.text}`;
-              }
-              const removeLoreBtn = this.#createButton(cfg.Text.Remove, {
-                id: `${cfg.Ids.CastLoreRemovePrefix}${castIndex}${cfg.Hyphen}${loreIdx}`,
-                variant: cfg.Variant.Danger,
-                disabled: isBusy,
-                onClick: () => {
-                  member.lorebookEntries.splice(loreIdx, cfg.One);
-                  this.#onDraftMutated();
-                  this.#onRerender();
-                },
-              });
-              loreRow.append(loreCopy, removeLoreBtn);
-              loreList.append(loreRow);
-            }
-            loreGroup.append(loreList);
-          }
-
-          if (!this.#castLoreDrafts.has(castIndex)) {
-            this.#castLoreDrafts.set(castIndex, {
-              kind: BuilderDraftState.LorebookKind.Status,
-              about: cfg.Empty,
-              text: cfg.Empty,
-            });
-          }
-          const loreDraft = this.#castLoreDrafts.get(castIndex);
-
-          const loreGrid = this.#documentRef.createElement(cfg.Tag.Div);
-          loreGrid.className = cfg.Css.GridTwo;
-          loreGrid.append(
-            this.#createField(
-              cfg.Text.LorebookKindLabel,
-              this.#createSelect({
-                id: `${cfg.Ids.CastLoreKindPrefix}${castIndex}`,
-                value: loreDraft.kind,
-                options: BuilderDraftState.LorebookKinds,
-                disabled: isBusy,
-                onChange: (nextKind) => {
-                  loreDraft.kind = nextKind;
-                  if (nextKind !== BuilderDraftState.LorebookKind.Knowledge) {
-                    loreDraft.about = cfg.Empty;
-                  }
-                  this.#onRerender(`${cfg.Ids.CastLoreKindPrefix}${castIndex}`);
-                },
-              }),
-            ),
-          );
-          if (loreDraft.kind === BuilderDraftState.LorebookKind.Knowledge) {
-            loreGrid.append(
-              this.#createField(
-                cfg.Text.LorebookTopicLabel,
-                this.#createTextControl({
-                  id: `${cfg.Ids.CastLoreAboutPrefix}${castIndex}`,
-                  value: loreDraft.about,
-                  disabled: isBusy,
-                  required: false,
-                  maxLength: limits.MaxLorebookAboutLength,
-                  placeholder: cfg.Text.LorebookTopicPlaceholder,
-                  onInput: (nextAbout) => {
-                    loreDraft.about = nextAbout;
-                  },
-                }),
-                { required: false },
-              ),
-            );
-          }
-          loreGroup.append(loreGrid);
-
-          const loreAddRow = this.#documentRef.createElement(cfg.Tag.Div);
-          loreAddRow.className = cfg.Css.HookRow;
-          loreAddRow.append(
-            this.#createTextControl({
-              id: `${cfg.Ids.CastLoreTextPrefix}${castIndex}`,
-              value: loreDraft.text,
-              disabled: isBusy,
-              placeholder: cfg.Text.LorebookTextPlaceholder,
-              onInput: (nextText) => {
-                loreDraft.text = nextText;
-              },
-            }),
-            this.#createButton(cfg.Text.AddLorebookEntry, {
-              id: `${cfg.Ids.CastLoreAddPrefix}${castIndex}`,
-              compact: true,
-              disabled: isBusy,
-              onClick: () => {
-                const cleanText = loreDraft.text.trim();
-                if (cleanText.length === cfg.Zero) {
-                  this.#onAlert(cfg.Errors.LorebookTextRequired, cfg.BannerLevel.Danger);
-                  this.#onRerender(`${cfg.Ids.CastLoreTextPrefix}${castIndex}`);
-                  return;
-                }
-                if (
-                  Array.from(cleanText).length > limits.MaxLorebookTextLength ||
-                  cfg.LorebookPatternSingleLine.test(cleanText)
-                ) {
-                  this.#onAlert(cfg.Errors.LorebookTextInvalid, cfg.BannerLevel.Danger);
-                  this.#onRerender(`${cfg.Ids.CastLoreTextPrefix}${castIndex}`);
-                  return;
-                }
-                let cleanAbout = null;
-                if (loreDraft.kind === BuilderDraftState.LorebookKind.Knowledge) {
-                  const trimmedAbout = loreDraft.about.trim();
-                  if (trimmedAbout.length > cfg.Zero) {
-                    if (
-                      Array.from(trimmedAbout).length > limits.MaxLorebookAboutLength ||
-                      cfg.LorebookPatternSingleLine.test(trimmedAbout)
-                    ) {
-                      this.#onAlert(cfg.Errors.LorebookAboutInvalid, cfg.BannerLevel.Danger);
-                      this.#onRerender(`${cfg.Ids.CastLoreAboutPrefix}${castIndex}`);
-                      return;
-                    }
-                    if (!cfg.NameCharPattern.test(trimmedAbout)) {
-                      this.#onAlert(cfg.Errors.LorebookAboutNeedsName, cfg.BannerLevel.Danger);
-                      this.#onRerender(`${cfg.Ids.CastLoreAboutPrefix}${castIndex}`);
-                      return;
-                    }
-                    cleanAbout = trimmedAbout;
-                  }
-                } else if (
-                  loreDraft.kind === BuilderDraftState.LorebookKind.Status &&
-                  member.lorebookEntries.some((entry) => entry.kind === BuilderDraftState.LorebookKind.Status)
-                ) {
-                  this.#onAlert(cfg.Errors.LorebookDuplicateStatus, cfg.BannerLevel.Danger);
-                  this.#onRerender(`${cfg.Ids.CastLoreKindPrefix}${castIndex}`);
-                  return;
-                }
-                member.lorebookEntries.push({
-                  kind: loreDraft.kind,
-                  about: cleanAbout,
-                  text: cleanText,
-                });
-                loreDraft.about = cfg.Empty;
-                loreDraft.text = cfg.Empty;
-                this.#onDraftMutated();
-                this.#onRerender(`${cfg.Ids.CastLoreTextPrefix}${castIndex}`);
-              },
-            }),
-          );
-          loreGroup.append(loreAddRow);
-          memberCard.append(loreGroup);
-
-          if (!Array.isArray(member.presetRelationships)) {
-            member.presetRelationships = [];
-          }
-          const activeCastSet = new Set(draft.cast);
-          for (const cachedMember of this.#castRelSections.keys()) {
-            if (!activeCastSet.has(cachedMember)) {
-              this.#castRelSections.delete(cachedMember);
-            }
-          }
-          const relIdentifier = `${cfg.Ids.CastRelSectionPrefix}${castIndex}`;
-          let relSection = this.#castRelSections.get(member);
-          if (relSection === undefined) {
-            relSection = new RelationshipsSection({
-              documentRef: this.#documentRef,
-              mode: RelationshipsSection.AdapterMode.Draft,
-              sectionId: relIdentifier,
-              idPrefix: relIdentifier,
-              collapsible: false,
-              disabled: isBusy,
-              presetRelationships: member.presetRelationships,
-              onChange: (nextPresets) => {
-                member.presetRelationships = BuilderDraftState.normalizePresetRelationships(nextPresets);
-                this.#onDraftMutated();
-                this.#onRerender();
-              },
-              requestRender: (focusId) => {
-                this.#onRerender(focusId);
-              },
-            });
-            this.#castRelSections.set(member, relSection);
-          } else {
-            relSection.setIdentifiers({ sectionId: relIdentifier, idPrefix: relIdentifier });
-            relSection.setPresetRelationships(member.presetRelationships);
-            relSection.setDisabled(isBusy);
-          }
-          memberCard.append(relSection.build());
-        }
-
         castList.append(memberCard);
       }
       topCard.append(castList);
@@ -1657,6 +1016,60 @@ export class BuilderCharactersSection {
 
     stack.append(topCard);
     container.replaceChildren(stack);
+  }
+
+  /**
+   * @param {Record<string, unknown>} character
+   * @param {{isPlayer: boolean}} options
+   * @returns {string}
+   */
+  #buildSummaryLine(character, { isPlayer }) {
+    const cfg = BuilderCharactersSection.Settings;
+    const parts = [];
+    const card = character.card !== null && typeof character.card === cfg.ValueType.Object
+      ? character.card
+      : {};
+    const ageText = typeof card.age === cfg.ValueType.String ? card.age.trim() : cfg.Empty;
+    if (ageText.length > cfg.Zero) {
+      parts.push(ageText);
+    }
+    const rawTraits = typeof card.traits === cfg.ValueType.String ? card.traits.trim() : cfg.Empty;
+    const rawPersonality = typeof card.personalitySummary === cfg.ValueType.String
+      ? card.personalitySummary.trim()
+      : cfg.Empty;
+    const snippetSource = rawTraits.length > cfg.Zero ? rawTraits : rawPersonality;
+    if (snippetSource.length > cfg.Zero) {
+      const chars = Array.from(snippetSource);
+      const snippet = chars.length > cfg.SnippetMaxChars
+        ? `${chars.slice(cfg.Zero, cfg.SnippetMaxChars).join(cfg.Empty).trim()}${cfg.Ellipsis}`
+        : snippetSource;
+      parts.push(snippet);
+    }
+    if (!isPlayer) {
+      const loreCount = Array.isArray(character.lorebookEntries) ? character.lorebookEntries.length : cfg.Zero;
+      const relCount = Array.isArray(character.presetRelationships) ? character.presetRelationships.length : cfg.Zero;
+      parts.push(`${loreCount}${cfg.Text.LoreCountSuffix}`);
+      parts.push(`${relCount}${cfg.Text.RelsCountSuffix}`);
+    }
+    return parts.join(cfg.DotSep);
+  }
+
+  /**
+   * @param {ReadonlyArray<{message: string}>} cardErrors
+   * @returns {HTMLElement | null}
+   */
+  #buildValidationBadge(cardErrors) {
+    const cfg = BuilderCharactersSection.Settings;
+    if (cardErrors.length === cfg.Zero) {
+      return null;
+    }
+    const badge = this.#documentRef.createElement(cfg.Tag.Span);
+    badge.className = cfg.Css.TagPillDanger;
+    badge.textContent = cardErrors.length === cfg.One
+      ? `${cardErrors.length}${cfg.Text.IssueSingularSuffix}`
+      : `${cardErrors.length}${cfg.Text.IssuePluralSuffix}`;
+    badge.title = cardErrors[cfg.Zero].message;
+    return badge;
   }
 
   /**
@@ -1682,6 +1095,9 @@ export class BuilderCharactersSection {
       : BuilderDraftState.deduplicateSlug(rawSlug, takenSlugs);
     base.aliasesText = Array.isArray(templateData?.aliases)
       ? templateData.aliases.filter((aliasVal) => typeof aliasVal === cfg.ValueType.String).join(cfg.CommaSpace)
+      : cfg.Empty;
+    base.knowledgeDomainsText = Array.isArray(templateData?.knowledgeDomains)
+      ? templateData.knowledgeDomains.filter((domainVal) => typeof domainVal === cfg.ValueType.String).join(cfg.CommaSpace)
       : cfg.Empty;
     if (BuilderDraftState.ValidAvatarTokens.has(templateData?.avatarToken)) {
       base.avatarToken = templateData.avatarToken;
@@ -1952,289 +1368,6 @@ export class BuilderCharactersSection {
   }
 
   /**
-   * @param {HTMLElement} parent
-   * @param {{targetKey: string, role: string, character: Record<string, unknown>, disabled: boolean}} config
-   * @returns {void}
-   */
-  #renderSaveToLibraryForm(parent, { targetKey, role, character, disabled }) {
-    const cfg = BuilderCharactersSection.Settings;
-    const formBox = this.#documentRef.createElement(cfg.Tag.Div);
-    formBox.className = cfg.Css.SaveForm;
-
-    const labelInput = this.#createTextControl({
-      id: `${cfg.Ids.SaveLibLabelPrefix}${targetKey}`,
-      value: this.#saveLibLabel,
-      disabled,
-      required: true,
-      placeholder: cfg.Text.LibraryLabelPlaceholder,
-      onInput: (nextVal) => {
-        this.#saveLibLabel = nextVal;
-      },
-    });
-    formBox.append(this.#createField(cfg.Text.LibraryLabelField, labelInput, { required: true }));
-
-    const actionRow = this.#documentRef.createElement(cfg.Tag.Div);
-    actionRow.className = cfg.Css.ActionsEnd;
-    actionRow.append(
-      this.#createButton(cfg.Text.Cancel, {
-        id: `${cfg.Ids.SaveLibCancelPrefix}${targetKey}`,
-        compact: true,
-        disabled,
-        onClick: () => {
-          this.#saveLibTargetKey = null;
-          this.#onRerender();
-        },
-      }),
-      this.#createButton(cfg.Text.Save, {
-        id: `${cfg.Ids.SaveLibSubmitPrefix}${targetKey}`,
-        variant: cfg.Variant.Primary,
-        compact: true,
-        disabled,
-        busy: this.#savingLib,
-        busyLabel: cfg.Text.Saving,
-        onClick: async () => {
-          if (this.#savingLib) {
-            return;
-          }
-          const cleanLabel = this.#saveLibLabel.trim();
-          if (cleanLabel.length === cfg.Zero) {
-            this.#onAlert(cfg.Errors.SaveLabelRequired, cfg.BannerLevel.Danger);
-            this.#onRerender(`${cfg.Ids.SaveLibLabelPrefix}${targetKey}`);
-            return;
-          }
-          const cleanName = character.name.trim();
-          if (cleanName.length === cfg.Zero) {
-            this.#onAlert(cfg.Errors.SaveNameRequired, cfg.BannerLevel.Danger);
-            return;
-          }
-          const gen = ++this.#generation;
-          this.#abortController(this.#saveLibAbort);
-          const controller = new AbortController();
-          this.#saveLibAbort = controller;
-          this.#savingLib = true;
-          this.#onRerender();
-
-          try {
-            const payload = {
-              role,
-              label: cleanLabel,
-              name: cleanName,
-              slug: character.slug.trim().length > cfg.Zero
-                ? character.slug.trim()
-                : BuilderDraftState.normalizeSlug(cleanName),
-              aliases: BuilderDraftState.parseAliases(character.aliasesText),
-              tier: role === cfg.RolePlayer
-                ? BuilderDraftState.Tier.Main
-                : (character.tier === BuilderDraftState.Tier.Recurring
-                  ? BuilderDraftState.Tier.Recurring
-                  : BuilderDraftState.Tier.Main),
-              card: BuilderDraftState.buildCardPayload(character.card, character.speechExamples),
-            };
-            if (BuilderDraftState.ValidAvatarTokens.has(character.avatarToken)) {
-              payload.avatarToken = character.avatarToken;
-            }
-            const cleanInitials = typeof character.avatarInitials === cfg.ValueType.String
-              ? character.avatarInitials.trim()
-              : cfg.Empty;
-            if (cleanInitials.length > cfg.Zero) {
-              payload.avatarInitials = cleanInitials;
-            }
-            if (role === cfg.RoleCast && Array.isArray(character.lorebookEntries)) {
-              payload.lorebookEntries = BuilderDraftState.mapLorebookEntries(character.lorebookEntries);
-            }
-            if (role === cfg.RoleCast && Array.isArray(character.presetRelationships)) {
-              payload.presetRelationships = BuilderDraftState.mapPresetRelationships(
-                character.presetRelationships,
-              );
-            }
-            await this.#api.createCharacterTemplate(payload, { signal: controller.signal });
-            if (gen !== this.#generation || !this.#isOpenCheck()) {
-              return;
-            }
-            this.#savingLib = false;
-            this.#saveLibTargetKey = null;
-            this.#onAlert(cfg.Text.SavedToLibrarySuccess, cfg.BannerLevel.Success);
-            this.#onRerender();
-          } catch (saveError) {
-            if (gen !== this.#generation || !this.#isOpenCheck()) {
-              return;
-            }
-            this.#savingLib = false;
-            if (saveError instanceof Error && saveError.name === cfg.AbortErrorName) {
-              return;
-            }
-            this.#onAlert(ErrorText.of(saveError), cfg.BannerLevel.Danger);
-            this.#onRerender();
-          } finally {
-            if (this.#saveLibAbort === controller) {
-              this.#saveLibAbort = null;
-            }
-          }
-        },
-      }),
-    );
-    formBox.append(actionRow);
-    parent.append(formBox);
-  }
-
-  /**
-   * @param {HTMLElement} parent
-   * @param {{draft: Record<string, unknown>, character: Record<string, unknown>, isPlayer: boolean, idPrefix: string, regenPrefix: string, groupPrefix: string, actionScope: string, disabled: boolean}} config
-   * @returns {void}
-   */
-  #renderCardGroups(
-    parent,
-    { draft, character, isPlayer, idPrefix, regenPrefix, groupPrefix, actionScope, disabled },
-  ) {
-    const cfg = BuilderCharactersSection.Settings;
-    const groupsWrap = this.#documentRef.createElement(cfg.Tag.Div);
-    groupsWrap.className = cfg.Css.CardGroups;
-
-    for (const groupDef of BuilderDraftState.CardGroups) {
-      const visibleFields = isPlayer
-        ? groupDef.fields.filter((fieldDef) => fieldDef.inPlayer)
-        : groupDef.fields;
-      if (visibleFields.length === cfg.Zero) {
-        continue;
-      }
-      const sectionKey = `${groupPrefix}${groupDef.key}`;
-      if (
-        groupDef.key === BuilderDraftState.CardGroups[cfg.Zero].key &&
-        !this.#initializedGroupKeys.has(sectionKey)
-      ) {
-        this.#initializedGroupKeys.add(sectionKey);
-        this.#openKeys.add(sectionKey);
-      }
-      const collapsible = CollapsibleSection.build({
-        documentRef: this.#documentRef,
-        id: sectionKey,
-        key: sectionKey,
-        title: groupDef.title,
-        openKeys: this.#openKeys,
-      });
-
-      for (const fieldDef of visibleFields) {
-        const control = this.#createTextControl({
-          id: `${idPrefix}${fieldDef.name}`,
-          value: character.card[fieldDef.name] ?? cfg.Empty,
-          disabled,
-          multiline: !fieldDef.single,
-          rows: cfg.CompactRows,
-          onInput: (nextVal) => {
-            character.card[fieldDef.name] = nextVal;
-            this.#onDraftMutated();
-          },
-        });
-        const fieldRow = this.#documentRef.createElement(cfg.Tag.Div);
-        fieldRow.className = cfg.Css.FieldRow;
-        const actionKey = `${actionScope}${cfg.Hyphen}${fieldDef.name}`;
-        const regenBtn = this.#createButton(cfg.Text.Regen, {
-          id: `${regenPrefix}${fieldDef.name}`,
-          compact: true,
-          disabled,
-          busy: this.#busyActionKey === actionKey,
-          busyLabel: cfg.Text.Regenerating,
-          onClick: () => {
-            void this.#regenerateField(draft, character, {
-              isPlayer,
-              fieldName: fieldDef.name,
-              actionKey,
-              focusId: `${idPrefix}${fieldDef.name}`,
-            });
-          },
-        });
-        fieldRow.append(control, regenBtn);
-        const fieldGroup = this.#createField(fieldDef.label, fieldRow);
-        const labelEl = fieldGroup.querySelector(cfg.Tag.Label);
-        if (labelEl !== null) {
-          labelEl.setAttribute(cfg.Attr.For, control.id);
-        }
-        collapsible.content.append(fieldGroup);
-      }
-
-      groupsWrap.append(collapsible.details);
-    }
-
-    parent.append(groupsWrap);
-  }
-
-  /**
-   * @param {Record<string, unknown>} draft
-   * @param {Record<string, unknown>} targetCharacter
-   * @param {{isPlayer: boolean, fieldName: string, actionKey: string, focusId: string}} options
-   * @returns {Promise<void>}
-   */
-  async #regenerateField(draft, targetCharacter, { isPlayer, fieldName, actionKey, focusId }) {
-    const cfg = BuilderCharactersSection.Settings;
-    if (this.#busyActionKey !== null) {
-      return;
-    }
-    const gen = ++this.#generation;
-    this.#abortController(this.#aiAbort);
-    const controller = new AbortController();
-    this.#aiAbort = controller;
-    this.#busyActionKey = actionKey;
-    this.#onRerender(focusId);
-
-    try {
-      const modelOverride = draft.generatorModelOverride.trim();
-      const characterDraft = {
-        name: targetCharacter.name.trim(),
-        slug: targetCharacter.slug.trim(),
-        aliases: BuilderDraftState.parseAliases(targetCharacter.aliasesText),
-        tier: targetCharacter.tier,
-        card: BuilderDraftState.buildCardPayload(targetCharacter.card, targetCharacter.speechExamples),
-      };
-      const regenerated = await this.#api.regenerateCharacterField(
-        {
-          scenario: BuilderDraftState.buildScenarioContext(draft, {
-            includeSecretPremise: isPlayer,
-            includeProseSettings: false,
-          }),
-          player: isPlayer ? null : BuilderDraftState.buildPlayerContext(draft),
-          characterDraft,
-          fieldName,
-          guidance: cfg.Empty,
-          modelOverride: modelOverride.length > cfg.Zero ? modelOverride : null,
-        },
-        { signal: controller.signal },
-      );
-      if (gen !== this.#generation || !this.#isOpenCheck()) {
-        return;
-      }
-      const nextValue = typeof regenerated?.value === cfg.ValueType.String ? regenerated.value : cfg.Empty;
-      if (fieldName === cfg.SpeechExampleField) {
-        if (nextValue.length > cfg.Zero) {
-          if (targetCharacter.speechExamples.length === cfg.Zero) {
-            targetCharacter.speechExamples.push(nextValue);
-          } else {
-            targetCharacter.speechExamples[cfg.Zero] = nextValue;
-          }
-        }
-      } else {
-        targetCharacter.card[fieldName] = nextValue;
-      }
-      this.#busyActionKey = null;
-      this.#onDraftMutated();
-      this.#onRerender(focusId);
-    } catch (regenError) {
-      if (gen !== this.#generation || !this.#isOpenCheck()) {
-        return;
-      }
-      this.#busyActionKey = null;
-      if (regenError instanceof Error && regenError.name === cfg.AbortErrorName) {
-        return;
-      }
-      this.#onAlert(ErrorText.of(regenError), cfg.BannerLevel.Danger);
-      this.#onRerender(focusId);
-    } finally {
-      if (this.#aiAbort === controller) {
-        this.#aiAbort = null;
-      }
-    }
-  }
-
-  /**
    * @param {{name: string, avatarToken?: string, avatarInitials?: string, hasAvatar: boolean, templateId: string | null, avatarUpdatedAt: string | null, isPlayer: boolean}} config
    * @returns {HTMLElement}
    */
@@ -2249,17 +1382,7 @@ export class BuilderCharactersSection {
     const trimmedInitials = typeof avatarInitials === cfg.ValueType.String ? avatarInitials.trim() : cfg.Empty;
     const derivedInitials = trimmedInitials.length > cfg.Zero
       ? trimmedInitials.toUpperCase()
-      : (
-          typeof name === cfg.ValueType.String && name.trim().length > cfg.Zero
-            ? name
-              .trim()
-              .split(cfg.WhitespaceSplitPattern)
-              .slice(cfg.Zero, cfg.Two)
-              .map((part) => part[cfg.Zero])
-              .join(cfg.Empty)
-              .toUpperCase()
-            : cfg.DefaultInitials
-        );
+      : CharacterCardSchema.deriveInitials(name);
 
     /**
      * @returns {HTMLElement}
@@ -2292,43 +1415,17 @@ export class BuilderCharactersSection {
   }
 
   /**
-   * @param {Set<string>} keySet
-   * @param {number} removedIndex
-   * @returns {Set<string>}
-   */
-  #reindexGroupKeySet(keySet, removedIndex) {
-    const cfg = BuilderCharactersSection.Settings;
-    const limits = BuilderDraftState.Limits;
-    const nextSet = new Set();
-    for (const key of keySet) {
-      const match = cfg.CastGroupKeyPattern.exec(key);
-      if (match === null) {
-        nextSet.add(key);
-        continue;
-      }
-      const keyIdx = Number.parseInt(match[cfg.One], limits.DecimalRadix);
-      if (keyIdx < removedIndex) {
-        nextSet.add(key);
-      } else if (keyIdx > removedIndex) {
-        nextSet.add(`${cfg.Ids.CastGroupPrefix}${keyIdx - cfg.One}${cfg.Hyphen}${match[cfg.Two]}`);
-      }
-    }
-    return nextSet;
-  }
-
-  /**
    * @param {Record<string, unknown>} draft
-   * @param {number | null} excludeCastIndex
    * @returns {Set<string>}
    */
-  #collectTakenSlugs(draft, excludeCastIndex) {
+  #collectTakenSlugs(draft) {
     const cfg = BuilderCharactersSection.Settings;
     const taken = new Set();
     if (draft.playerIncluded && draft.player.slug.trim().length > cfg.Zero) {
       taken.add(draft.player.slug.trim());
     }
     for (let idx = cfg.Zero; idx < draft.cast.length; idx += cfg.One) {
-      if (idx !== excludeCastIndex && draft.cast[idx].slug.trim().length > cfg.Zero) {
+      if (draft.cast[idx].slug.trim().length > cfg.Zero) {
         taken.add(draft.cast[idx].slug.trim());
       }
     }
@@ -2398,117 +1495,77 @@ export class BuilderCharactersSection {
   }
 
   /**
-   * @param {{id: string, label: string, checked: boolean, disabled: boolean, onChange: (checked: boolean) => void}} config
-   * @returns {HTMLLabelElement}
-   */
-  #createCheckboxRow({ id, label, checked, disabled, onChange }) {
-    const cfg = BuilderCharactersSection.Settings;
-    const row = this.#documentRef.createElement(cfg.Tag.Label);
-    row.className = cfg.Css.CheckboxRow;
-    const checkbox = this.#documentRef.createElement(cfg.Tag.Input);
-    checkbox.id = id;
-    checkbox.type = cfg.InputType.Checkbox;
-    checkbox.checked = checked;
-    checkbox.disabled = disabled;
-    checkbox.addEventListener(cfg.Event.Change, () => {
-      onChange(checkbox.checked);
-    });
-    const textSpan = this.#documentRef.createElement(cfg.Tag.Span);
-    textSpan.textContent = label;
-    row.append(checkbox, textSpan);
-    return row;
-  }
-
-  /**
    * @param {string} labelText
-   * @param {HTMLElement} controlElement
-   * @param {{required?: boolean}} [options]
+   * @param {HTMLElement} controlEl
    * @returns {HTMLElement}
    */
-  #createField(labelText, controlElement, { required = false } = {}) {
+  #createField(labelText, controlEl) {
     const cfg = BuilderCharactersSection.Settings;
     const group = this.#documentRef.createElement(cfg.Tag.Div);
     group.className = cfg.Css.FieldGroup;
     const label = this.#documentRef.createElement(cfg.Tag.Label);
     label.className = cfg.Css.FieldLabel;
-    if (typeof controlElement.id === cfg.ValueType.String && controlElement.id.length > cfg.Zero) {
-      label.setAttribute(cfg.Attr.For, controlElement.id);
+    if (typeof controlEl.id === cfg.ValueType.String && controlEl.id.length > cfg.Zero) {
+      label.setAttribute(cfg.Attr.For, controlEl.id);
     }
     label.textContent = labelText;
-    if (required) {
-      const marker = this.#documentRef.createElement(cfg.Tag.Span);
-      marker.className = cfg.Css.RequiredMarker;
-      marker.setAttribute(cfg.Attr.AriaHidden, cfg.Attr.True);
-      marker.textContent = cfg.RequiredStar;
-      label.append(marker);
-    }
-    group.append(label, controlElement);
+    group.append(label, controlEl);
     return group;
   }
 
   /**
-   * @param {{id: string, value: string, disabled: boolean, placeholder?: string, required?: boolean, type?: string, rows?: number, maxLength?: number | null, multiline?: boolean, onInput: (value: string) => void}} options
+   * @param {{id: string, value: string, disabled?: boolean, type?: string, multiline?: boolean, rows?: number, placeholder?: string, onInput: (value: string) => void}} config
    * @returns {HTMLInputElement | HTMLTextAreaElement}
    */
   #createTextControl({
     id,
     value,
-    disabled,
-    placeholder = BuilderCharactersSection.Settings.Empty,
-    required = false,
+    disabled = false,
     type = BuilderCharactersSection.Settings.InputType.Text,
-    rows = BuilderCharactersSection.Settings.CompactRows,
-    maxLength = null,
     multiline = false,
+    rows = BuilderCharactersSection.Settings.CompactRows,
+    placeholder = BuilderCharactersSection.Settings.Empty,
     onInput,
   }) {
     const cfg = BuilderCharactersSection.Settings;
-    const control = this.#documentRef.createElement(multiline ? cfg.Tag.Textarea : cfg.Tag.Input);
-    control.id = id;
-    control.className = cfg.Css.FieldControl;
-    control.value = value;
-    control.disabled = disabled;
-    if (placeholder.length > cfg.Zero) {
-      control.placeholder = placeholder;
-    }
-    if (typeof maxLength === cfg.ValueType.Number && maxLength > cfg.Zero) {
-      control.maxLength = maxLength;
-    }
-    if (required) {
-      control.required = true;
-      control.setAttribute(cfg.Attr.AriaRequired, cfg.Attr.True);
-    }
-    if (multiline) {
-      control.rows = rows;
+    const el = this.#documentRef.createElement(multiline ? cfg.Tag.Textarea : cfg.Tag.Input);
+    el.id = id;
+    el.className = cfg.Css.FieldControl;
+    if (!multiline) {
+      el.type = type;
     } else {
-      control.type = type;
+      el.rows = rows;
     }
-    control.addEventListener(cfg.Event.Input, () => {
-      onInput(control.value);
+    if (placeholder.length > cfg.Zero) {
+      el.placeholder = placeholder;
+    }
+    el.value = value ?? cfg.Empty;
+    el.disabled = disabled;
+    el.addEventListener(cfg.Event.Input, () => {
+      onInput(el.value);
     });
-    return control;
+    return el;
   }
 
   /**
-   * @param {{id: string, value: string, options: ReadonlyArray<{value: string, label: string}>, disabled: boolean, onChange: (value: string) => void}} config
-   * @returns {HTMLSelectElement}
+   * @param {{id: string, label: string, checked: boolean, disabled?: boolean, onChange: (checked: boolean) => void}} config
+   * @returns {HTMLElement}
    */
-  #createSelect({ id, value, options, disabled, onChange }) {
+  #createCheckboxRow({ id, label, checked, disabled = false, onChange }) {
     const cfg = BuilderCharactersSection.Settings;
-    const select = this.#documentRef.createElement(cfg.Tag.Select);
-    select.id = id;
-    select.className = cfg.Css.FieldControl;
-    select.disabled = disabled;
-    for (const optionDef of options) {
-      const optionEl = this.#documentRef.createElement(cfg.Tag.Option);
-      optionEl.value = optionDef.value;
-      optionEl.textContent = optionDef.label;
-      select.append(optionEl);
-    }
-    select.value = value;
-    select.addEventListener(cfg.Event.Change, () => {
-      onChange(select.value);
+    const row = this.#documentRef.createElement(cfg.Tag.Label);
+    row.className = cfg.Css.CheckboxRow;
+    const input = this.#documentRef.createElement(cfg.Tag.Input);
+    input.id = id;
+    input.type = cfg.InputType.Checkbox;
+    input.checked = Boolean(checked);
+    input.disabled = disabled;
+    input.addEventListener(cfg.Event.Change, () => {
+      onChange(input.checked);
     });
-    return select;
+    const text = this.#documentRef.createElement(cfg.Tag.Span);
+    text.textContent = label;
+    row.append(input, text);
+    return row;
   }
 }

@@ -10,6 +10,7 @@ import { BuilderOpeningSection } from '../public/components/BuilderOpeningSectio
 import { BuilderScenarioSection } from '../public/components/BuilderScenarioSection.mjs';
 import { BuilderView } from '../public/components/BuilderView.mjs';
 import { BuilderWorldSection } from '../public/components/BuilderWorldSection.mjs';
+import { CharacterEditorView } from '../public/components/CharacterEditorView.mjs';
 import { ConfirmModal } from '../public/components/ConfirmModal.mjs';
 import { TimeOfDayOptions } from '../public/components/TimeOfDayOptions.mjs';
 import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
@@ -137,7 +138,6 @@ const Fixtures = Object.freeze({
   ClickEvent: 'click',
   InputEvent: 'input',
   ChangeEvent: 'change',
-  ToggleEvent: 'toggle',
   SubmitEvent: 'submit',
   AriaPressed: 'aria-pressed',
   AriaInvalid: 'aria-invalid',
@@ -164,9 +164,8 @@ const Fixtures = Object.freeze({
   InvalidCadenceText: 'bad-cadence',
   FreshUserTitle: 'Typed Before Draft List Landed',
   CastCustomName: 'Elena Vance',
-  CastCustomSlug: 'elena-vance',
+  CastCustomSlug: 'elena_vance',
   CastManualSlug: 'captain-elena',
-  CastLoreDraftText: 'Pending lore draft for second member',
   SaveErrorMessage: 'Temporary save failure',
   HtmlSnippets: Object.freeze({
     BuilderBtnMarkup: 'id="campaign-builder-btn" type="button" class="btn btn-secondary btn-compact" aria-pressed="false"',
@@ -244,6 +243,7 @@ const Fixtures = Object.freeze({
     BuilderView: '#builder-view',
     LibraryView: '#library-view',
     CampaignEditorView: '#campaign-editor-view',
+    CharacterEditorView: '#character-editor-view',
     WorkspaceGrid: '.workspace-grid',
     CampaignSelect: '#campaign-select',
     LoadMoreCampaignsBtn: '#load-more-campaigns-btn',
@@ -289,11 +289,8 @@ const Fixtures = Object.freeze({
     PlayerLibraryLoadMore: '#builder-library-load-more-player',
     PlayerAiToggle: '#builder-player-ai-toggle',
     GeneratePlayerBtn: '#builder-generate-player-btn',
-    PlayerName: '#builder-player-name',
-    PlayerRegenHair: '#builder-player-regen-hair',
-    PlayerSaveLibToggle: '#builder-player-save-library-toggle',
-    PlayerSaveLibLabel: '#builder-save-lib-label-player',
-    PlayerSaveLibSubmit: '#builder-save-lib-submit-player',
+    PlayerCard: '#builder-player-card',
+    PlayerEditBtn: '#builder-player-edit-btn',
     CastLibraryToggle: '#builder-cast-library-toggle',
     CastLibraryCrossRole: '#builder-library-cross-role-cast',
     CastAiToggle: '#builder-cast-ai-toggle',
@@ -301,25 +298,29 @@ const Fixtures = Object.freeze({
     CastAddBlankBtn: '#builder-cast-add-blank-btn',
     CastCardZero: '#builder-cast-card-0',
     CastCardOne: '#builder-cast-card-1',
-    CastNameZero: '#builder-cast-name-0',
-    CastSlugZero: '#builder-cast-slug-0',
-    CastSlugOne: '#builder-cast-slug-1',
+    CastEditZero: '#builder-cast-edit-0',
     CastRemoveZero: '#builder-cast-remove-0',
-    CastRegenFaceZero: '#builder-cast-regen-0-face',
-    CastSaveLibToggleZero: '#builder-cast-save-library-toggle-0',
-    CastSaveLibToggleOne: '#builder-cast-save-library-toggle-1',
-    CastSaveLibLabelZero: '#builder-save-lib-label-cast-0',
-    CastSaveLibSubmitZero: '#builder-save-lib-submit-cast-0',
-    CastLoreKindZero: '#builder-cast-lore-kind-0',
-    CastLoreAboutZero: '#builder-cast-lore-about-0',
-    CastLoreTextZero: '#builder-cast-lore-text-0',
-    CastLoreTextOne: '#builder-cast-lore-text-1',
-    CastLoreAddZero: '#builder-cast-lore-add-0',
-    CastLoreListZero: '#builder-cast-lore-list-0',
-    CastPresentZero: '#builder-cast-present-0',
-    CastGroupZeroAppearance: '#builder-cast-group-0-appearance',
-    CastGroupOnePersonality: '#builder-cast-group-1-personality',
-    CastGroupZeroPersonality: '#builder-cast-group-0-personality',
+    EditorNameInput: '#char-editor-name-input',
+    EditorSlugInput: '#char-editor-slug-input',
+    EditorPresentCheckbox: '#char-editor-present-checkbox',
+    EditorSaveBtn: '#char-editor-save-btn',
+    EditorCancelBtn: '#char-editor-cancel-btn',
+    EditorSectionBasics: '#char-editor-section-btn-basics',
+    EditorSectionLorebook: '#char-editor-section-btn-lorebook',
+    EditorSectionAppearance: '#char-editor-section-btn-appearance',
+    EditorSectionRole: '#char-editor-section-btn-role',
+    EditorRegenHair: '#char-regen-hair',
+    EditorRegenFace: '#char-regen-face',
+    EditorSaveLibToggle: '#char-save-library-toggle',
+    EditorSaveLibForm: '#char-save-library-form',
+    EditorSaveLibLabel: '#char-save-library-label',
+    EditorOpenLibBtn: '#char-open-library-btn',
+    EditorAddLoreBtn: '#char-editor-add-lorebook-btn',
+    EditorLoreKindOne: '#char-editor-lore-kind-1',
+    EditorLoreAboutOne: '#char-editor-lore-about-1',
+    EditorLoreTextOne: '#char-editor-lore-text-1',
+    EditorKnowledgeDomains: '#char-knowledge-domains-input',
+    SummaryErrorPill: '.builder-summary-error-pill',
     DraftResumePrefix: '#builder-draft-resume-',
     ItemTitleClass: '.item-title',
     ImgTag: 'img',
@@ -330,7 +331,6 @@ const Fixtures = Object.freeze({
     PickPlayerPrefix: '#builder-library-pick-player-',
     PickCastPrefix: '#builder-library-pick-cast-',
     CastCardTwo: '#builder-cast-card-2',
-    ItemCopyClass: '.item-copy',
   }),
   Http: Object.freeze({
     Get: 'GET',
@@ -1989,13 +1989,32 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       },
     };
 
-    const view = new BuilderView({
+    const editorContainer = root.querySelector(Fixtures.Selector.CharacterEditorView);
+    let view = null;
+    const charEditor = new CharacterEditorView({
+      container: editorContainer,
+      documentRef,
+      api: mockApi,
+      confirmModal,
+      onSaved: (savedDraft, meta) => {
+        view.applyEditedCharacter(meta.draftTarget, savedDraft);
+      },
+      onCancel: () => {},
+    });
+
+    view = new BuilderView({
       container,
       documentRef,
       storage: null,
       api: mockApi,
       confirmModal,
       getCatalog: () => mockCatalog,
+      onEditCharacter: (editorPayload) => {
+        charEditor.open({
+          sourceMode: CharacterEditorView.Mode.Builder,
+          ...editorPayload,
+        });
+      },
       autoSaveDebounceMs: Fixtures.TimeoutMs,
       searchDebounceMs: Fixtures.FastDebounceMs,
     });
@@ -2066,30 +2085,39 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       assert.equal(listCharCalls[Fixtures.Two].role, null);
 
       container.querySelector(`${Fixtures.Selector.PickPlayerPrefix}${Fixtures.PlayerTemplateId}`).click();
-      await waitUntil(() => container.querySelector(Fixtures.Selector.PlayerName)?.value === Fixtures.PlayerTemplateName);
-      assert.equal(container.querySelectorAll(Fixtures.Selector.ImgTag).length, Fixtures.One);
+      await waitUntil(
+        () => container.querySelector(Fixtures.Selector.PlayerCard)?.textContent.includes(Fixtures.PlayerTemplateName),
+      );
+      assert.equal(container.querySelector(Fixtures.Selector.PlayerCard).querySelectorAll(Fixtures.Selector.ImgTag).length, Fixtures.One);
 
-      container.querySelector(Fixtures.Selector.PlayerRegenHair).click();
+      container.querySelector(Fixtures.Selector.PlayerEditBtn).click();
+      editorContainer.querySelector(Fixtures.Selector.EditorSectionAppearance).click();
+      editorContainer.querySelector(Fixtures.Selector.EditorRegenHair).click();
       await waitUntil(() => regenFieldCalls.length === Fixtures.One);
       assert.equal(regenFieldCalls[Fixtures.Zero].scenario.secretPremise, Fixtures.SecretPremise);
       assert.equal(Object.hasOwn(regenFieldCalls[Fixtures.Zero].scenario, Fixtures.FieldProseSample), false);
       assert.equal(regenFieldCalls[Fixtures.Zero].modelOverride, Fixtures.ModelOverride);
 
-      container.querySelector(Fixtures.Selector.PlayerSaveLibToggle).click();
-      const savePlayerLabel = container.querySelector(Fixtures.Selector.PlayerSaveLibLabel);
+      editorContainer.querySelector(Fixtures.Selector.EditorSectionBasics).click();
+      editorContainer.querySelector(Fixtures.Selector.EditorSaveLibToggle).click();
+      const savePlayerLabel = editorContainer.querySelector(Fixtures.Selector.EditorSaveLibLabel);
       savePlayerLabel.value = Fixtures.PlayerLibrarySaveLabel;
       savePlayerLabel.dispatchEvent({ type: Fixtures.InputEvent, target: savePlayerLabel });
-      container.querySelector(Fixtures.Selector.PlayerSaveLibSubmit).click();
+      const playerSaveLibForm = editorContainer.querySelector(Fixtures.Selector.EditorSaveLibForm);
+      playerSaveLibForm.dispatchEvent({ type: Fixtures.SubmitEvent, target: playerSaveLibForm, preventDefault: () => {} });
       await waitUntil(() => createdTemplates.length === Fixtures.One);
       assert.equal(createdTemplates[Fixtures.Zero].role, Fixtures.RolePlayer);
+      assert.equal(createdTemplates[Fixtures.Zero].slug, Fixtures.PlayerTemplateSlug);
+      assert.deepEqual(createdTemplates[Fixtures.Zero].knowledgeDomains, []);
       assert.equal(Object.hasOwn(createdTemplates[Fixtures.Zero], Fixtures.FieldLorebookEntries), false);
+      charEditor.close();
 
       container.querySelector(Fixtures.Selector.PlayerAiToggle).click();
       container.querySelector(Fixtures.Selector.GeneratePlayerBtn).click();
       await waitUntil(() => genPlayerCalls.length === Fixtures.One);
       assert.equal(genPlayerCalls[Fixtures.Zero].scenario.secretPremise, Fixtures.SecretPremise);
       assert.equal(Object.hasOwn(genPlayerCalls[Fixtures.Zero].scenario, Fixtures.FieldProseSample), false);
-      assert.equal(container.querySelectorAll(Fixtures.Selector.ImgTag).length, Fixtures.Zero);
+      assert.equal(container.querySelector(Fixtures.Selector.PlayerCard).querySelectorAll(Fixtures.Selector.ImgTag).length, Fixtures.Zero);
 
       container.querySelector(Fixtures.Selector.SectionCastBtn).click();
       container.querySelector(Fixtures.Selector.CastLibraryToggle).click();
@@ -2102,7 +2130,7 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
 
       container.querySelector(`${Fixtures.Selector.PickCastPrefix}${Fixtures.CastTemplateIdWithAvatar}`).click();
       await waitUntil(() => container.querySelector(Fixtures.Selector.CastCardOne) !== null);
-      assert.equal(container.querySelector(Fixtures.Selector.CastSlugOne).value, Fixtures.CastTemplateDedupeSlug);
+      assert.ok(container.querySelector(Fixtures.Selector.CastCardOne).textContent.includes(Fixtures.CastTemplateDedupeSlug));
 
       container.querySelector(`${Fixtures.Selector.PickCastPrefix}${Fixtures.CastTemplateIdNoAvatar}`).click();
       await waitUntil(() => container.querySelector(Fixtures.Selector.CastCardTwo) !== null);
@@ -2116,36 +2144,45 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
 
       container.querySelector(Fixtures.Selector.CastLibraryToggle).click();
 
-      const loreKind = container.querySelector(Fixtures.Selector.CastLoreKindZero);
+      container.querySelector(Fixtures.Selector.CastEditZero).click();
+      editorContainer.querySelector(Fixtures.Selector.EditorSectionLorebook).click();
+      editorContainer.querySelector(Fixtures.Selector.EditorAddLoreBtn).click();
+      const loreKind = editorContainer.querySelector(Fixtures.Selector.EditorLoreKindOne);
       loreKind.value = Fixtures.LoreRelKind;
       loreKind.dispatchEvent({ type: Fixtures.ChangeEvent, target: loreKind });
-      const loreAbout = container.querySelector(Fixtures.Selector.CastLoreAboutZero);
+      const loreAbout = editorContainer.querySelector(Fixtures.Selector.EditorLoreAboutOne);
       loreAbout.value = Fixtures.LoreRelAbout;
       loreAbout.dispatchEvent({ type: Fixtures.InputEvent, target: loreAbout });
-      const loreText = container.querySelector(Fixtures.Selector.CastLoreTextZero);
+      const loreText = editorContainer.querySelector(Fixtures.Selector.EditorLoreTextOne);
       loreText.value = Fixtures.LoreRelText;
       loreText.dispatchEvent({ type: Fixtures.InputEvent, target: loreText });
-      container.querySelector(Fixtures.Selector.CastLoreAddZero).click();
-      assert.ok(container.querySelector(Fixtures.Selector.CastLoreListZero).querySelector(Fixtures.Selector.ItemCopyClass) !== null);
-      assert.ok(container.querySelector(Fixtures.Selector.CastLoreListZero).textContent.includes(Fixtures.LoreRelText));
 
-      const presentCheck = container.querySelector(Fixtures.Selector.CastPresentZero);
+      editorContainer.querySelector(Fixtures.Selector.EditorSectionBasics).click();
+      const presentCheck = editorContainer.querySelector(Fixtures.Selector.EditorPresentCheckbox);
       presentCheck.checked = false;
       presentCheck.dispatchEvent({ type: Fixtures.ChangeEvent, target: presentCheck });
 
-      container.querySelector(Fixtures.Selector.CastRegenFaceZero).click();
+      editorContainer.querySelector(Fixtures.Selector.EditorSectionAppearance).click();
+      editorContainer.querySelector(Fixtures.Selector.EditorRegenFace).click();
       await waitUntil(() => regenFieldCalls.length === Fixtures.Two);
       assert.equal(Object.hasOwn(regenFieldCalls[Fixtures.One].scenario, Fixtures.FieldSecretPremise), false);
       assert.equal(Object.hasOwn(regenFieldCalls[Fixtures.One].scenario, Fixtures.FieldProseSample), false);
 
-      container.querySelector(Fixtures.Selector.CastSaveLibToggleZero).click();
-      const saveCastLabel = container.querySelector(Fixtures.Selector.CastSaveLibLabelZero);
+      editorContainer.querySelector(Fixtures.Selector.EditorSectionBasics).click();
+      editorContainer.querySelector(Fixtures.Selector.EditorSaveLibToggle).click();
+      const saveCastLabel = editorContainer.querySelector(Fixtures.Selector.EditorSaveLibLabel);
       saveCastLabel.value = Fixtures.CastLibrarySaveLabel;
       saveCastLabel.dispatchEvent({ type: Fixtures.InputEvent, target: saveCastLabel });
-      container.querySelector(Fixtures.Selector.CastSaveLibSubmitZero).click();
+      const castSaveLibForm = editorContainer.querySelector(Fixtures.Selector.EditorSaveLibForm);
+      castSaveLibForm.dispatchEvent({ type: Fixtures.SubmitEvent, target: castSaveLibForm, preventDefault: () => {} });
       await waitUntil(() => createdTemplates.length === Fixtures.Two);
       assert.equal(createdTemplates[Fixtures.One].role, Fixtures.RoleCast);
+      assert.equal(createdTemplates[Fixtures.One].slug, Fixtures.CastTemplateSlugWithAvatar);
       assert.equal(createdTemplates[Fixtures.One].lorebookEntries.length, Fixtures.Two);
+
+      editorContainer.querySelector(Fixtures.Selector.EditorSaveBtn).click();
+      await waitUntil(() => !charEditor.isOpen());
+      assert.ok(container.querySelector(Fixtures.Selector.CastCardZero).textContent.includes(BuilderCharactersSection.Settings.Text.OffstageTag));
 
       container.querySelector(Fixtures.Selector.CastAiToggle).click();
       container.querySelector(Fixtures.Selector.GenerateCastBtn).click();
@@ -2158,6 +2195,7 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       await view.flushAndClose();
       assert.equal(castGenAborted, true);
     } finally {
+      charEditor.destroy();
       view.destroy();
     }
   });
@@ -2414,7 +2452,22 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
     const modalRoot = root.querySelector(Fixtures.Selector.ModalRoot);
     const confirmModal = new ConfirmModal({ modalRoot, documentRef });
 
-    const view = new BuilderView({
+    const editorContainer = root.querySelector(Fixtures.Selector.CharacterEditorView);
+    let view = null;
+    const charEditor = new CharacterEditorView({
+      container: editorContainer,
+      documentRef,
+      api: {
+        listBuilderDrafts: async () => ({ items: [], total: Fixtures.Zero, nextCursor: null }),
+      },
+      confirmModal,
+      onSaved: (savedDraft, meta) => {
+        view.applyEditedCharacter(meta.draftTarget, savedDraft);
+      },
+      onCancel: () => {},
+    });
+
+    view = new BuilderView({
       container,
       documentRef,
       storage: null,
@@ -2424,6 +2477,12 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
         updateBuilderDraft: async (id, payload) => ({ draft: { id, ...payload } }),
       },
       confirmModal,
+      onEditCharacter: (editorPayload) => {
+        charEditor.open({
+          sourceMode: CharacterEditorView.Mode.Builder,
+          ...editorPayload,
+        });
+      },
       autoSaveDebounceMs: Fixtures.TimeoutMs,
     });
 
@@ -2463,40 +2522,58 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
 
       container.querySelector(Fixtures.Selector.SectionCastBtn).click();
       container.querySelector(Fixtures.Selector.CastAddBlankBtn).click();
-      container.querySelector(Fixtures.Selector.CastAddBlankBtn).click();
+      assert.equal(charEditor.isOpen(), true);
+      editorContainer.querySelector(Fixtures.Selector.EditorCancelBtn).click();
+      assert.equal(container.querySelector(Fixtures.Selector.CastCardZero), null);
 
-      const castNameZero = container.querySelector(Fixtures.Selector.CastNameZero);
-      castNameZero.value = Fixtures.CastCustomName;
-      castNameZero.dispatchEvent({ type: Fixtures.InputEvent, target: castNameZero });
+      container.querySelector(Fixtures.Selector.CastAddBlankBtn).click();
+      const nameInputZero = editorContainer.querySelector(Fixtures.Selector.EditorNameInput);
+      nameInputZero.value = Fixtures.CastCustomName;
+      nameInputZero.dispatchEvent({ type: Fixtures.InputEvent, target: nameInputZero });
+      assert.equal(editorContainer.querySelector(Fixtures.Selector.EditorSlugInput).value, Fixtures.CastCustomSlug);
+      editorContainer.querySelector(Fixtures.Selector.EditorSaveBtn).click();
+      await waitUntil(() => !charEditor.isOpen());
+
       const cardZeroTitle = container.querySelector(Fixtures.Selector.CastCardZero).querySelector(Fixtures.Selector.ItemTitleClass);
       assert.ok(cardZeroTitle.textContent.includes(Fixtures.CastCustomSlug));
 
-      const castSlugZero = container.querySelector(Fixtures.Selector.CastSlugZero);
-      castSlugZero.value = Fixtures.CastManualSlug;
-      castSlugZero.dispatchEvent({ type: Fixtures.InputEvent, target: castSlugZero });
-      assert.ok(cardZeroTitle.textContent.includes(Fixtures.CastManualSlug));
+      container.querySelector(Fixtures.Selector.CastEditZero).click();
+      const slugInputZero = editorContainer.querySelector(Fixtures.Selector.EditorSlugInput);
+      slugInputZero.value = Fixtures.CastManualSlug;
+      slugInputZero.dispatchEvent({ type: Fixtures.InputEvent, target: slugInputZero });
+      editorContainer.querySelector(Fixtures.Selector.EditorSaveBtn).click();
+      await waitUntil(() => !charEditor.isOpen());
+      assert.ok(
+        container.querySelector(Fixtures.Selector.CastCardZero).querySelector(Fixtures.Selector.ItemTitleClass).textContent.includes(Fixtures.CastManualSlug),
+      );
 
-      const appearanceDetails = container.querySelector(Fixtures.Selector.CastGroupZeroAppearance);
-      assert.equal(appearanceDetails.open, true);
-      appearanceDetails.open = false;
-      appearanceDetails.dispatchEvent({ type: Fixtures.ToggleEvent, target: appearanceDetails });
-
-      const personalityOne = container.querySelector(Fixtures.Selector.CastGroupOnePersonality);
-      personalityOne.open = true;
-      personalityOne.dispatchEvent({ type: Fixtures.ToggleEvent, target: personalityOne });
-
-      const loreTextOne = container.querySelector(Fixtures.Selector.CastLoreTextOne);
-      loreTextOne.value = Fixtures.CastLoreDraftText;
-      loreTextOne.dispatchEvent({ type: Fixtures.InputEvent, target: loreTextOne });
-
-      container.querySelector(Fixtures.Selector.CastSaveLibToggleOne).click();
-      assert.equal(container.querySelector(Fixtures.Selector.CastGroupZeroAppearance).open, false);
+      container.querySelector(Fixtures.Selector.CastAddBlankBtn).click();
+      const nameInputOne = editorContainer.querySelector(Fixtures.Selector.EditorNameInput);
+      nameInputOne.value = Fixtures.AiCastName;
+      nameInputOne.dispatchEvent({ type: Fixtures.InputEvent, target: nameInputOne });
+      editorContainer.querySelector(Fixtures.Selector.EditorSaveBtn).click();
+      await waitUntil(() => !charEditor.isOpen());
+      assert.ok(container.querySelector(Fixtures.Selector.CastCardOne) !== null);
 
       container.querySelector(Fixtures.Selector.CastRemoveZero).click();
-      assert.equal(container.querySelector(Fixtures.Selector.CastLoreTextZero).value, Fixtures.CastLoreDraftText);
-      assert.ok(container.querySelector(Fixtures.Selector.CastSaveLibLabelZero) !== null);
-      assert.equal(container.querySelector(Fixtures.Selector.CastGroupZeroPersonality).open, true);
+      assert.equal(container.querySelector(Fixtures.Selector.CastCardOne), null);
+      assert.ok(
+        container.querySelector(Fixtures.Selector.CastCardZero).textContent.includes(Fixtures.AiCastName),
+      );
+
+      view.applyEditedCharacter(
+        { kind: Fixtures.RoleCast, index: Fixtures.Zero, isNew: false },
+        BuilderDraftState.createEmptyCharacter({ isPlayer: false }),
+      );
+      assert.ok(container.querySelector(Fixtures.Selector.SummaryErrorPill) !== null);
+      container.querySelector(Fixtures.Selector.SectionOpeningBtn).click();
+      container.querySelector(Fixtures.Selector.CreateCampaignBtn).click();
+      const castEditTarget = container.querySelector(Fixtures.Selector.CastEditZero);
+      assert.notEqual(castEditTarget, null);
+      assert.equal(castEditTarget.getAttribute(Fixtures.AriaInvalid), Fixtures.TrueStr);
+      assert.equal(documentRef.activeElement, castEditTarget);
     } finally {
+      charEditor.destroy();
       view.destroy();
     }
   });
@@ -3476,10 +3553,28 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       assert.equal(validation.valid, false);
       assert.ok(
         validation.errors.some(
-          (err) => err.fieldId === `${BuilderDraftState.FieldIds.CastAliasesPrefix}${suite.Zero}`,
+          (err) => err.fieldId === `${BuilderDraftState.FieldIds.CastKnowledgeDomainsPrefix}${suite.Zero}` &&
+            err.summaryFieldId === `${BuilderDraftState.FieldIds.CastEditPrefix}${suite.Zero}` &&
+            err.fieldId !== `${BuilderDraftState.FieldIds.CastAliasesPrefix}${suite.Zero}`,
         ),
       );
     }
+
+    const playerDomainDraft = BuilderDraftState.createEmptyDraft();
+    playerDomainDraft.scenario.title = suite.CampaignTitle;
+    playerDomainDraft.playerIncluded = true;
+    playerDomainDraft.player.name = suite.TarynName;
+    playerDomainDraft.player.slug = suite.TarynSlug;
+    playerDomainDraft.player.knowledgeDomainsText = suite.BadDomainHtml;
+    const playerValidation = BuilderDraftState.validateFullDraft(playerDomainDraft);
+    assert.equal(playerValidation.valid, false);
+    assert.ok(
+      playerValidation.errors.some(
+        (err) => err.fieldId === BuilderDraftState.FieldIds.PlayerKnowledgeDomains &&
+          err.summaryFieldId === BuilderDraftState.FieldIds.PlayerEditBtn &&
+          err.fieldId !== BuilderDraftState.FieldIds.PlayerAliases,
+      ),
+    );
 
     for (const badKnownBy of [
       suite.BadKnownByString,
@@ -3665,7 +3760,7 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
     }
   });
 
-  it('Task 2 relational knowledge: supports optional about on knowledge entries across BuilderDraftState, BuilderCharactersSection, Save to Library, and SqliteStore launch', async () => {
+  it('Task 2 relational knowledge: supports optional about on knowledge entries across BuilderDraftState, CharacterEditorView Builder mode, Save to Library, and SqliteStore launch', async () => {
     const suite = Object.freeze({
       Zero: 0,
       One: 1,
@@ -3686,20 +3781,19 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       TextWithTopic: 'Knows the brooch channels storm magic.',
       TextSecondSameTopic: 'Also suspects its twin sits in the vault.',
       TextNoTopic: 'Knows the city gates lock after curfew.',
-      ExpectedRowWithTopic: 'Knows about Silver-Skin: Knows the brooch channels storm magic.',
-      ExpectedRowNoTopic: 'Knowledge: Knows the city gates lock after curfew.',
       ExpectedTopicLabel: 'Topic or person (optional)',
       SaveLabel: 'Astorion Card',
       AttrAriaRequired: 'aria-required',
       Selector: Object.freeze({
-        CastLoreKindZero: '#builder-cast-lore-kind-0',
-        CastLoreAboutZero: '#builder-cast-lore-about-0',
-        CastLoreTextZero: '#builder-cast-lore-text-0',
-        CastLoreAddZero: '#builder-cast-lore-add-0',
-        CastLoreListZero: '#builder-cast-lore-list-0',
-        CastSaveLibToggleZero: '#builder-cast-save-library-toggle-0',
-        SaveLibLabelCastZero: '#builder-save-lib-label-cast-0',
-        SaveLibSubmitCastZero: '#builder-save-lib-submit-cast-0',
+        SectionBasics: '#char-editor-section-btn-basics',
+        AddLoreBtn: '#char-editor-add-lorebook-btn',
+        LoreKindPrefix: '#char-editor-lore-kind-',
+        LoreAboutPrefix: '#char-editor-lore-about-',
+        LoreTextPrefix: '#char-editor-lore-text-',
+        SaveBtn: '#char-editor-save-btn',
+        SaveLibToggle: '#char-save-library-toggle',
+        SaveLibForm: '#char-save-library-form',
+        SaveLibLabel: '#char-save-library-label',
         FieldLabel: '.field-label',
         RequiredMarker: '.required-marker',
         OptionTag: 'option',
@@ -3733,7 +3827,9 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
 
     const { documentRef, createShellRoot } = createFakeDom();
     const root = createShellRoot();
-    const container = root.querySelector(Fixtures.Selector.BuilderView);
+    const editorContainer = root.querySelector(Fixtures.Selector.CharacterEditorView);
+    const modalRoot = root.querySelector(Fixtures.Selector.ModalRoot);
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
     const draft = BuilderDraftState.createEmptyDraft();
     draft.scenario.title = suite.CampaignTitle;
     const castMember = BuilderDraftState.createEmptyCharacter({ isPlayer: false });
@@ -3742,40 +3838,45 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
     draft.cast.push(castMember);
 
     const savedTemplatePayloads = [];
-    const alerts = [];
-    const charsSection = new BuilderCharactersSection({
+    const savedDrafts = [];
+    const editor = new CharacterEditorView({
+      container: editorContainer,
       documentRef,
+      confirmModal,
       api: {
         createCharacterTemplate: async (payload) => {
           savedTemplatePayloads.push(payload);
           return { characterTemplate: { id: suite.AstorionSlug, ...payload } };
         },
       },
-      onDraftMutated: () => {},
-      onRerender: () => {
-        charsSection.renderCast(container, draft);
+      onSaved: (nextDraft) => {
+        savedDrafts.push(nextDraft);
+        draft.cast[suite.Zero] = nextDraft;
       },
-      onAlert: (message, level) => {
-        alerts.push({ message, level });
-      },
-      isOpenCheck: () => true,
+      onCancel: () => {},
     });
-    charsSection.expandCastIndex(suite.Zero);
-    charsSection.renderCast(container, draft);
 
-    const kindSelect = container.querySelector(suite.Selector.CastLoreKindZero);
+    editor.open({
+      sourceMode: CharacterEditorView.Mode.Builder,
+      initialSection: CharacterEditorView.Section.Lorebook,
+      draftTarget: { kind: Fixtures.RoleCast, index: suite.Zero, isNew: false },
+      characterDraft: castMember,
+      campaignTitle: suite.CampaignTitle,
+    });
+
+    editorContainer.querySelector(suite.Selector.AddLoreBtn).click();
+    const kindSelect = editorContainer.querySelector(`${suite.Selector.LoreKindPrefix}${suite.Zero}`);
     const kindValues = kindSelect.querySelectorAll(suite.Selector.OptionTag).map((opt) => opt.value);
     assert.equal(kindValues.includes(suite.KindRelationship), false);
 
-    const knowledgeSelect = container.querySelector(suite.Selector.CastLoreKindZero);
-    knowledgeSelect.value = suite.KindKnowledge;
-    knowledgeSelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: knowledgeSelect });
-    const knowledgeAbout = container.querySelector(suite.Selector.CastLoreAboutZero);
+    kindSelect.value = suite.KindKnowledge;
+    kindSelect.dispatchEvent({ type: Fixtures.ChangeEvent, target: kindSelect });
+    const knowledgeAbout = editorContainer.querySelector(`${suite.Selector.LoreAboutPrefix}${suite.Zero}`);
     assert.notEqual(knowledgeAbout, null);
     assert.equal(knowledgeAbout.required, false);
     assert.equal(knowledgeAbout.getAttribute(suite.AttrAriaRequired), null);
     assert.equal(knowledgeAbout.maxLength, suite.MaxAboutLength);
-    const topicLabel = container
+    const topicLabel = editorContainer
       .querySelectorAll(suite.Selector.FieldLabel)
       .find((label) => label.textContent.includes(suite.ExpectedTopicLabel));
     assert.notEqual(topicLabel, undefined);
@@ -3783,54 +3884,56 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
 
     knowledgeAbout.value = suite.TopicInvalid;
     knowledgeAbout.dispatchEvent({ type: Fixtures.InputEvent, target: knowledgeAbout });
-    const textInputBad = container.querySelector(suite.Selector.CastLoreTextZero);
+    const textInputBad = editorContainer.querySelector(`${suite.Selector.LoreTextPrefix}${suite.Zero}`);
     textInputBad.value = suite.TextWithTopic;
     textInputBad.dispatchEvent({ type: Fixtures.InputEvent, target: textInputBad });
-    container.querySelector(suite.Selector.CastLoreAddZero).click();
-    assert.equal(castMember.lorebookEntries.length, suite.Zero);
-    assert.equal(alerts.length, suite.One);
+    editorContainer.querySelector(suite.Selector.SaveBtn).click();
+    assert.equal(savedDrafts.length, suite.Zero);
+    assert.equal(
+      editorContainer.querySelector(`${suite.Selector.LoreAboutPrefix}${suite.Zero}`).getAttribute(Fixtures.AriaInvalid),
+      Fixtures.TrueStr,
+    );
 
-    const aboutWithTopic = container.querySelector(suite.Selector.CastLoreAboutZero);
+    const aboutWithTopic = editorContainer.querySelector(`${suite.Selector.LoreAboutPrefix}${suite.Zero}`);
     aboutWithTopic.value = suite.TopicPadded;
     aboutWithTopic.dispatchEvent({ type: Fixtures.InputEvent, target: aboutWithTopic });
-    const textWithTopic = container.querySelector(suite.Selector.CastLoreTextZero);
-    textWithTopic.value = suite.TextWithTopic;
-    textWithTopic.dispatchEvent({ type: Fixtures.InputEvent, target: textWithTopic });
-    container.querySelector(suite.Selector.CastLoreAddZero).click();
 
-    const aboutSecondTopic = container.querySelector(suite.Selector.CastLoreAboutZero);
-    aboutSecondTopic.value = suite.TopicSilverSkin;
-    aboutSecondTopic.dispatchEvent({ type: Fixtures.InputEvent, target: aboutSecondTopic });
-    const textSecondTopic = container.querySelector(suite.Selector.CastLoreTextZero);
-    textSecondTopic.value = suite.TextSecondSameTopic;
-    textSecondTopic.dispatchEvent({ type: Fixtures.InputEvent, target: textSecondTopic });
-    container.querySelector(suite.Selector.CastLoreAddZero).click();
+    editorContainer.querySelector(suite.Selector.AddLoreBtn).click();
+    const kindOne = editorContainer.querySelector(`${suite.Selector.LoreKindPrefix}${suite.One}`);
+    kindOne.value = suite.KindKnowledge;
+    kindOne.dispatchEvent({ type: Fixtures.ChangeEvent, target: kindOne });
+    const aboutOne = editorContainer.querySelector(`${suite.Selector.LoreAboutPrefix}${suite.One}`);
+    aboutOne.value = suite.TopicSilverSkin;
+    aboutOne.dispatchEvent({ type: Fixtures.InputEvent, target: aboutOne });
+    const textOne = editorContainer.querySelector(`${suite.Selector.LoreTextPrefix}${suite.One}`);
+    textOne.value = suite.TextSecondSameTopic;
+    textOne.dispatchEvent({ type: Fixtures.InputEvent, target: textOne });
 
-    const aboutEmpty = container.querySelector(suite.Selector.CastLoreAboutZero);
-    aboutEmpty.value = suite.EmptyText;
-    aboutEmpty.dispatchEvent({ type: Fixtures.InputEvent, target: aboutEmpty });
-    const textNoTopic = container.querySelector(suite.Selector.CastLoreTextZero);
-    textNoTopic.value = suite.TextNoTopic;
-    textNoTopic.dispatchEvent({ type: Fixtures.InputEvent, target: textNoTopic });
-    container.querySelector(suite.Selector.CastLoreAddZero).click();
+    editorContainer.querySelector(suite.Selector.AddLoreBtn).click();
+    const kindTwo = editorContainer.querySelector(`${suite.Selector.LoreKindPrefix}${suite.Two}`);
+    kindTwo.value = suite.KindKnowledge;
+    kindTwo.dispatchEvent({ type: Fixtures.ChangeEvent, target: kindTwo });
+    const textTwo = editorContainer.querySelector(`${suite.Selector.LoreTextPrefix}${suite.Two}`);
+    textTwo.value = suite.TextNoTopic;
+    textTwo.dispatchEvent({ type: Fixtures.InputEvent, target: textTwo });
 
-    assert.deepEqual(castMember.lorebookEntries, [
+    editorContainer.querySelector(suite.Selector.SectionBasics).click();
+    editorContainer.querySelector(suite.Selector.SaveLibToggle).click();
+    const saveLibLabel = editorContainer.querySelector(suite.Selector.SaveLibLabel);
+    saveLibLabel.value = suite.SaveLabel;
+    saveLibLabel.dispatchEvent({ type: Fixtures.InputEvent, target: saveLibLabel });
+    const saveLibForm = editorContainer.querySelector(suite.Selector.SaveLibForm);
+    saveLibForm.dispatchEvent({ type: Fixtures.SubmitEvent, target: saveLibForm, preventDefault: () => {} });
+    await waitUntil(() => savedTemplatePayloads.length === suite.One);
+    assert.deepEqual(savedTemplatePayloads[suite.Zero].lorebookEntries, [
       { kind: suite.KindKnowledge, about: suite.TopicSilverSkin, text: suite.TextWithTopic },
       { kind: suite.KindKnowledge, about: suite.TopicSilverSkin, text: suite.TextSecondSameTopic },
       { kind: suite.KindKnowledge, about: null, text: suite.TextNoTopic },
     ]);
 
-    const loreListEl = container.querySelector(suite.Selector.CastLoreListZero);
-    assert.equal(loreListEl.textContent.includes(suite.ExpectedRowWithTopic), true);
-    assert.equal(loreListEl.textContent.includes(suite.ExpectedRowNoTopic), true);
-
-    container.querySelector(suite.Selector.CastSaveLibToggleZero).click();
-    const saveLibLabel = container.querySelector(suite.Selector.SaveLibLabelCastZero);
-    saveLibLabel.value = suite.SaveLabel;
-    saveLibLabel.dispatchEvent({ type: Fixtures.InputEvent, target: saveLibLabel });
-    container.querySelector(suite.Selector.SaveLibSubmitCastZero).click();
-    await waitUntil(() => savedTemplatePayloads.length === suite.One);
-    assert.deepEqual(savedTemplatePayloads[suite.Zero].lorebookEntries, [
+    editorContainer.querySelector(suite.Selector.SaveBtn).click();
+    await waitUntil(() => savedDrafts.length === suite.One);
+    assert.deepEqual(draft.cast[suite.Zero].lorebookEntries, [
       { kind: suite.KindKnowledge, about: suite.TopicSilverSkin, text: suite.TextWithTopic },
       { kind: suite.KindKnowledge, about: suite.TopicSilverSkin, text: suite.TextSecondSameTopic },
       { kind: suite.KindKnowledge, about: null, text: suite.TextNoTopic },
@@ -3850,7 +3953,7 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       const created = store.createCampaignFromWizard(wizardPayload);
       const createdAstorion = created.characters.find((character) => character.slug === suite.AstorionSlug);
       const entriesPage = store.listCardEntries(created.campaign.id, createdAstorion.id, {});
-      assert.equal(entriesPage.items.length, castMember.lorebookEntries.length);
+      assert.equal(entriesPage.items.length, draft.cast[suite.Zero].lorebookEntries.length);
       assert.deepEqual(
         entriesPage.items.map((entry) => ({ kind: entry.kind, aboutName: entry.aboutName, text: entry.text })),
         [
@@ -3861,7 +3964,7 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       );
     } finally {
       store.close();
-      charsSection.destroy();
+      editor.destroy();
     }
   });
 
@@ -4017,7 +4120,7 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
     }
   });
 
-  it('Task 2: BuilderCharactersSection preserves presetRelationships across AI generate, Library load, and Save-to-Library', async () => {
+  it('Task 2: BuilderCharactersSection + CharacterEditorView preserve presetRelationships across AI generate, Library load, and Save-to-Library', async () => {
     const suite = Object.freeze({
       Zero: 0,
       One: 1,
@@ -4043,15 +4146,19 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
         GenerateCastBtn: '#builder-generate-cast-btn',
         CastLibraryToggle: '#builder-cast-library-toggle',
         PickLibTemplate: '#builder-library-pick-cast-tpl-preset-cast-1',
-        SaveLibToggleZero: '#builder-cast-save-library-toggle-0',
-        SaveLibLabelZero: '#builder-save-lib-label-cast-0',
-        SaveLibSubmitZero: '#builder-save-lib-submit-cast-0',
+        CastEditZero: '#builder-cast-edit-0',
+        SaveLibToggle: '#char-save-library-toggle',
+        SaveLibForm: '#char-save-library-form',
+        SaveLibLabel: '#char-save-library-label',
       }),
     });
 
     const env = createFakeDom();
     const container = env.documentRef.createElement(suite.DivTag);
-    env.documentRef.body.append(container);
+    const editorContainer = env.documentRef.createElement(suite.DivTag);
+    const modalRoot = env.documentRef.createElement(suite.DivTag);
+    env.documentRef.body.append(container, editorContainer, modalRoot);
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef: env.documentRef });
     const draft = BuilderDraftState.createEmptyDraft();
     draft.scenario.title = suite.Title;
 
@@ -4101,43 +4208,60 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       ],
     };
 
+    const mockApi = {
+      generateCharacter: async () => ({
+        name: suite.GenCastName,
+        slug: suite.GenCastSlug,
+        aliases: [],
+        card: {},
+        lorebookEntries: [],
+        presetRelationships: [
+          {
+            toLabel: suite.GenTargetName,
+            bond: suite.GenBond,
+            temperature: suite.GenTemp,
+            visibility: BuilderDraftState.RelationshipVisibility.Hidden,
+            pinned: true,
+            facets: [],
+            milestones: [],
+          },
+        ],
+      }),
+      listCharacterTemplates: async () => ({
+        items: [libraryTemplate],
+        total: suite.One,
+        nextCursor: null,
+      }),
+      getCharacterTemplate: async () => ({ characterTemplate: libraryTemplate }),
+      createCharacterTemplate: async (payload) => {
+        savedTemplatePayloads.push(payload);
+        return { characterTemplate: { id: Fixtures.DraftIdDup, ...payload } };
+      },
+    };
+
+    const editor = new CharacterEditorView({
+      container: editorContainer,
+      documentRef: env.documentRef,
+      api: mockApi,
+      confirmModal,
+    });
+
     const charsSection = new BuilderCharactersSection({
       documentRef: env.documentRef,
-      api: {
-        generateCharacter: async () => ({
-          name: suite.GenCastName,
-          slug: suite.GenCastSlug,
-          aliases: [],
-          card: {},
-          lorebookEntries: [],
-          presetRelationships: [
-            {
-              toLabel: suite.GenTargetName,
-              bond: suite.GenBond,
-              temperature: suite.GenTemp,
-              visibility: BuilderDraftState.RelationshipVisibility.Hidden,
-              pinned: true,
-              facets: [],
-              milestones: [],
-            },
-          ],
-        }),
-        listCharacterTemplates: async () => ({
-          items: [libraryTemplate],
-          total: suite.One,
-          nextCursor: null,
-        }),
-        getCharacterTemplate: async () => ({ characterTemplate: libraryTemplate }),
-        createCharacterTemplate: async (payload) => {
-          savedTemplatePayloads.push(payload);
-          return { characterTemplate: { id: Fixtures.DraftIdDup, ...payload } };
-        },
-      },
+      api: mockApi,
       onDraftMutated: () => {},
       onRerender: () => {
         charsSection.renderCast(container, draft);
       },
       onAlert: () => {},
+      onEditCharacter: ({ kind, index, isNew, characterDraft }) => {
+        editor.open({
+          sourceMode: CharacterEditorView.Mode.Builder,
+          draftTarget: { kind, index, isNew },
+          characterDraft,
+          campaignTitle: suite.Title,
+        });
+      },
       isOpenCheck: () => true,
     });
 
@@ -4160,22 +4284,25 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       assert.equal(draft.cast[suite.One].presetRelationships[suite.Zero].facets.length, suite.One);
       assert.equal(draft.cast[suite.One].presetRelationships[suite.Zero].milestones.length, suite.One);
 
-      container.querySelector(suite.Selector.SaveLibToggleZero).click();
-      const saveLabelInput = container.querySelector(suite.Selector.SaveLibLabelZero);
+      container.querySelector(suite.Selector.CastEditZero).click();
+      editorContainer.querySelector(suite.Selector.SaveLibToggle).click();
+      const saveLabelInput = editorContainer.querySelector(suite.Selector.SaveLibLabel);
       saveLabelInput.value = suite.SavedLabel;
       saveLabelInput.dispatchEvent({ type: Fixtures.InputEvent, target: saveLabelInput });
-      container.querySelector(suite.Selector.SaveLibSubmitZero).click();
+      const saveLibForm = editorContainer.querySelector(suite.Selector.SaveLibForm);
+      saveLibForm.dispatchEvent({ type: Fixtures.SubmitEvent, target: saveLibForm, preventDefault: () => {} });
       await waitUntil(() => savedTemplatePayloads.length === suite.One);
       assert.equal(savedTemplatePayloads[suite.Zero].presetRelationships.length, suite.One);
       assert.equal(savedTemplatePayloads[suite.Zero].presetRelationships[suite.Zero].toLabel, suite.GenTargetName);
       assert.equal(savedTemplatePayloads[suite.Zero].presetRelationships[suite.Zero].bond, suite.GenBond);
       assert.equal(savedTemplatePayloads[suite.Zero].presetRelationships[suite.Zero].temperature, suite.GenTemp);
     } finally {
+      editor.destroy();
       charsSection.destroy();
     }
   });
 
-  it('Task 6 Step 2B: BuilderCharactersSection mounts RelationshipsSection Draft adapter editing presetRelationships and converts legacy relationship lorebook on import', () => {
+  it('Task 6 Step 2B: CharacterEditorView Builder mode mounts RelationshipsSection Draft adapter editing presetRelationships and converts legacy relationship lorebook on import', async () => {
     const suite = Object.freeze({
       Zero: 0,
       One: 1,
@@ -4194,19 +4321,20 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       MilestoneSummary: 'Held the eastern watch together through the storm.',
       MilestoneWeight: 'core',
       Selector: Object.freeze({
-        RelAddBtn: '#builder-cast-rel-0-add-btn',
-        RelForm: '#builder-cast-rel-0-form',
-        RelTo: '#builder-cast-rel-0-to',
-        RelBond: '#builder-cast-rel-0-bond',
-        RelTemp: '#builder-cast-rel-0-temperature',
-        RelToggle: '#builder-cast-rel-0-toggle-1',
-        FacetAddBtn: '#builder-cast-rel-0-facet-add-1',
-        FacetKind: '#builder-cast-rel-0-kind',
-        FacetStrength: '#builder-cast-rel-0-strength',
-        FacetText: '#builder-cast-rel-0-text',
-        MilestoneAddBtn: '#builder-cast-rel-0-milestone-add-1',
-        MilestoneSummary: '#builder-cast-rel-0-summary-input',
-        MilestoneWeight: '#builder-cast-rel-0-weight',
+        RelAddBtn: '#char-rel-add-btn',
+        RelForm: '#char-rel-form',
+        RelTo: '#char-rel-to',
+        RelBond: '#char-rel-bond',
+        RelTemp: '#char-rel-temperature',
+        RelToggle: '#char-rel-toggle-1',
+        FacetAddBtn: '#char-rel-facet-add-1',
+        FacetKind: '#char-rel-kind',
+        FacetStrength: '#char-rel-strength',
+        FacetText: '#char-rel-text',
+        MilestoneAddBtn: '#char-rel-milestone-add-1',
+        MilestoneSummary: '#char-rel-summary-input',
+        MilestoneWeight: '#char-rel-weight',
+        SaveBtn: '#char-editor-save-btn',
         ToggleBar: '.world-state-toggle-bar',
         ActionsEnd: '.action-row-end',
         ButtonTag: 'button',
@@ -4235,25 +4363,28 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
 
     const { documentRef } = createFakeDom();
     const container = documentRef.createElement(suite.DivTag);
-    let mutatedCount = suite.Zero;
-    const charsSection = new BuilderCharactersSection({
+    const modalRoot = documentRef.createElement(suite.DivTag);
+    documentRef.body.append(container, modalRoot);
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+    let savedCount = suite.Zero;
+    const editor = new CharacterEditorView({
+      container,
       documentRef,
-      api: {
-        listCharacterTemplates: async () => ({ items: [], total: suite.Zero, nextCursor: null }),
+      confirmModal,
+      api: {},
+      onSaved: (nextDraft) => {
+        normalizedLegacy.cast[suite.Zero] = nextDraft;
+        savedCount += suite.One;
       },
-      onDraftMutated: () => {
-        mutatedCount += suite.One;
-      },
-      onRerender: () => {
-        charsSection.renderCast(container, normalizedLegacy);
-      },
-      onAlert: () => {},
-      isOpenCheck: () => true,
     });
 
     try {
-      charsSection.expandCastIndex(suite.Zero);
-      charsSection.renderCast(container, normalizedLegacy);
+      editor.open({
+        sourceMode: CharacterEditorView.Mode.Builder,
+        initialSection: CharacterEditorView.Section.Relationships,
+        draftTarget: { kind: Fixtures.RoleCast, index: suite.Zero, isNew: false },
+        characterDraft: normalizedLegacy.cast[suite.Zero],
+      });
 
       container.querySelector(suite.Selector.RelAddBtn).click();
       const rootForm = container.querySelector(suite.Selector.RelForm);
@@ -4273,10 +4404,6 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       tempInput.dispatchEvent({ type: Fixtures.InputEvent, target: tempInput });
       rootForm.dispatchEvent({ type: suite.SubmitEvent, target: rootForm, preventDefault: () => {} });
 
-      assert.equal(normalizedLegacy.cast[suite.Zero].presetRelationships.length, suite.Two);
-      assert.equal(normalizedLegacy.cast[suite.Zero].presetRelationships[suite.One].toLabel, suite.NewTarget);
-      assert.equal(normalizedLegacy.cast[suite.Zero].presetRelationships[suite.One].temperature, suite.NewTemp);
-
       container.querySelector(suite.Selector.RelToggle).click();
       container.querySelector(suite.Selector.FacetAddBtn).click();
       const facetKind = container.querySelector(suite.Selector.FacetKind);
@@ -4291,9 +4418,6 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       const facetForm = container.querySelector(suite.Selector.RelForm);
       facetForm.dispatchEvent({ type: suite.SubmitEvent, target: facetForm, preventDefault: () => {} });
 
-      assert.equal(normalizedLegacy.cast[suite.Zero].presetRelationships[suite.One].facets.length, suite.One);
-      assert.equal(normalizedLegacy.cast[suite.Zero].presetRelationships[suite.One].facets[suite.Zero].text, suite.FacetText);
-
       container.querySelector(suite.Selector.MilestoneAddBtn).click();
       const milestoneSummary = container.querySelector(suite.Selector.MilestoneSummary);
       milestoneSummary.value = suite.MilestoneSummary;
@@ -4304,18 +4428,25 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       const milestoneForm = container.querySelector(suite.Selector.RelForm);
       milestoneForm.dispatchEvent({ type: suite.SubmitEvent, target: milestoneForm, preventDefault: () => {} });
 
+      container.querySelector(suite.Selector.SaveBtn).click();
+      await waitUntil(() => savedCount === suite.One);
+
+      assert.equal(normalizedLegacy.cast[suite.Zero].presetRelationships.length, suite.Two);
+      assert.equal(normalizedLegacy.cast[suite.Zero].presetRelationships[suite.One].toLabel, suite.NewTarget);
+      assert.equal(normalizedLegacy.cast[suite.Zero].presetRelationships[suite.One].temperature, suite.NewTemp);
+      assert.equal(normalizedLegacy.cast[suite.Zero].presetRelationships[suite.One].facets.length, suite.One);
+      assert.equal(normalizedLegacy.cast[suite.Zero].presetRelationships[suite.One].facets[suite.Zero].text, suite.FacetText);
       assert.equal(normalizedLegacy.cast[suite.Zero].presetRelationships[suite.One].milestones.length, suite.One);
       assert.equal(
         normalizedLegacy.cast[suite.Zero].presetRelationships[suite.One].milestones[suite.Zero].summary,
         suite.MilestoneSummary,
       );
-      assert.ok(mutatedCount >= suite.Two);
     } finally {
-      charsSection.destroy();
+      editor.destroy();
     }
   });
 
-  it('Task 6 Fix Round 1 M1 & M4: Draft RelationshipsSection uses single-line bond input, validates preset parity and strict Day/Scene, and keeps cast DOM IDs unique after remove + add', () => {
+  it('Task 6 Fix Round 1 M1 & M4: Draft RelationshipsSection in CharacterEditorView uses single-line bond input, validates preset parity and strict Day/Scene, and BuilderCharactersSection keeps summary DOM IDs unique after remove + add', async () => {
     const suite = Object.freeze({
       Zero: 0,
       One: 1,
@@ -4354,23 +4485,24 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       ValidDayText: '2',
       ValidSceneText: '3',
       Selector: Object.freeze({
-        RelAddZero: '#builder-cast-rel-0-add-btn',
-        RelAddOne: '#builder-cast-rel-1-add-btn',
-        RelSectionZero: '#builder-cast-rel-0',
-        RelSectionOne: '#builder-cast-rel-1',
-        RelFormZero: '#builder-cast-rel-0-form',
-        RelToZero: '#builder-cast-rel-0-to',
-        RelBondZero: '#builder-cast-rel-0-bond',
-        RelToggleZero: '#builder-cast-rel-0-toggle-0',
-        FacetAddZero: '#builder-cast-rel-0-facet-add-0',
-        FacetTextZero: '#builder-cast-rel-0-text',
-        MilestoneAddZero: '#builder-cast-rel-0-milestone-add-0',
-        MilestoneSummaryZero: '#builder-cast-rel-0-summary-input',
-        MilestoneDayZero: '#builder-cast-rel-0-day',
-        MilestoneSceneZero: '#builder-cast-rel-0-scene',
+        RelAdd: '#char-rel-add-btn',
+        RelForm: '#char-rel-form',
+        RelTo: '#char-rel-to',
+        RelBond: '#char-rel-bond',
+        RelToggleZero: '#char-rel-toggle-0',
+        FacetAddZero: '#char-rel-facet-add-0',
+        FacetText: '#char-rel-text',
+        MilestoneAddZero: '#char-rel-milestone-add-0',
+        MilestoneSummary: '#char-rel-summary-input',
+        MilestoneDay: '#char-rel-day',
+        MilestoneScene: '#char-rel-scene',
+        SaveBtn: '#char-editor-save-btn',
         AlertDanger: '.inline-alert.is-danger',
         RemoveCastZero: '#builder-cast-remove-0',
-        AddCastBtn: '#builder-cast-add-blank-btn',
+        CastCardZero: '#builder-cast-card-0',
+        CastCardOne: '#builder-cast-card-1',
+        CastEditZero: '#builder-cast-edit-0',
+        CastEditOne: '#builder-cast-edit-1',
       }),
     });
 
@@ -4396,6 +4528,21 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
 
     const { documentRef } = createFakeDom();
     const container = documentRef.createElement(suite.DivTag);
+    const editorContainer = documentRef.createElement(suite.DivTag);
+    const modalRoot = documentRef.createElement(suite.DivTag);
+    documentRef.body.append(container, editorContainer, modalRoot);
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+    let savedCount = suite.Zero;
+    const editor = new CharacterEditorView({
+      container: editorContainer,
+      documentRef,
+      confirmModal,
+      api: {},
+      onSaved: (nextDraft) => {
+        draft.cast[suite.Zero] = nextDraft;
+        savedCount += suite.One;
+      },
+    });
     const charsSection = new BuilderCharactersSection({
       documentRef,
       api: {
@@ -4426,12 +4573,15 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
     };
 
     try {
-      charsSection.expandCastIndex(suite.Zero);
-      charsSection.expandCastIndex(suite.One);
-      charsSection.renderCast(container, draft);
+      editor.open({
+        sourceMode: CharacterEditorView.Mode.Builder,
+        initialSection: CharacterEditorView.Section.Relationships,
+        draftTarget: { kind: Fixtures.RoleCast, index: suite.Zero, isNew: false },
+        characterDraft: draft.cast[suite.Zero],
+      });
 
-      container.querySelector(suite.Selector.RelAddZero).click();
-      const bondInput = container.querySelector(suite.Selector.RelBondZero);
+      editorContainer.querySelector(suite.Selector.RelAdd).click();
+      const bondInput = editorContainer.querySelector(suite.Selector.RelBond);
       assert.notEqual(bondInput, null);
       assert.equal(bondInput.tagName, suite.TextareaTag);
       assert.equal(bondInput.parentNode.className, suite.AutoGrowWrapClass);
@@ -4446,38 +4596,35 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
         { to: suite.ValidTarget, bond: suite.RepeatChar.repeat(suite.SixHundredOne) },
       ];
       for (const badCase of invalidRootCases) {
-        const toField = container.querySelector(suite.Selector.RelToZero);
+        const toField = editorContainer.querySelector(suite.Selector.RelTo);
         toField.value = badCase.to;
         toField.dispatchEvent({ type: Fixtures.InputEvent, target: toField });
-        const bondField = container.querySelector(suite.Selector.RelBondZero);
+        const bondField = editorContainer.querySelector(suite.Selector.RelBond);
         bondField.value = badCase.bond;
         bondField.dispatchEvent({ type: Fixtures.InputEvent, target: bondField });
-        const rootForm = container.querySelector(suite.Selector.RelFormZero);
+        const rootForm = editorContainer.querySelector(suite.Selector.RelForm);
         rootForm.dispatchEvent({ type: suite.SubmitEvent, target: rootForm, preventDefault: () => {} });
-        assert.notEqual(container.querySelector(suite.Selector.AlertDanger), null);
-        assert.equal(draft.cast[suite.Zero].presetRelationships.length, suite.One);
+        assert.notEqual(editorContainer.querySelector(suite.Selector.AlertDanger), null);
       }
 
-      container.querySelector(suite.Selector.RelAddZero).click();
-      container.querySelector(suite.Selector.RelToggleZero).click();
-      container.querySelector(suite.Selector.FacetAddZero).click();
+      editorContainer.querySelector(suite.Selector.RelAdd).click();
+      editorContainer.querySelector(suite.Selector.RelToggleZero).click();
+      editorContainer.querySelector(suite.Selector.FacetAddZero).click();
       for (const badFacetText of [suite.BadFacetText, suite.RepeatChar.repeat(suite.FourHundredOne)]) {
-        const facetInput = container.querySelector(suite.Selector.FacetTextZero);
+        const facetInput = editorContainer.querySelector(suite.Selector.FacetText);
         facetInput.value = badFacetText;
         facetInput.dispatchEvent({ type: Fixtures.InputEvent, target: facetInput });
-        const facetForm = container.querySelector(suite.Selector.RelFormZero);
+        const facetForm = editorContainer.querySelector(suite.Selector.RelForm);
         facetForm.dispatchEvent({ type: suite.SubmitEvent, target: facetForm, preventDefault: () => {} });
-        assert.notEqual(container.querySelector(suite.Selector.AlertDanger), null);
-        assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].facets.length, suite.Zero);
+        assert.notEqual(editorContainer.querySelector(suite.Selector.AlertDanger), null);
       }
-      const validFacetInput = container.querySelector(suite.Selector.FacetTextZero);
+      const validFacetInput = editorContainer.querySelector(suite.Selector.FacetText);
       validFacetInput.value = suite.ValidFacetText;
       validFacetInput.dispatchEvent({ type: Fixtures.InputEvent, target: validFacetInput });
-      const validFacetForm = container.querySelector(suite.Selector.RelFormZero);
+      const validFacetForm = editorContainer.querySelector(suite.Selector.RelForm);
       validFacetForm.dispatchEvent({ type: suite.SubmitEvent, target: validFacetForm, preventDefault: () => {} });
-      assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].facets.length, suite.One);
 
-      container.querySelector(suite.Selector.MilestoneAddZero).click();
+      editorContainer.querySelector(suite.Selector.MilestoneAddZero).click();
       const invalidMilestoneCases = [
         { summary: suite.ValidMilestoneSummary, day: suite.FractionalDay, scene: Fixtures.Empty },
         { summary: suite.ValidMilestoneSummary, day: suite.ZeroDay, scene: Fixtures.Empty },
@@ -4485,57 +4632,61 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
         { summary: suite.BadMilestoneSummary, day: Fixtures.Empty, scene: Fixtures.Empty },
       ];
       for (const badMilestone of invalidMilestoneCases) {
-        const summaryField = container.querySelector(suite.Selector.MilestoneSummaryZero);
+        const summaryField = editorContainer.querySelector(suite.Selector.MilestoneSummary);
         summaryField.value = badMilestone.summary;
         summaryField.dispatchEvent({ type: Fixtures.InputEvent, target: summaryField });
-        const dayField = container.querySelector(suite.Selector.MilestoneDayZero);
+        const dayField = editorContainer.querySelector(suite.Selector.MilestoneDay);
         dayField.value = badMilestone.day;
         dayField.dispatchEvent({ type: Fixtures.InputEvent, target: dayField });
-        const sceneField = container.querySelector(suite.Selector.MilestoneSceneZero);
+        const sceneField = editorContainer.querySelector(suite.Selector.MilestoneScene);
         sceneField.value = badMilestone.scene;
         sceneField.dispatchEvent({ type: Fixtures.InputEvent, target: sceneField });
-        const milestoneForm = container.querySelector(suite.Selector.RelFormZero);
+        const milestoneForm = editorContainer.querySelector(suite.Selector.RelForm);
         milestoneForm.dispatchEvent({ type: suite.SubmitEvent, target: milestoneForm, preventDefault: () => {} });
-        assert.notEqual(container.querySelector(suite.Selector.AlertDanger), null);
-        assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].milestones.length, suite.Zero);
+        assert.notEqual(editorContainer.querySelector(suite.Selector.AlertDanger), null);
       }
 
-      const goodSummaryField = container.querySelector(suite.Selector.MilestoneSummaryZero);
+      const goodSummaryField = editorContainer.querySelector(suite.Selector.MilestoneSummary);
       goodSummaryField.value = suite.ValidMilestoneSummary;
       goodSummaryField.dispatchEvent({ type: Fixtures.InputEvent, target: goodSummaryField });
-      const goodDayField = container.querySelector(suite.Selector.MilestoneDayZero);
+      const goodDayField = editorContainer.querySelector(suite.Selector.MilestoneDay);
       goodDayField.value = suite.ValidDayText;
       goodDayField.dispatchEvent({ type: Fixtures.InputEvent, target: goodDayField });
-      const goodSceneField = container.querySelector(suite.Selector.MilestoneSceneZero);
+      const goodSceneField = editorContainer.querySelector(suite.Selector.MilestoneScene);
       goodSceneField.value = suite.ValidSceneText;
       goodSceneField.dispatchEvent({ type: Fixtures.InputEvent, target: goodSceneField });
-      const goodMilestoneForm = container.querySelector(suite.Selector.RelFormZero);
+      const goodMilestoneForm = editorContainer.querySelector(suite.Selector.RelForm);
       goodMilestoneForm.dispatchEvent({ type: suite.SubmitEvent, target: goodMilestoneForm, preventDefault: () => {} });
+
+      editorContainer.querySelector(suite.Selector.SaveBtn).click();
+      await waitUntil(() => savedCount === suite.One);
+      assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].facets.length, suite.One);
       assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].milestones.length, suite.One);
       assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].milestones[suite.Zero].day, suite.Two);
       assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].milestones[suite.Zero].sceneNumber, suite.Three);
 
+      charsSection.renderCast(container, draft);
       container.querySelector(suite.Selector.RemoveCastZero).click();
-      container.querySelector(suite.Selector.AddCastBtn).click();
-      draft.cast[suite.One].name = suite.GammaName;
-      draft.cast[suite.One].slug = suite.GammaSlug;
-      charsSection.expandCastIndex(suite.Zero);
-      charsSection.expandCastIndex(suite.One);
+      const memberGamma = BuilderDraftState.createEmptyCharacter({ isPlayer: false });
+      memberGamma.name = suite.GammaName;
+      memberGamma.slug = suite.GammaSlug;
+      draft.cast.push(memberGamma);
       charsSection.renderCast(container, draft);
 
-      assert.notEqual(container.querySelector(suite.Selector.RelSectionZero), null);
-      assert.notEqual(container.querySelector(suite.Selector.RelSectionOne), null);
-      assert.notEqual(container.querySelector(suite.Selector.RelAddZero), null);
-      assert.notEqual(container.querySelector(suite.Selector.RelAddOne), null);
+      assert.notEqual(container.querySelector(suite.Selector.CastCardZero), null);
+      assert.notEqual(container.querySelector(suite.Selector.CastCardOne), null);
+      assert.notEqual(container.querySelector(suite.Selector.CastEditZero), null);
+      assert.notEqual(container.querySelector(suite.Selector.CastEditOne), null);
       const renderedIds = [];
       collectAllIds(container, renderedIds);
       assert.equal(renderedIds.length, new Set(renderedIds).size);
     } finally {
+      editor.destroy();
       charsSection.destroy();
     }
   });
 
-  it('Task 6 Fix Round 2 L2-new: Draft RelationshipsSection milestone edit preserves existing turnSeq while new milestones default turnSeq to null', () => {
+  it('Task 6 Fix Round 2 L2-new: Draft RelationshipsSection milestone edit inside CharacterEditorView preserves existing turnSeq while new milestones default turnSeq to null', async () => {
     const suite = Object.freeze({
       Zero: 0,
       One: 1,
@@ -4554,11 +4705,12 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       TurnChipTwelve: 'Turn #12',
       SubmitEvent: 'submit',
       Selector: Object.freeze({
-        RelToggleZero: '#builder-cast-rel-0-toggle-0',
-        MilestoneEditZero: '#builder-cast-rel-0-milestone-edit-0-0',
-        MilestoneAddZero: '#builder-cast-rel-0-milestone-add-0',
-        MilestoneSummaryZero: '#builder-cast-rel-0-summary-input',
-        RelFormZero: '#builder-cast-rel-0-form',
+        RelToggleZero: '#char-rel-toggle-0',
+        MilestoneEditZero: '#char-rel-milestone-edit-0-0',
+        MilestoneAddZero: '#char-rel-milestone-add-0',
+        MilestoneSummaryZero: '#char-rel-summary-input',
+        RelFormZero: '#char-rel-form',
+        SaveBtn: '#char-editor-save-btn',
       }),
     });
 
@@ -4591,22 +4743,28 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
 
     const { documentRef } = createFakeDom();
     const container = documentRef.createElement(suite.DivTag);
-    const charsSection = new BuilderCharactersSection({
+    const modalRoot = documentRef.createElement(suite.DivTag);
+    documentRef.body.append(container, modalRoot);
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+    let savedCount = suite.Zero;
+    const editor = new CharacterEditorView({
+      container,
       documentRef,
-      api: {
-        listCharacterTemplates: async () => ({ items: [], total: suite.Zero, nextCursor: null }),
+      confirmModal,
+      api: {},
+      onSaved: (nextDraft) => {
+        draft.cast[suite.Zero] = nextDraft;
+        savedCount += suite.One;
       },
-      onDraftMutated: () => {},
-      onRerender: () => {
-        charsSection.renderCast(container, draft);
-      },
-      onAlert: () => {},
-      isOpenCheck: () => true,
     });
 
     try {
-      charsSection.expandCastIndex(suite.Zero);
-      charsSection.renderCast(container, draft);
+      editor.open({
+        sourceMode: CharacterEditorView.Mode.Builder,
+        initialSection: CharacterEditorView.Section.Relationships,
+        draftTarget: { kind: Fixtures.RoleCast, index: suite.Zero, isNew: false },
+        characterDraft: draft.cast[suite.Zero],
+      });
 
       container.querySelector(suite.Selector.RelToggleZero).click();
       assert.equal(container.textContent.includes(suite.TurnChipTwelve), true);
@@ -4618,8 +4776,6 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       const editForm = container.querySelector(suite.Selector.RelFormZero);
       editForm.dispatchEvent({ type: suite.SubmitEvent, target: editForm, preventDefault: () => {} });
 
-      assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].milestones[suite.Zero].summary, suite.EditedSummary);
-      assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].milestones[suite.Zero].turnSeq, suite.TurnTwelve);
       assert.equal(container.textContent.includes(suite.TurnChipTwelve), true);
 
       container.querySelector(suite.Selector.MilestoneAddZero).click();
@@ -4629,10 +4785,14 @@ describe('Task 3 — Modular Builder State, Full-Page BuilderView, Sections 1-3 
       const addForm = container.querySelector(suite.Selector.RelFormZero);
       addForm.dispatchEvent({ type: suite.SubmitEvent, target: addForm, preventDefault: () => {} });
 
+      container.querySelector(suite.Selector.SaveBtn).click();
+      await waitUntil(() => savedCount === suite.One);
+      assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].milestones[suite.Zero].summary, suite.EditedSummary);
+      assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].milestones[suite.Zero].turnSeq, suite.TurnTwelve);
       assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].milestones.length, suite.Two);
       assert.equal(draft.cast[suite.Zero].presetRelationships[suite.Zero].milestones[suite.One].turnSeq, null);
     } finally {
-      charsSection.destroy();
+      editor.destroy();
     }
   });
 });
@@ -5250,6 +5410,417 @@ describe('uncapped builder group size inputs and validation', () => {
       );
     } finally {
       section.destroy();
+    }
+  });
+});
+
+const ExplicitNsfwBuilderSuite = Object.freeze({
+  SuiteName: 'Task 3: Explicit / NSFW ceiling and explicit world defaults UI (Builder)',
+  Zero: 0,
+  One: 1,
+  Six: 6,
+  GlossaryLimit: 50,
+  ExplicitNsfwLabel: 'Explicit / NSFW',
+  ExplicitCheckboxLabel: 'Include explicit world defaults (consenting adults only)',
+  ModernSetKey: 'modern_day',
+  FantasySetKey: 'fantasy',
+  NoSetKey: '',
+  IntimacyHeadingKey: 'intimacy',
+  WorldDefaultExplicitProp: 'worldDefaultExplicit',
+  DraftTitle: 'Sunlit Explicit Builder',
+  DraftPremise: 'A candid consenting-adult neighborhood.',
+  DraftLocation: 'Front porch',
+  ForbiddenMinorPattern: /\b(?:kid|kids|child|children|school|schools|minor|minors)\b/i,
+  Selector: Object.freeze({
+    ContentCeiling: '#builder-scenario-content-ceiling',
+    WorldDefault: '#builder-world-default',
+    WorldDefaultExplicit: '#builder-world-default-explicit',
+    MagicVariant: '#builder-world-variant-magic',
+    OptionTag: 'option',
+    InputOrSelect: 'select, input',
+  }),
+});
+
+describe(ExplicitNsfwBuilderSuite.SuiteName, () => {
+  it('round-trips Explicit / NSFW and worldDefaultExplicit through BuilderDraftState, auto-syncs & resets manual override across drafts, and places checkbox above variant selects', async () => {
+    const suite = ExplicitNsfwBuilderSuite;
+
+    assert.equal(
+      BuilderDraftState.usesExplicitWorldDefaults(BuilderDraftState.ContentCeiling.ExplicitOpen),
+      true,
+    );
+    assert.equal(
+      BuilderDraftState.usesExplicitWorldDefaults(BuilderDraftState.ContentCeiling.ExplicitNsfw),
+      true,
+    );
+    assert.equal(
+      BuilderDraftState.usesExplicitWorldDefaults(BuilderDraftState.ContentCeiling.Explicit),
+      false,
+    );
+    assert.equal(
+      BuilderDraftState.usesExplicitWorldDefaults(BuilderDraftState.ContentCeiling.Sensual),
+      false,
+    );
+
+    const freshDraft = BuilderDraftState.createEmptyDraft();
+    assert.equal(freshDraft.worldDefaultExplicit, false);
+    assert.equal(Object.hasOwn(BuilderDraftState.toWizardPayload(freshDraft), suite.WorldDefaultExplicitProp), false);
+
+    const legacyExplicitOmitted = BuilderDraftState.fromLegacyDraft({
+      step: suite.One,
+      scenario: { contentCeiling: BuilderDraftState.ContentCeiling.ExplicitNsfw },
+      worldDefault: suite.ModernSetKey,
+    }).draft;
+    assert.equal(legacyExplicitOmitted.scenario.contentCeiling, BuilderDraftState.ContentCeiling.ExplicitNsfw);
+    assert.equal(legacyExplicitOmitted.worldDefaultExplicit, true);
+
+    const legacyExplicitOptOut = BuilderDraftState.fromLegacyDraft({
+      step: suite.One,
+      scenario: { contentCeiling: BuilderDraftState.ContentCeiling.ExplicitNsfw },
+      worldDefault: suite.ModernSetKey,
+      worldDefaultExplicit: false,
+    }).draft;
+    assert.equal(legacyExplicitOptOut.worldDefaultExplicit, false);
+
+    const legacyPlayerLedOmitted = BuilderDraftState.normalizeDraft({
+      scenario: { contentCeiling: BuilderDraftState.ContentCeiling.Explicit },
+      worldDefault: suite.ModernSetKey,
+    });
+    assert.equal(legacyPlayerLedOmitted.worldDefaultExplicit, false);
+
+    const legacyNoSetExplicitTrue = BuilderDraftState.normalizeDraft({
+      worldDefault: suite.NoSetKey,
+      worldDefaultExplicit: true,
+    });
+    assert.equal(legacyNoSetExplicitTrue.worldDefaultExplicit, false);
+
+    const sets = JSON.parse(JSON.stringify(new WorldDefaults().list()));
+    const mounted = mountScenarioSection({ getWorldDefaultSets: async () => ({ sets }) }, () => {});
+    try {
+      mounted.render();
+      await waitUntil(() => mounted.container.querySelector(suite.Selector.WorldDefault) !== null);
+
+      const ceilingSelect = mounted.container.querySelector(suite.Selector.ContentCeiling);
+      const nsfwOption = ceilingSelect
+        .querySelectorAll(suite.Selector.OptionTag)
+        .find((optionEl) => optionEl.value === BuilderDraftState.ContentCeiling.ExplicitNsfw);
+      assert.notEqual(nsfwOption, undefined);
+      assert.equal(nsfwOption.value, BuilderDraftState.ContentCeiling.ExplicitNsfw);
+      assert.equal(nsfwOption.textContent, suite.ExplicitNsfwLabel);
+
+      assert.equal(mounted.container.querySelector(suite.Selector.WorldDefaultExplicit), null);
+
+      chooseOption(mounted.container.querySelector(suite.Selector.WorldDefault), suite.FantasySetKey);
+      const explicitCheckbox = mounted.container.querySelector(suite.Selector.WorldDefaultExplicit);
+      const magicVariant = mounted.container.querySelector(suite.Selector.MagicVariant);
+      assert.notEqual(explicitCheckbox, null);
+      assert.notEqual(magicVariant, null);
+      assert.equal(explicitCheckbox.checked, false);
+      assert.equal(explicitCheckbox.parentNode.textContent.includes(suite.ExplicitCheckboxLabel), true);
+
+      const orderedIds = mounted.container
+        .querySelectorAll(suite.Selector.InputOrSelect)
+        .map((control) => control.id);
+      const worldDefaultIdx = orderedIds.indexOf(suite.Selector.WorldDefault.slice(suite.One));
+      const explicitIdx = orderedIds.indexOf(suite.Selector.WorldDefaultExplicit.slice(suite.One));
+      const magicIdx = orderedIds.indexOf(suite.Selector.MagicVariant.slice(suite.One));
+      assert.equal(explicitIdx > worldDefaultIdx, true);
+      assert.equal(explicitIdx < magicIdx, true);
+
+      mounted.section.render(mounted.container, mounted.draft, { disabled: true });
+      assert.equal(mounted.container.querySelector(suite.Selector.ContentCeiling).disabled, true);
+      assert.equal(mounted.container.querySelector(suite.Selector.WorldDefaultExplicit).disabled, true);
+      mounted.render();
+
+      chooseOption(
+        mounted.container.querySelector(suite.Selector.ContentCeiling),
+        BuilderDraftState.ContentCeiling.ExplicitNsfw,
+      );
+      assert.equal(mounted.draft.worldDefaultExplicit, true);
+      assert.equal(mounted.container.querySelector(suite.Selector.WorldDefaultExplicit).checked, true);
+
+      chooseOption(
+        mounted.container.querySelector(suite.Selector.ContentCeiling),
+        BuilderDraftState.ContentCeiling.Explicit,
+      );
+      assert.equal(mounted.draft.worldDefaultExplicit, false);
+      assert.equal(mounted.container.querySelector(suite.Selector.WorldDefaultExplicit).checked, false);
+
+      chooseOption(
+        mounted.container.querySelector(suite.Selector.ContentCeiling),
+        BuilderDraftState.ContentCeiling.ExplicitOpen,
+      );
+      assert.equal(mounted.draft.worldDefaultExplicit, true);
+      assert.equal(mounted.container.querySelector(suite.Selector.WorldDefaultExplicit).checked, true);
+
+      const checkboxBeforeManual = mounted.container.querySelector(suite.Selector.WorldDefaultExplicit);
+      checkboxBeforeManual.checked = false;
+      checkboxBeforeManual.dispatchEvent({ type: Fixtures.ChangeEvent, target: checkboxBeforeManual });
+      assert.equal(mounted.draft.worldDefaultExplicit, false);
+
+      chooseOption(
+        mounted.container.querySelector(suite.Selector.ContentCeiling),
+        BuilderDraftState.ContentCeiling.ExplicitNsfw,
+      );
+      assert.equal(mounted.draft.worldDefaultExplicit, false);
+      assert.equal(mounted.container.querySelector(suite.Selector.WorldDefaultExplicit).checked, false);
+
+      chooseOption(mounted.container.querySelector(suite.Selector.WorldDefault), suite.NoSetKey);
+      assert.equal(mounted.draft.worldDefaultExplicit, false);
+      assert.equal(mounted.container.querySelector(suite.Selector.WorldDefaultExplicit), null);
+
+      chooseOption(mounted.container.querySelector(suite.Selector.WorldDefault), suite.ModernSetKey);
+      assert.equal(mounted.draft.worldDefaultExplicit, true);
+      assert.equal(mounted.container.querySelector(suite.Selector.WorldDefaultExplicit).checked, true);
+
+      const checkboxBeforeSwitch = mounted.container.querySelector(suite.Selector.WorldDefaultExplicit);
+      checkboxBeforeSwitch.checked = false;
+      checkboxBeforeSwitch.dispatchEvent({ type: Fixtures.ChangeEvent, target: checkboxBeforeSwitch });
+      assert.equal(mounted.draft.worldDefaultExplicit, false);
+
+      const secondDraft = BuilderDraftState.createEmptyDraft();
+      secondDraft.worldDefault = suite.ModernSetKey;
+      mounted.section.render(mounted.container, secondDraft);
+      const secondCeiling = mounted.container.querySelector(suite.Selector.ContentCeiling);
+      chooseOption(secondCeiling, BuilderDraftState.ContentCeiling.ExplicitNsfw);
+      assert.equal(secondDraft.worldDefaultExplicit, true);
+    } finally {
+      mounted.section.destroy();
+    }
+
+    const store = new SqliteStore(Fixtures.MemoryDbPath);
+    try {
+      const draft = BuilderDraftState.createEmptyDraft({
+        campaignType: BuilderDraftState.CampaignType.Solo,
+      });
+      draft.scenario.title = suite.DraftTitle;
+      draft.scenario.premise = suite.DraftPremise;
+      draft.scenario.contentCeiling = BuilderDraftState.ContentCeiling.ExplicitNsfw;
+      draft.worldDefault = suite.ModernSetKey;
+      draft.worldDefaultExplicit = true;
+      draft.opening.location = suite.DraftLocation;
+
+      const saved = store.createBuilderDraft({
+        title: draft.scenario.title,
+        campaignType: draft.campaignType,
+        activeSection: BuilderDraftState.Section.Scenario,
+        draft,
+      });
+      const reloaded = BuilderDraftState.normalizeDraft(store.getBuilderDraft(saved.id).draft);
+      assert.equal(reloaded.scenario.contentCeiling, BuilderDraftState.ContentCeiling.ExplicitNsfw);
+      assert.equal(reloaded.worldDefaultExplicit, true);
+
+      const payload = BuilderDraftState.toWizardPayload(reloaded);
+      assert.equal(payload.contentCeiling, BuilderDraftState.ContentCeiling.ExplicitNsfw);
+      assert.equal(payload.worldDefaultExplicit, true);
+
+      const created = store.createCampaignFromWizard(payload);
+      const persisted = store.getCampaign(created.campaign.id);
+      assert.equal(persisted.contentCeiling, BuilderDraftState.ContentCeiling.ExplicitNsfw);
+      assert.equal(persisted.worldDefaultExplicit, true);
+      assert.equal(persisted.streetLifePools.length, suite.Six);
+      for (const pool of persisted.streetLifePools) {
+        for (const line of pool.lines) {
+          assert.equal(suite.ForbiddenMinorPattern.test(line), false);
+        }
+      }
+      const glossaryEntries = store.listGlossaryEntries(persisted.id, { limit: suite.GlossaryLimit }).items;
+      assert.equal(
+        glossaryEntries.some((entry) => entry.worldDefaultHeading === suite.IntimacyHeadingKey),
+        true,
+      );
+    } finally {
+      store.close();
+    }
+  });
+
+  it('Task 4 end-to-end: WorldsApp Builder <-> CharacterEditorView preserves draft on Cancel/Save, sends slug+knowledgeDomains on Save to Library, and flushes draft before Open Library', async () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      DraftTitle: 'Lantern Harbor Builder',
+      CastName: 'Corvus Vane',
+      CastSlug: 'corvus_vane',
+      DomainsInput: 'arcane, harbor_law',
+      ExpectedDomains: Object.freeze(['arcane', 'harbor_law']),
+      SavedTemplateId: 'ct-builder-saved-1',
+      SavedTemplateLabel: 'Corvus Vane (Lantern Harbor Builder)',
+      MethodPost: 'POST',
+      DraftsCreateRoute: 'POST /api/builder/drafts',
+      DraftsUpdatePrefix: 'PATCH /api/builder/drafts/',
+      TemplatesCreateRoute: 'POST /api/library/characters',
+      TemplatesGetPrefix: 'GET /api/library/characters/',
+      Slash: '/',
+      EventOrderFlush: 'builder_draft_flush',
+      EventOrderLibraryGet: 'library_template_get',
+    });
+
+    const { documentRef, windowRef, createShellRoot } = createFakeDom();
+    const root = createShellRoot();
+    documentRef.body.append(root);
+
+    const savedTemplates = new Map();
+    const draftSaveBodies = [];
+    const createdTemplatePayloads = [];
+    const timeline = [];
+    let draftListCalls = suite.Zero;
+
+    /**
+     * @param {string} url
+     * @param {RequestInit} [init]
+     * @returns {Promise<Response>}
+     */
+    const fakeFetch = async (url, init = {}) => {
+      const parsed = new URL(url, Fixtures.BaseOrigin);
+      const method = init.method ?? Fixtures.Http.Get;
+      const route = `${method} ${parsed.pathname}`;
+
+      if (route === Fixtures.Http.HealthRoute) {
+        return jsonResponse(Fixtures.OkStatus, {
+          status: Fixtures.HealthStatusOk,
+          apiKeyConfigured: true,
+          sync: { mode: Fixtures.SyncModeLocalOnly, status: Fixtures.SyncModeLocalOnly },
+          dailySpend: { totalUsd: Fixtures.Zero, unpricedCount: Fixtures.Zero, callCount: Fixtures.Zero },
+        });
+      }
+      if (route === Fixtures.Http.SettingsRoute) {
+        return jsonResponse(Fixtures.OkStatus, {
+          models: { director: Fixtures.ModelDirector, composer: Fixtures.ModelComposer },
+          sceneStyles: SceneStyle.Defaults,
+          publicOdds: Fixtures.Ten,
+          privateOdds: Fixtures.Five,
+          scribeInterval: Fixtures.Five,
+          pedantEnabled: false,
+          dailyWarnUsd: null,
+          apiKey: { configured: true, source: Fixtures.ApiKeySourceEnv },
+        });
+      }
+      if (route === Fixtures.Http.ModelsRoute) {
+        return jsonResponse(Fixtures.OkStatus, { defaults: {}, openrouter: [], fetchedAt: null, stale: false, warning: null });
+      }
+      if (route === Fixtures.Http.CampaignsRoute) {
+        return jsonResponse(Fixtures.OkStatus, { items: [], total: Fixtures.Zero, nextCursor: null });
+      }
+      if (route === Fixtures.Http.ProtocolDefaultsRoute) {
+        return jsonResponse(Fixtures.OkStatus, { groups: [] });
+      }
+      if (route === Fixtures.Http.WorldTemplatesRoute) {
+        return jsonResponse(Fixtures.OkStatus, { items: [], total: Fixtures.Zero, nextCursor: null });
+      }
+      if (route === `${Fixtures.Http.Get} ${Fixtures.Http.DraftsRoute.split(Fixtures.Space)[Fixtures.One]}`) {
+        draftListCalls += suite.One;
+        return jsonResponse(Fixtures.OkStatus, { items: [], total: Fixtures.Zero, nextCursor: null });
+      }
+      if (route === suite.DraftsCreateRoute || route.startsWith(suite.DraftsUpdatePrefix)) {
+        const body = JSON.parse(init.body);
+        draftSaveBodies.push(body);
+        timeline.push(suite.EventOrderFlush);
+        return jsonResponse(Fixtures.OkStatus, {
+          draft: { id: Fixtures.DraftIdOne, ...body },
+        });
+      }
+      if (route === suite.TemplatesCreateRoute && method === suite.MethodPost) {
+        const body = JSON.parse(init.body);
+        createdTemplatePayloads.push(body);
+        const created = {
+          id: suite.SavedTemplateId,
+          ...body,
+          hasAvatar: false,
+          avatarUpdatedAt: null,
+          avatarPrompt: Fixtures.Empty,
+        };
+        savedTemplates.set(created.id, created);
+        return jsonResponse(Fixtures.CreatedStatus, { characterTemplate: created });
+      }
+      if (route.startsWith(suite.TemplatesGetPrefix)) {
+        timeline.push(suite.EventOrderLibraryGet);
+        const targetId = parsed.pathname.split(suite.Slash).pop();
+        return jsonResponse(Fixtures.OkStatus, { characterTemplate: savedTemplates.get(targetId) ?? null });
+      }
+      if (route === Fixtures.Http.CharacterTemplatesRoute) {
+        const items = [...savedTemplates.values()];
+        return jsonResponse(Fixtures.OkStatus, { items, total: items.length, nextCursor: null });
+      }
+      return jsonResponse(Fixtures.OkStatus, {});
+    };
+
+    const api = new WorldsApi({ csrfToken: Fixtures.CsrfToken, fetchImpl: fakeFetch, documentRef });
+    const app = new WorldsApp({
+      api,
+      rootElement: root,
+      documentRef,
+      windowRef,
+      brainRefreshDebounceMs: Fixtures.Zero,
+      successAutoDismissMs: Fixtures.FastDebounceMs,
+    });
+
+    try {
+      await app.init();
+      root.querySelector(Fixtures.Selector.BuilderBtn).click();
+      await waitUntil(() => root.querySelector(Fixtures.Selector.ScenarioTitle) !== null);
+      const listCallsAfterInitialOpen = draftListCalls;
+
+      const titleInput = root.querySelector(Fixtures.Selector.ScenarioTitle);
+      titleInput.value = suite.DraftTitle;
+      titleInput.dispatchEvent({ type: Fixtures.InputEvent, target: titleInput });
+
+      root.querySelector(Fixtures.Selector.SectionCastBtn).click();
+      root.querySelector(Fixtures.Selector.CastAddBlankBtn).click();
+      await waitUntil(() => !root.querySelector(Fixtures.Selector.CharacterEditorView).classList.contains(Fixtures.HiddenClass));
+      assert.equal(root.querySelector(Fixtures.Selector.BuilderView).classList.contains(Fixtures.HiddenClass), true);
+
+      root.querySelector(Fixtures.Selector.EditorCancelBtn).click();
+      assert.equal(root.querySelector(Fixtures.Selector.BuilderView).classList.contains(Fixtures.HiddenClass), false);
+      assert.equal(root.querySelector(Fixtures.Selector.CastCardZero), null);
+      assert.equal(root.querySelector(Fixtures.Selector.DraftTitle).textContent, suite.DraftTitle);
+      assert.equal(draftListCalls, listCallsAfterInitialOpen);
+
+      root.querySelector(Fixtures.Selector.CastAddBlankBtn).click();
+      const nameInput = root.querySelector(Fixtures.Selector.EditorNameInput);
+      nameInput.value = suite.CastName;
+      nameInput.dispatchEvent({ type: Fixtures.InputEvent, target: nameInput });
+      root.querySelector(Fixtures.Selector.EditorSectionRole).click();
+      const domainsInput = root.querySelector(Fixtures.Selector.EditorKnowledgeDomains);
+      domainsInput.value = suite.DomainsInput;
+      domainsInput.dispatchEvent({ type: Fixtures.InputEvent, target: domainsInput });
+
+      root.querySelector(Fixtures.Selector.EditorSaveBtn).click();
+      await waitUntil(() => !root.querySelector(Fixtures.Selector.BuilderView).classList.contains(Fixtures.HiddenClass));
+      assert.equal(draftListCalls, listCallsAfterInitialOpen);
+      assert.ok(root.querySelector(Fixtures.Selector.CastCardZero).textContent.includes(suite.CastName));
+      assert.equal(root.querySelector(Fixtures.Selector.DraftTitle).textContent, suite.DraftTitle);
+
+      root.querySelector(Fixtures.Selector.CastEditZero).click();
+      root.querySelector(Fixtures.Selector.EditorSaveLibToggle).click();
+      const saveLibLabel = root.querySelector(Fixtures.Selector.EditorSaveLibLabel);
+      assert.equal(saveLibLabel.value, suite.SavedTemplateLabel);
+      const saveLibForm = root.querySelector(Fixtures.Selector.EditorSaveLibForm);
+      saveLibForm.dispatchEvent({ type: Fixtures.SubmitEvent, target: saveLibForm, preventDefault: () => {} });
+      await waitUntil(() => root.querySelector(Fixtures.Selector.EditorOpenLibBtn) !== null);
+
+      assert.equal(createdTemplatePayloads.length, suite.One);
+      assert.equal(createdTemplatePayloads[suite.Zero].slug, suite.CastSlug);
+      assert.deepEqual(createdTemplatePayloads[suite.Zero].knowledgeDomains, [...suite.ExpectedDomains]);
+
+      timeline.length = suite.Zero;
+      root.querySelector(Fixtures.Selector.EditorOpenLibBtn).click();
+      await waitUntil(() => timeline.includes(suite.EventOrderLibraryGet));
+
+      assert.ok(draftSaveBodies.length >= suite.One);
+      assert.equal(
+        draftSaveBodies[draftSaveBodies.length - suite.One].draft.cast[suite.Zero].name,
+        suite.CastName,
+      );
+      const flushIdx = timeline.indexOf(suite.EventOrderFlush);
+      const libGetIdx = timeline.indexOf(suite.EventOrderLibraryGet);
+      assert.ok(flushIdx >= suite.Zero && flushIdx < libGetIdx);
+      await waitUntil(
+        () => !root.querySelector(Fixtures.Selector.CharacterEditorView).classList.contains(Fixtures.HiddenClass) &&
+          root.querySelector(Fixtures.Selector.EditorNameInput)?.value === suite.CastName,
+      );
+    } finally {
+      app.destroy();
     }
   });
 });

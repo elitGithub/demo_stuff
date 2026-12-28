@@ -1754,6 +1754,7 @@ export class InspectorDrawer {
       campaignTitle: campaign?.title ?? InspectorDrawer.#EmptyText,
       inFlashback,
       worldDefault: campaign?.worldDefault,
+      worldDefaultExplicit: Boolean(campaign?.worldDefaultExplicit),
     });
     if (previousId !== nextId) {
       this.#castLoadState = nextId === null

@@ -35,6 +35,7 @@ import { SceneRibbon } from '../public/components/SceneRibbon.mjs';
 import { StoryReminderPanel } from '../public/components/StoryReminderPanel.mjs';
 import { TimeOfDayOptions } from '../public/components/TimeOfDayOptions.mjs';
 import { VisualStylePresets } from '../public/components/VisualStylePresets.mjs';
+import { WorldDefaultChoices } from '../public/components/WorldDefaultChoices.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
 import { Security } from '../src/http/Security.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
@@ -1795,7 +1796,6 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       'components/CharacterCardSchema.mjs',
       'components/CharacterEditorView.mjs',
       'components/CharacterModal.mjs',
-      'components/CharacterTemplateEditor.mjs',
       'components/ChatView.mjs',
       'components/CollapsibleSection.mjs',
       'components/ComposerBar.mjs',
@@ -31106,6 +31106,7 @@ const RefusalRoutingUiSuite = Object.freeze({
     'Sensual (non-graphic)',
     'Explicit (player-led)',
     'Explicit (world-driven)',
+    'Explicit / NSFW',
   ]),
   RefusalPolicy: Object.freeze({
     NonExplicitThenFallback: 'non_explicit_then_fallback',
@@ -50935,7 +50936,7 @@ const WorldDefaultWindowUiSuite = Object.freeze({
 });
 
 /**
- * @param {{onCopyWorldDefaults?: ((campaignId: string, worldDefault: string) => Promise<object>) | null}} [options]
+ * @param {{onCopyWorldDefaults?: ((campaignId: string, copyOptions: {worldDefault: string, worldDefaultExplicit: boolean}) => Promise<object>) | null}} [options]
  * @returns {{modal: CampaignEditorView, modalRoot: object, savedPayloads: Array<object>}}
  * @throws {TypeError}
  */
@@ -51029,11 +51030,11 @@ describe(WorldDefaultWindowUiSuite.SuiteName, () => {
     const harness = createWorldDefaultWindowHarness({
       /**
        * @param {string} campaignId
-       * @param {string} worldDefault
+       * @param {{worldDefault: string, worldDefaultExplicit: boolean}} copyOptions
        * @returns {Promise<object>}
        */
-      onCopyWorldDefaults: (campaignId, worldDefault) => {
-        copyCalls.push({ campaignId, worldDefault });
+      onCopyWorldDefaults: (campaignId, copyOptions) => {
+        copyCalls.push({ campaignId, copyOptions });
         return new Promise((resolve, reject) => {
           settleCopy = { resolve, reject };
         });
@@ -51072,7 +51073,10 @@ describe(WorldDefaultWindowUiSuite.SuiteName, () => {
     await chooseWorldDefaultOption(modalRoot, suite.Selector.SetSelect, suite.FantasySetKey);
     assert.equal(copyButton().disabled, false);
     const pendingClick = copyButton().dispatchEvent(suite.Event.Click);
-    assert.deepEqual(copyCalls, [{ campaignId: suite.CampaignWithSet.id, worldDefault: suite.FantasySetKey }]);
+    assert.deepEqual(copyCalls, [{
+      campaignId: suite.CampaignWithSet.id,
+      copyOptions: { worldDefault: suite.FantasySetKey, worldDefaultExplicit: false },
+    }]);
     assert.equal(copyButton().disabled, true);
     assert.equal(copyButton().className.includes(suite.LoadingClass), true);
     settleCopy.resolve(suite.CopyResult);
@@ -51145,7 +51149,10 @@ describe(WorldDefaultWindowUiSuite.SuiteName, () => {
         (request) => `${request.method} ${request.path}` === suite.Route.Copy,
       );
       assert.equal(copyRequests.length, suite.One);
-      assert.deepEqual(copyRequests[suite.Zero].body, { worldDefault: suite.ModernSetKey });
+      assert.deepEqual(copyRequests[suite.Zero].body, {
+        worldDefault: suite.ModernSetKey,
+        worldDefaultExplicit: false,
+      });
       const routeKeys = listRouteKeys();
       assert.equal(routeKeys.lastIndexOf(suite.Route.Glossary) > routeKeys.indexOf(suite.Route.Copy), true);
       assert.equal(editorRoot.textContent.includes(suite.CopyNotice), true);
@@ -55968,11 +55975,11 @@ describe(CampaignEditorTask2Suite.SuiteTitle, () => {
       onRequestDelete: () => {},
       /**
        * @param {string} campaignId
-       * @param {string} worldDefault
+       * @param {{worldDefault: string, worldDefaultExplicit: boolean}} copyOptions
        * @returns {Promise<object>}
        */
-      onCopyWorldDefaults: async (campaignId, worldDefault) => {
-        copyCalls.push({ campaignId, worldDefault });
+      onCopyWorldDefaults: async (campaignId, copyOptions) => {
+        copyCalls.push({ campaignId, copyOptions });
         return nextCopyResponse;
       },
     });
@@ -56009,7 +56016,10 @@ describe(CampaignEditorTask2Suite.SuiteTitle, () => {
       campaign: { ...emptyPoolsCampaign, worldDefault: suite.ModernSetKey, streetLifePools: modernPools },
     };
     await editorRoot.querySelector(suite.Selector.CopyDefaultsBtn).dispatchEvent(suite.Event.Click);
-    assert.deepEqual(copyCalls, [{ campaignId: emptyPoolsCampaign.id, worldDefault: suite.ModernSetKey }]);
+    assert.deepEqual(copyCalls, [{
+      campaignId: emptyPoolsCampaign.id,
+      copyOptions: { worldDefault: suite.ModernSetKey, worldDefaultExplicit: false },
+    }]);
     assert.equal(editor.hasUnsavedChanges(), false);
 
     editor.open({
@@ -57448,5 +57458,546 @@ describe('Task 3 Fix Round 1 — Hydration, Avatar Isolation, Counts, Draft Subf
     } finally {
       app.destroy();
     }
+  });
+});
+
+const ExplicitNsfwUiSuite = Object.freeze({
+  SuiteName: 'Task 3: Explicit / NSFW and explicit world defaults UI (WorldDefaultChoices, CampaignEditorView, WorldsApi, GlossaryTab)',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Five: 5,
+  Six: 6,
+  StatusOk: 200,
+  ModernSetKey: 'modern_day',
+  FantasySetKey: 'fantasy',
+  UnknownSetKey: 'unknown_set',
+  NoSetKey: '',
+  FantasyFirstPoolLabel: 'Village',
+  SensualValue: 'sensual',
+  ExplicitNsfwValue: 'explicit_nsfw',
+  ExplicitNsfwLabel: 'Explicit / NSFW',
+  ExplicitPlayerLedValue: 'explicit',
+  ExplicitCheckboxLabel: 'Include explicit world defaults (consenting adults only)',
+  IntimacyKey: 'intimacy',
+  IntimacyLabel: 'Intimacy',
+  StrangersKey: 'strangers',
+  CustomPoolLabel: 'Harbor Docks',
+  CustomPoolLine: 'ropes creaking against timber pilings',
+  SettingOutdoors: 'outdoors',
+  UpdatedNoticeFragment: 'Updated headings: 3.',
+  CopiedNoticeFragment: 'Copied headings: 1.',
+  WorldDefaultExplicitProp: 'worldDefaultExplicit',
+  CampaignId: 'camp-explicit-ui',
+  CampaignTitle: 'Explicit UI Test',
+  ForbiddenMinorPattern: /\b(?:kid|kids|child|children|school|schools|minor|minors)\b/i,
+  ApiBaseUrl: 'http://127.0.0.1:4100',
+  CsrfToken: 'csrf-explicit-ui',
+  ContentTypeHeader: 'content-type',
+  JsonContentType: 'application/json',
+  Newline: '\n',
+  BadStringBool: 'true',
+  BadNumberBool: 1,
+  IntimacyEntry: Object.freeze({
+    id: 'gloss-intimacy',
+    term: 'World default: Intimacy',
+    category: LoreCategory.Lore,
+    aliases: Object.freeze([]),
+    definition: 'All participants are consenting adults.',
+    deepNotes: '',
+    knowledgeDomains: Object.freeze([]),
+    knownBy: Object.freeze([]),
+    secretNotes: '',
+    alwaysActive: true,
+    worldDefaultHeading: 'intimacy',
+  }),
+  Selector: Object.freeze({
+    EditorView: '#campaign-editor-view',
+    Form: 'form',
+    WorldDefaultSelect: '#campaign-world-default-select',
+    WorldDefaultExplicit: '#campaign-world-default-explicit-input',
+    CopyDefaultsBtn: '#campaign-copy-defaults-btn',
+    ContentCeilingSelect: '#campaign-content-ceiling-select',
+    StreetLifeResetBtn: '#campaign-street-life-reset-btn',
+    PoolCard: '.street-life-pool-card',
+    PoolLabelZero: '#campaign-street-life-label-0',
+    PoolLinesZero: '#campaign-street-life-lines-0',
+    PoolLinesPrefix: '#campaign-street-life-lines-',
+    OptionTag: 'option',
+    EditIntimacy: '#glossary-edit-gloss-intimacy',
+    ResetIntimacy: '#glossary-reset-default-gloss-intimacy',
+    Pill: '.tag-pill',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Change: 'change',
+    Submit: 'submit',
+  }),
+});
+
+describe(ExplicitNsfwUiSuite.SuiteName, () => {
+  it('resolves explicit headings, fallback reset headings, explicit pools, and draft/raw stock pool matching in WorldDefaultChoices', () => {
+    const suite = ExplicitNsfwUiSuite;
+    const sets = JSON.parse(JSON.stringify(new WorldDefaults().list()));
+    const headingOpts = WorldDefaultChoices.headingOptions(sets);
+    const intimacyOpts = headingOpts.filter((opt) => opt.value === suite.IntimacyKey);
+    assert.equal(intimacyOpts.length, suite.One);
+    assert.equal(intimacyOpts[suite.Zero].label, suite.IntimacyLabel);
+
+    const explicitStrangers = WorldDefaultChoices.setHeading(sets, suite.ModernSetKey, suite.StrangersKey, true);
+    const vanillaStrangers = WorldDefaultChoices.setHeading(sets, suite.ModernSetKey, suite.StrangersKey, false);
+    assert.notEqual(explicitStrangers, null);
+    assert.notEqual(vanillaStrangers, null);
+    assert.notEqual(explicitStrangers.text, vanillaStrangers.text);
+    assert.deepEqual(WorldDefaultChoices.variantOptions(explicitStrangers), []);
+
+    const intimacyWhenChecked = WorldDefaultChoices.setHeading(sets, suite.ModernSetKey, suite.IntimacyKey, true);
+    const intimacyWhenUnchecked = WorldDefaultChoices.setHeading(sets, suite.ModernSetKey, suite.IntimacyKey, false);
+    assert.notEqual(intimacyWhenChecked, null);
+    assert.notEqual(intimacyWhenUnchecked, null);
+    assert.equal(intimacyWhenUnchecked.key, suite.IntimacyKey);
+
+    const vanillaPools = WorldDefaultChoices.poolsFor(sets, suite.ModernSetKey, false);
+    const explicitPools = WorldDefaultChoices.poolsFor(sets, suite.ModernSetKey, true);
+    assert.equal(vanillaPools.length, suite.Six);
+    assert.equal(explicitPools.length, suite.Six);
+    assert.equal(WorldDefaultChoices.poolsMatchStock(sets, suite.ModernSetKey, vanillaPools, false), true);
+    assert.equal(WorldDefaultChoices.poolsMatchStock(sets, suite.ModernSetKey, vanillaPools, true), false);
+
+    const draftStylePools = explicitPools.map((pool) => ({
+      label: pool.label,
+      setting: pool.setting,
+      linesText: pool.lines.join(suite.Newline),
+    }));
+    assert.equal(WorldDefaultChoices.poolsMatchStock(sets, suite.ModernSetKey, draftStylePools, true), true);
+    assert.equal(WorldDefaultChoices.poolsMatchStock(sets, suite.ModernSetKey, draftStylePools, false), false);
+    assert.equal(
+      WorldDefaultChoices.poolsMatchStock(
+        sets,
+        suite.ModernSetKey,
+        [{ label: suite.CustomPoolLabel, setting: suite.SettingOutdoors, linesText: suite.CustomPoolLine }],
+        true,
+      ),
+      false,
+    );
+    assert.equal(WorldDefaultChoices.poolsMatchStock(sets, suite.UnknownSetKey, [], false), false);
+    assert.equal(WorldDefaultChoices.poolsMatchStock(sets, suite.NoSetKey, [], false), false);
+  });
+
+  it('supports Explicit / NSFW ceiling, checkbox placement above Copy defaults, safe stock-pool swap, explicit Reset pools, Copy defaults baseline sync, and PATCH emission in CampaignEditorView', async () => {
+    const suite = ExplicitNsfwUiSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const editorRoot = shell.querySelector(suite.Selector.EditorView);
+    const stockSets = JSON.parse(JSON.stringify(new WorldDefaults().list()));
+    const modernVanillaPools = WorldDefaultChoices.poolsFor(stockSets, suite.ModernSetKey, false);
+    const modernExplicitPools = WorldDefaultChoices.poolsFor(stockSets, suite.ModernSetKey, true);
+    const savedPayloads = [];
+    const copyCalls = [];
+    let nextCopyResponse = null;
+    let pendingCopyGate = null;
+    let lastConfirmConfig = null;
+
+    const editor = new CampaignEditorView({
+      container: editorRoot,
+      documentRef,
+      /**
+       * @param {object} payload
+       * @returns {Promise<void>}
+       */
+      onSave: async (payload) => {
+        savedPayloads.push(payload);
+      },
+      onRequestDelete: () => {},
+      /**
+       * @param {string} campaignId
+       * @param {{worldDefault: string, worldDefaultExplicit: boolean}} copyOptions
+       * @returns {Promise<object>}
+       */
+      onCopyWorldDefaults: async (campaignId, copyOptions) => {
+        copyCalls.push({ campaignId, copyOptions });
+        if (pendingCopyGate !== null) {
+          await pendingCopyGate.promise;
+        }
+        return nextCopyResponse;
+      },
+      /**
+       * @param {object} config
+       * @returns {void}
+       */
+      onRequestConfirm: (config) => {
+        lastConfirmConfig = config;
+      },
+    });
+
+    const vanillaCampaign = buildSoloTestCampaign(suite.CampaignId, SoloUiSuite.CampaignType.Solo, {
+      title: suite.CampaignTitle,
+      worldDefault: suite.ModernSetKey,
+      worldDefaultExplicit: false,
+      streetLifePools: modernVanillaPools,
+    });
+    editor.open({
+      campaign: vanillaCampaign,
+      settings: buildBrowserSettings(),
+      characters: [],
+      loadProtocol: loadFixtureProtocol,
+      loadWorldDefaults: async () => ({ sets: stockSets }),
+    });
+    await waitUntil(() => editorRoot.querySelector(suite.Selector.WorldDefaultSelect) !== null);
+
+    const explicitCheckbox = editorRoot.querySelector(suite.Selector.WorldDefaultExplicit);
+    assert.notEqual(explicitCheckbox, null);
+    assert.equal(explicitCheckbox.checked, false);
+    assert.equal(explicitCheckbox.parentNode.textContent.includes(suite.ExplicitCheckboxLabel), true);
+
+    const worldDefaultField = explicitCheckbox.parentNode.parentNode;
+    const setIdx = worldDefaultField.children.indexOf(
+      editorRoot.querySelector(suite.Selector.WorldDefaultSelect),
+    );
+    const checkboxIdx = worldDefaultField.children.indexOf(explicitCheckbox.parentNode);
+    const copyIdx = worldDefaultField.children.indexOf(
+      editorRoot.querySelector(suite.Selector.CopyDefaultsBtn),
+    );
+    assert.equal(setIdx >= suite.Zero, true);
+    assert.equal(checkboxIdx > setIdx, true);
+    assert.equal(copyIdx > checkboxIdx, true);
+
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Prose);
+    const ceilingSelect = editorRoot.querySelector(suite.Selector.ContentCeilingSelect);
+    const nsfwOption = ceilingSelect
+      .querySelectorAll(suite.Selector.OptionTag)
+      .find((opt) => opt.value === suite.ExplicitNsfwValue);
+    assert.notEqual(nsfwOption, undefined);
+    assert.equal(nsfwOption.value, suite.ExplicitNsfwValue);
+    assert.equal(nsfwOption.textContent, suite.ExplicitNsfwLabel);
+
+    ceilingSelect.value = suite.ExplicitNsfwValue;
+    await ceilingSelect.dispatchEvent(suite.Event.Change);
+
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.StreetLife);
+    assert.equal(editorRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Six);
+    assert.equal(
+      suite.ForbiddenMinorPattern.test(editorRoot.querySelector(suite.Selector.PoolLinesZero).value),
+      false,
+    );
+
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    assert.equal(editorRoot.querySelector(suite.Selector.WorldDefaultExplicit).checked, true);
+
+    pendingCopyGate = createDeferred();
+    nextCopyResponse = {
+      copied: suite.One,
+      updated: suite.Three,
+      skippedWorldDefaultHeadings: [],
+      poolsCopied: suite.Six,
+      campaign: {
+        ...vanillaCampaign,
+        worldDefault: suite.ModernSetKey,
+        worldDefaultExplicit: true,
+        streetLifePools: modernExplicitPools,
+      },
+    };
+    const copyClickPromise = editorRoot.querySelector(suite.Selector.CopyDefaultsBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(editorRoot.querySelector(suite.Selector.WorldDefaultExplicit).disabled, true);
+    pendingCopyGate.resolve();
+    pendingCopyGate = null;
+    await copyClickPromise;
+
+    assert.deepEqual(copyCalls, [{
+      campaignId: suite.CampaignId,
+      copyOptions: { worldDefault: suite.ModernSetKey, worldDefaultExplicit: true },
+    }]);
+    assert.equal(editorRoot.textContent.includes(suite.CopiedNoticeFragment), true);
+    assert.equal(editorRoot.textContent.includes(suite.UpdatedNoticeFragment), true);
+
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Prose);
+    const ceilingBack = editorRoot.querySelector(suite.Selector.ContentCeilingSelect);
+    ceilingBack.value = suite.ExplicitPlayerLedValue;
+    await ceilingBack.dispatchEvent(suite.Event.Change);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    assert.equal(editorRoot.querySelector(suite.Selector.WorldDefaultExplicit).checked, false);
+
+    const toggleBox = editorRoot.querySelector(suite.Selector.WorldDefaultExplicit);
+    toggleBox.checked = true;
+    await toggleBox.dispatchEvent(suite.Event.Change);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Prose);
+    const ceilingAfterManual = editorRoot.querySelector(suite.Selector.ContentCeilingSelect);
+    ceilingAfterManual.value = suite.ExplicitNsfwValue;
+    await ceilingAfterManual.dispatchEvent(suite.Event.Change);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedPayloads.length, suite.One);
+    assert.equal(savedPayloads[suite.Zero].contentCeiling, suite.ExplicitNsfwValue);
+    assert.equal(Object.hasOwn(savedPayloads[suite.Zero], suite.WorldDefaultExplicitProp), false);
+
+    const customPoolsCampaign = buildSoloTestCampaign(suite.CampaignId, SoloUiSuite.CampaignType.Solo, {
+      title: suite.CampaignTitle,
+      worldDefault: suite.ModernSetKey,
+      worldDefaultExplicit: false,
+      streetLifePools: [
+        { label: suite.CustomPoolLabel, setting: suite.SettingOutdoors, lines: [suite.CustomPoolLine] },
+      ],
+    });
+    editor.open({
+      campaign: customPoolsCampaign,
+      settings: buildBrowserSettings(),
+      characters: [],
+      loadProtocol: loadFixtureProtocol,
+      loadWorldDefaults: async () => ({ sets: stockSets }),
+    });
+    await waitUntil(() => editorRoot.querySelector(suite.Selector.WorldDefaultExplicit) !== null);
+    const customToggle = editorRoot.querySelector(suite.Selector.WorldDefaultExplicit);
+    customToggle.checked = true;
+    await customToggle.dispatchEvent(suite.Event.Change);
+
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.StreetLife);
+    assert.equal(editorRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.One);
+    assert.equal(editorRoot.querySelector(suite.Selector.PoolLabelZero).value, suite.CustomPoolLabel);
+
+    await editorRoot.querySelector(suite.Selector.StreetLifeResetBtn).dispatchEvent(suite.Event.Click);
+    assert.notEqual(lastConfirmConfig, null);
+    lastConfirmConfig.onConfirm();
+    assert.equal(editorRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Six);
+    assert.equal(
+      suite.ForbiddenMinorPattern.test(editorRoot.querySelector(suite.Selector.PoolLinesZero).value),
+      false,
+    );
+
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedPayloads.length, suite.Two);
+    assert.equal(savedPayloads[suite.One].worldDefaultExplicit, true);
+
+    const crossSetCampaign = buildSoloTestCampaign(suite.CampaignId, SoloUiSuite.CampaignType.Solo, {
+      title: suite.CampaignTitle,
+      worldDefault: suite.FantasySetKey,
+      worldDefaultExplicit: false,
+      streetLifePools: modernVanillaPools,
+    });
+    editor.open({
+      campaign: crossSetCampaign,
+      settings: buildBrowserSettings(),
+      characters: [],
+      loadProtocol: loadFixtureProtocol,
+      loadWorldDefaults: async () => ({ sets: stockSets }),
+    });
+    await waitUntil(() => editorRoot.querySelector(suite.Selector.WorldDefaultSelect) !== null);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Prose);
+    const crossCeiling = editorRoot.querySelector(suite.Selector.ContentCeilingSelect);
+    crossCeiling.value = suite.ExplicitNsfwValue;
+    await crossCeiling.dispatchEvent(suite.Event.Change);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.StreetLife);
+    assert.equal(editorRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Five);
+    assert.equal(editorRoot.querySelector(suite.Selector.PoolLabelZero).value, suite.FantasyFirstPoolLabel);
+    for (let poolIdx = suite.Zero; poolIdx < suite.Five; poolIdx += suite.One) {
+      assert.equal(
+        suite.ForbiddenMinorPattern.test(
+          editorRoot.querySelector(`${suite.Selector.PoolLinesPrefix}${poolIdx}`).value,
+        ),
+        false,
+      );
+    }
+
+    const deferredDefaults = createDeferred();
+    const raceCampaign = buildSoloTestCampaign(suite.CampaignId, SoloUiSuite.CampaignType.Solo, {
+      title: suite.CampaignTitle,
+      contentCeiling: suite.SensualValue,
+      worldDefault: suite.ModernSetKey,
+      worldDefaultExplicit: false,
+      streetLifePools: modernVanillaPools,
+    });
+    editor.open({
+      campaign: raceCampaign,
+      settings: buildBrowserSettings(),
+      characters: [],
+      loadProtocol: loadFixtureProtocol,
+      loadWorldDefaults: () => deferredDefaults.promise,
+    });
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Prose);
+    const raceCeiling = editorRoot.querySelector(suite.Selector.ContentCeilingSelect);
+    raceCeiling.value = suite.ExplicitNsfwValue;
+    await raceCeiling.dispatchEvent(suite.Event.Change);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.StreetLife);
+    assert.equal(editorRoot.querySelector(suite.Selector.StreetLifeResetBtn), null);
+    deferredDefaults.resolve({ sets: stockSets });
+    await waitUntil(() => editorRoot.querySelector(suite.Selector.StreetLifeResetBtn) !== null);
+    assert.equal(editorRoot.querySelectorAll(suite.Selector.PoolCard).length, suite.Six);
+    for (let poolIdx = suite.Zero; poolIdx < suite.Six; poolIdx += suite.One) {
+      assert.equal(
+        suite.ForbiddenMinorPattern.test(
+          editorRoot.querySelector(`${suite.Selector.PoolLinesPrefix}${poolIdx}`).value,
+        ),
+        false,
+      );
+    }
+
+    const toggleOnlyCampaign = buildSoloTestCampaign(suite.CampaignId, SoloUiSuite.CampaignType.Solo, {
+      title: suite.CampaignTitle,
+      contentCeiling: suite.ExplicitNsfwValue,
+      worldDefault: suite.ModernSetKey,
+      worldDefaultExplicit: false,
+      streetLifePools: modernVanillaPools,
+    });
+    editor.open({
+      campaign: toggleOnlyCampaign,
+      settings: buildBrowserSettings(),
+      characters: [],
+      loadProtocol: loadFixtureProtocol,
+      loadWorldDefaults: async () => ({ sets: stockSets }),
+    });
+    await waitUntil(() => editorRoot.querySelector(suite.Selector.WorldDefaultExplicit) !== null);
+    assert.equal(editor.hasUnsavedChanges(), false);
+    const toggleOnlyCheckbox = editorRoot.querySelector(suite.Selector.WorldDefaultExplicit);
+    toggleOnlyCheckbox.checked = true;
+    await toggleOnlyCheckbox.dispatchEvent(suite.Event.Change);
+    assert.equal(editor.hasUnsavedChanges(), true);
+    nextCopyResponse = {
+      copied: suite.One,
+      updated: suite.Three,
+      skippedWorldDefaultHeadings: [],
+      poolsCopied: suite.Six,
+      campaign: {
+        ...toggleOnlyCampaign,
+        worldDefault: suite.ModernSetKey,
+        worldDefaultExplicit: true,
+        streetLifePools: modernExplicitPools,
+      },
+    };
+    await editorRoot.querySelector(suite.Selector.CopyDefaultsBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(editor.hasUnsavedChanges(), false);
+
+    const setSelectToClear = editorRoot.querySelector(suite.Selector.WorldDefaultSelect);
+    setSelectToClear.value = suite.NoSetKey;
+    await setSelectToClear.dispatchEvent(suite.Event.Change);
+    assert.equal(editorRoot.querySelector(suite.Selector.WorldDefaultExplicit), null);
+    const setSelectReselect = editorRoot.querySelector(suite.Selector.WorldDefaultSelect);
+    setSelectReselect.value = suite.ModernSetKey;
+    await setSelectReselect.dispatchEvent(suite.Event.Change);
+    assert.equal(editorRoot.querySelector(suite.Selector.WorldDefaultExplicit).checked, true);
+    const setSelectFinalClear = editorRoot.querySelector(suite.Selector.WorldDefaultSelect);
+    setSelectFinalClear.value = suite.NoSetKey;
+    await setSelectFinalClear.dispatchEvent(suite.Event.Change);
+    assert.equal(editorRoot.querySelector(suite.Selector.WorldDefaultExplicit), null);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedPayloads.length, suite.Three);
+    assert.equal(savedPayloads[suite.Two].worldDefault, null);
+    assert.equal(Object.hasOwn(savedPayloads[suite.Two], suite.WorldDefaultExplicitProp), false);
+
+    editor.close();
+  });
+
+  it('forwards worldDefaultExplicit in WorldsApi.copyWorldDefaults and rejects non-boolean values with TypeError', async () => {
+    const suite = ExplicitNsfwUiSuite;
+    const bodies = [];
+    const api = new WorldsApi({
+      baseUrl: suite.ApiBaseUrl,
+      csrfToken: suite.CsrfToken,
+      /**
+       * @param {string} requestUrl
+       * @param {object} init
+       * @returns {Promise<object>}
+       * @throws {SyntaxError}
+       */
+      fetchImpl: async (requestUrl, init) => {
+        bodies.push({ requestUrl, body: JSON.parse(init.body) });
+        return {
+          ok: true,
+          status: suite.StatusOk,
+          headers: {
+            /**
+             * @param {string} headerName
+             * @returns {string}
+             */
+            get: (headerName) => (headerName === suite.ContentTypeHeader ? suite.JsonContentType : suite.NoSetKey),
+          },
+          json: async () => ({
+            copied: suite.Zero,
+            updated: suite.Zero,
+            skippedWorldDefaultHeadings: [],
+            poolsCopied: suite.Zero,
+            campaign: {},
+          }),
+        };
+      },
+    });
+
+    await api.copyWorldDefaults(suite.CampaignId, {
+      worldDefault: suite.ModernSetKey,
+      worldDefaultExplicit: true,
+    });
+    assert.deepEqual(bodies[suite.Zero].body, {
+      worldDefault: suite.ModernSetKey,
+      worldDefaultExplicit: true,
+    });
+
+    await assert.rejects(
+      () => api.copyWorldDefaults(suite.CampaignId, { worldDefaultExplicit: suite.BadStringBool }),
+      TypeError,
+    );
+    await assert.rejects(
+      () => api.copyWorldDefaults(suite.CampaignId, { worldDefaultExplicit: suite.BadNumberBool }),
+      TypeError,
+    );
+    await assert.rejects(
+      () => api.copyWorldDefaults(suite.CampaignId, { worldDefaultExplicit: null }),
+      TypeError,
+    );
+  });
+
+  it('renders World default: Intimacy pill and Reset to default in GlossaryTab when explicit is true or false, and re-renders on same-campaign setCampaign change', async () => {
+    const suite = ExplicitNsfwUiSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const host = documentRef.createElement(WorldDefaultLoreUiSuite.HostTag);
+    const resets = [];
+    let renderCount = suite.Zero;
+    /**
+     * @returns {void}
+     */
+    const render = () => {
+      renderCount += suite.One;
+      host.replaceChildren(tab.build());
+    };
+    const tab = new GlossaryTab({
+      documentRef,
+      callbacks: {
+        /**
+         * @param {object} entry
+         * @param {string | null} variantKey
+         * @returns {void}
+         */
+        onRequestResetWorldDefault: (entry, variantKey) => {
+          resets.push({ entry, variantKey });
+        },
+        /**
+         * @returns {Promise<{sets: Array<object>}>}
+         */
+        onLoadWorldDefaults: async () => ({ sets: HarnessDefaults.WorldDefaultSets }),
+      },
+      requestRender: render,
+    });
+
+    tab.setCampaign(suite.CampaignId, {
+      campaignTitle: suite.CampaignTitle,
+      worldDefault: suite.ModernSetKey,
+      worldDefaultExplicit: true,
+    });
+    tab.setPage({ items: [suite.IntimacyEntry], total: suite.One, nextCursor: null });
+    await waitUntil(() => host.querySelectorAll(suite.Selector.Pill).some((pill) => pill.textContent === suite.IntimacyLabel));
+
+    await host.querySelector(suite.Selector.EditIntimacy).dispatchEvent(suite.Event.Click);
+    const resetWhenExplicit = host.querySelector(suite.Selector.ResetIntimacy);
+    assert.notEqual(resetWhenExplicit, null);
+    await resetWhenExplicit.dispatchEvent(suite.Event.Click);
+    assert.equal(resets.length, suite.One);
+    assert.equal(resets[suite.Zero].entry, suite.IntimacyEntry);
+    assert.equal(resets[suite.Zero].variantKey, null);
+
+    const rendersBeforeToggle = renderCount;
+    tab.setCampaign(suite.CampaignId, {
+      campaignTitle: suite.CampaignTitle,
+      worldDefault: suite.ModernSetKey,
+      worldDefaultExplicit: false,
+    });
+    assert.equal(renderCount, rendersBeforeToggle + suite.One);
+    assert.notEqual(host.querySelector(suite.Selector.ResetIntimacy), null);
   });
 });

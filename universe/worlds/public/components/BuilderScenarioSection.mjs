@@ -48,6 +48,7 @@ export class BuilderScenarioSection {
       Text: 'text',
       Number: 'number',
       Button: 'button',
+      Checkbox: 'checkbox',
     }),
     Event: Object.freeze({
       Input: 'input',
@@ -91,6 +92,7 @@ export class BuilderScenarioSection {
       CadencePrefix: BuilderDraftState.FieldIds.CadencePrefix,
       ModelSlotPrefix: 'builder-model-slot-',
       WorldDefault: 'builder-world-default',
+      WorldDefaultExplicit: 'builder-world-default-explicit',
       WorldVariantPrefix: 'builder-world-variant-',
       AmbienceCadence: 'builder-scenario-ambience-cadence',
     }),
@@ -109,6 +111,7 @@ export class BuilderScenarioSection {
       FieldLabelRow: 'template-field-label-row',
       FieldLabel: 'field-label',
       FieldControl: 'field-control',
+      CheckboxRow: 'checkbox-row',
       RequiredMarker: 'required-marker',
       Counter: 'template-char-counter builder-prose-counter',
       HookRow: 'builder-hook-row',
@@ -167,6 +170,7 @@ export class BuilderScenarioSection {
       SoloScribeHint: 'Solo campaigns do not run the Scribe (always 0).',
       ScenarioGeneratedSuccess: 'Generated scenario and story hooks.',
       WorldDefaultLabel: 'World default',
+      WorldDefaultExplicitLabel: 'Include explicit world defaults (consenting adults only)',
       LoadingWorldDefaults: 'Loading world defaults...',
       AmbienceCadenceLabel: 'Ambience',
       AmbienceCadenceHint: 'Steady keeps background life moving on every beat/scene turn.',
@@ -196,6 +200,8 @@ export class BuilderScenarioSection {
   #worldSetsFailed = false;
   #worldSetsAbort = null;
   #worldSetsGeneration = BuilderScenarioSection.Settings.Zero;
+  #worldDefaultExplicitManual = false;
+  #lastDraft = null;
 
   /**
    * @param {{documentRef?: Document | null, api: object, getCatalog?: (() => object | null) | null, onDraftMutated?: (() => void) | null, onRerender?: ((focusId?: string) => void) | null, onAlert?: ((message: string, level?: string) => void) | null, isOpenCheck?: (() => boolean) | null}} [options]
@@ -249,6 +255,8 @@ export class BuilderScenarioSection {
     this.#worldSetsFailed = false;
     this.#worldSetsAbort?.abort();
     this.#worldSetsAbort = null;
+    this.#worldDefaultExplicitManual = false;
+    this.#lastDraft = null;
   }
 
   /**
@@ -268,6 +276,10 @@ export class BuilderScenarioSection {
   render(container, draft, { disabled = false } = {}) {
     if (this.#documentRef === null || container === null) {
       return;
+    }
+    if (this.#lastDraft !== draft) {
+      this.#lastDraft = draft;
+      this.#worldDefaultExplicitManual = false;
     }
     const cfg = BuilderScenarioSection.Settings;
     const limits = BuilderDraftState.Limits;
@@ -374,11 +386,38 @@ export class BuilderScenarioSection {
           onChange: (nextSet) => {
             draft.worldDefault = nextSet;
             draft.worldDefaultVariants = {};
+            if (nextSet === cfg.Empty) {
+              draft.worldDefaultExplicit = false;
+              this.#worldDefaultExplicitManual = false;
+            } else if (!this.#worldDefaultExplicitManual) {
+              draft.worldDefaultExplicit = BuilderDraftState.usesExplicitWorldDefaults(
+                draft.scenario.contentCeiling,
+              );
+            }
             this.#onDraftMutated();
             this.#onRerender(cfg.Ids.WorldDefault);
           },
         });
-        worldGrid.append(this.#createField(cfg.Text.WorldDefaultLabel, setSelect));
+        const worldDefaultField = this.#createField(cfg.Text.WorldDefaultLabel, setSelect);
+        if (draft.worldDefault !== cfg.Empty) {
+          const explicitRow = this.#documentRef.createElement(cfg.Tag.Label);
+          explicitRow.className = cfg.Css.CheckboxRow;
+          const explicitCheckbox = this.#documentRef.createElement(cfg.Tag.Input);
+          explicitCheckbox.id = cfg.Ids.WorldDefaultExplicit;
+          explicitCheckbox.type = cfg.InputType.Checkbox;
+          explicitCheckbox.checked = Boolean(draft.worldDefaultExplicit);
+          explicitCheckbox.disabled = isBusy;
+          explicitCheckbox.addEventListener(cfg.Event.Change, () => {
+            draft.worldDefaultExplicit = explicitCheckbox.checked;
+            this.#worldDefaultExplicitManual = true;
+            this.#onDraftMutated();
+          });
+          const explicitLabel = this.#documentRef.createElement(cfg.Tag.Span);
+          explicitLabel.textContent = cfg.Text.WorldDefaultExplicitLabel;
+          explicitRow.append(explicitCheckbox, explicitLabel);
+          worldDefaultField.append(explicitRow);
+        }
+        worldGrid.append(worldDefaultField);
         for (const heading of WorldDefaultChoices.variantHeadings(this.#worldSets, draft.worldDefault)) {
           const variantSelect = this.#createSelect({
             id: `${cfg.Ids.WorldVariantPrefix}${heading.key}`,
@@ -584,7 +623,18 @@ export class BuilderScenarioSection {
           disabled: isBusy,
           onChange: (nextVal) => {
             draft.scenario.contentCeiling = nextVal;
+            let shouldRerender = false;
+            if (!this.#worldDefaultExplicitManual && draft.worldDefault !== cfg.Empty) {
+              const nextExplicit = BuilderDraftState.usesExplicitWorldDefaults(nextVal);
+              if (Boolean(draft.worldDefaultExplicit) !== nextExplicit) {
+                draft.worldDefaultExplicit = nextExplicit;
+                shouldRerender = true;
+              }
+            }
             this.#onDraftMutated();
+            if (shouldRerender) {
+              this.#onRerender(cfg.Ids.ContentCeiling);
+            }
           },
         }),
       ),

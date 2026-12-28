@@ -23100,3 +23100,337 @@ describe(AMBIENCE_POOLS_HTTP_SUITE.SuiteName, () => {
     }
   });
 });
+
+const EXPLICIT_NSFW_HTTP_SUITE = Object.freeze({
+  SuiteName: 'Task 3: Explicit / NSFW and explicit world defaults HTTP API',
+  ApiKey: 'sk-test-explicit-nsfw-http',
+  ModernSetKey: 'modern_day',
+  FantasySetKey: 'fantasy',
+  SciFiSetKey: 'science_fiction',
+  IntimacyHeadingKey: 'intimacy',
+  StrangersHeadingKey: 'strangers',
+  DayHeadingKey: 'day',
+  EyesHeadingKey: 'eyes',
+  CustomStrangersDefinition: 'Custom edited strangers rule kept intact on upgrade.',
+  CampaignCreateTitle: 'Explicit NSFW Direct Create',
+  CampaignWizardTitle: 'Explicit NSFW Wizard Create',
+  CampaignUpgradeTitle: 'Vanilla Upgrade Campaign',
+  CampaignNoSetTitle: 'No World Default Campaign',
+  Premise: 'An open consenting-adult neighborhood where life runs candidly.',
+  Location: 'Sunlit front porch',
+  PlotIdea: 'A candid consenting-adult neighborhood slice of life.',
+  ForbiddenMinorPattern: /\b(?:kid|kids|child|children|school|schools|minor|minors)\b/i,
+  ExpectedCeilingLine: 'CONTENT CEILING: Explicit / NSFW (explicit_nsfw)',
+  ExpectedAdultGuidanceFragment: 'un-euphemistic adult-fiction prose voice',
+  ConsentingAdultsFragment: 'consenting adults',
+  ExpectedWorldDefaultsPath: '/api/protocol/world-defaults',
+  CampaignsPath: '/api/campaigns',
+  WizardPath: '/api/campaigns/from-wizard',
+  ScenarioPath: '/api/generator/scenario',
+  WorldDefaultsSuffix: '/world-defaults',
+  Slash: '/',
+  MethodGet: 'GET',
+  MethodPost: 'POST',
+  MethodPatch: 'PATCH',
+  OriginHeader: 'Origin',
+  CsrfHeader: 'X-Worlds-CSRF',
+  ContentTypeHeader: 'Content-Type',
+  JsonMime: 'application/json',
+  BadStringBool: 'yes',
+  BadNumberBool: 1,
+  RoleSystem: 'system',
+  RoleUser: 'user',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Six: 6,
+  GlossaryLimit: 50,
+  StatusOk: 200,
+  StatusCreated: 201,
+  StatusBadRequest: 400,
+  ModelDirector: 'x-ai/grok-4.7',
+  ModelComposer: 'deepseek/deepseek-v4.1-flash-1214',
+  ScenarioXml: '<scenario><title>Sunlit Porch</title><premise>Consenting adults in an open neighborhood.</premise><secret_premise></secret_premise><style_notes>Direct, concrete adult fiction.</style_notes><hooks><hook>A neighbor arrives with coffee.</hook></hooks></scenario>',
+});
+
+describe(EXPLICIT_NSFW_HTTP_SUITE.SuiteName, () => {
+  it('exposes explicitHeadings and explicitPools on GET /api/protocol/world-defaults and round-trips explicit_nsfw & worldDefaultExplicit across campaign, wizard, copy, and generator endpoints', async () => {
+    const suite = EXPLICIT_NSFW_HTTP_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    store.updateSettings({
+      models: {
+        director: suite.ModelDirector,
+        composer: suite.ModelComposer,
+        main: suite.ModelComposer,
+        recurring: suite.ModelComposer,
+        scribe: suite.ModelComposer,
+        brainRound: suite.ModelComposer,
+      },
+      pedantEnabled: false,
+    });
+    const { client, calls: generatorCalls } = createScriptedOpenRouterClient(
+      [{ text: suite.ScenarioXml }],
+      { store },
+    );
+    const fakeCatalog = createFakeModelCatalog({
+      modelIds: [suite.ModelDirector, suite.ModelComposer],
+    });
+    let server = null;
+    try {
+      server = await WorldsServer.create({
+        config: env.config,
+        store,
+        client,
+        publicDir: env.publicDir,
+        modelCatalog: fakeCatalog.catalog,
+      });
+      const started = await server.start();
+      const headers = {
+        [suite.OriginHeader]: started.url,
+        [suite.CsrfHeader]: started.csrfToken,
+        [suite.ContentTypeHeader]: suite.JsonMime,
+      };
+
+      const defaultsRes = await fetch(`${started.url}${suite.ExpectedWorldDefaultsPath}`, {
+        method: suite.MethodGet,
+      });
+      assert.equal(defaultsRes.status, suite.StatusOk);
+      const defaultsJson = await defaultsRes.json();
+      assert.equal(defaultsJson.sets.length, suite.Three);
+      for (const expectedKey of [suite.ModernSetKey, suite.FantasySetKey, suite.SciFiSetKey]) {
+        const matchedSet = defaultsJson.sets.find((candidate) => candidate.key === expectedKey);
+        assert.notEqual(matchedSet, undefined);
+        assert.equal(Array.isArray(matchedSet.explicitHeadings), true);
+        assert.equal(
+          matchedSet.explicitHeadings.some((heading) => heading.key === suite.IntimacyHeadingKey),
+          true,
+        );
+        assert.equal(Array.isArray(matchedSet.explicitPools), true);
+        assert.equal(matchedSet.explicitPools.length, matchedSet.pools.length);
+        for (let poolIdx = suite.Zero; poolIdx < matchedSet.pools.length; poolIdx += suite.One) {
+          assert.equal(matchedSet.explicitPools[poolIdx].label, matchedSet.pools[poolIdx].label);
+          assert.equal(matchedSet.explicitPools[poolIdx].setting, matchedSet.pools[poolIdx].setting);
+        }
+      }
+
+      const createRes = await fetch(`${started.url}${suite.CampaignsPath}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          title: suite.CampaignCreateTitle,
+          campaignType: CampaignType.Solo,
+          contentCeiling: ContentCeiling.ExplicitNsfw,
+          worldDefault: suite.ModernSetKey,
+          worldDefaultExplicit: true,
+        }),
+      });
+      assert.equal(createRes.status, suite.StatusCreated);
+      const created = await createRes.json();
+      assert.equal(created.contentCeiling, ContentCeiling.ExplicitNsfw);
+      assert.equal(created.worldDefault, suite.ModernSetKey);
+      assert.equal(created.worldDefaultExplicit, true);
+      assert.equal(created.streetLifePools.length, suite.Six);
+      for (const pool of created.streetLifePools) {
+        for (const line of pool.lines) {
+          assert.equal(suite.ForbiddenMinorPattern.test(line), false);
+        }
+      }
+      const createdGlossary = store.listGlossaryEntries(created.id, { limit: suite.GlossaryLimit }).items;
+      assert.equal(
+        createdGlossary.some((entry) => entry.worldDefaultHeading === suite.IntimacyHeadingKey),
+        true,
+      );
+
+      for (const badCreateBody of [
+        { title: suite.CampaignCreateTitle, worldDefault: suite.ModernSetKey, worldDefaultExplicit: suite.BadStringBool },
+        { title: suite.CampaignCreateTitle, worldDefaultExplicit: true },
+        { title: suite.CampaignCreateTitle, unknownKey: true },
+      ]) {
+        const badCreateRes = await fetch(`${started.url}${suite.CampaignsPath}`, {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify(badCreateBody),
+        });
+        assert.equal(badCreateRes.status, suite.StatusBadRequest);
+      }
+
+      const patchDisableRes = await fetch(`${started.url}${suite.CampaignsPath}${suite.Slash}${created.id}`, {
+        method: suite.MethodPatch,
+        headers,
+        body: JSON.stringify({
+          contentCeiling: ContentCeiling.ExplicitNsfw,
+          worldDefaultExplicit: false,
+        }),
+      });
+      assert.equal(patchDisableRes.status, suite.StatusOk);
+      const patchedDisabled = await patchDisableRes.json();
+      assert.equal(patchedDisabled.contentCeiling, ContentCeiling.ExplicitNsfw);
+      assert.equal(patchedDisabled.worldDefaultExplicit, false);
+
+      const patchClearSetRes = await fetch(`${started.url}${suite.CampaignsPath}${suite.Slash}${created.id}`, {
+        method: suite.MethodPatch,
+        headers,
+        body: JSON.stringify({ worldDefault: null }),
+      });
+      assert.equal(patchClearSetRes.status, suite.StatusOk);
+      const patchedCleared = await patchClearSetRes.json();
+      assert.equal(patchedCleared.worldDefault, null);
+      assert.equal(patchedCleared.worldDefaultExplicit, false);
+
+      for (const badPatchBody of [
+        { worldDefaultExplicit: suite.BadNumberBool },
+        { worldDefault: null, worldDefaultExplicit: true },
+      ]) {
+        const badPatchRes = await fetch(`${started.url}${suite.CampaignsPath}${suite.Slash}${created.id}`, {
+          method: suite.MethodPatch,
+          headers,
+          body: JSON.stringify(badPatchBody),
+        });
+        assert.equal(badPatchRes.status, suite.StatusBadRequest);
+      }
+
+      const wizardRes = await fetch(`${started.url}${suite.WizardPath}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          campaignType: CampaignType.Solo,
+          title: suite.CampaignWizardTitle,
+          premise: suite.Premise,
+          contentCeiling: ContentCeiling.ExplicitNsfw,
+          worldDefault: suite.ModernSetKey,
+          worldDefaultExplicit: true,
+          sceneState: { location: suite.Location },
+        }),
+      });
+      assert.equal(wizardRes.status, suite.StatusCreated);
+      const wizardJson = await wizardRes.json();
+      assert.equal(wizardJson.campaign.contentCeiling, ContentCeiling.ExplicitNsfw);
+      assert.equal(wizardJson.campaign.worldDefaultExplicit, true);
+      const wizardGlossary = store.listGlossaryEntries(wizardJson.campaign.id, { limit: suite.GlossaryLimit }).items;
+      assert.equal(
+        wizardGlossary.some((entry) => entry.worldDefaultHeading === suite.IntimacyHeadingKey),
+        true,
+      );
+
+      const badWizardRes = await fetch(`${started.url}${suite.WizardPath}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          campaignType: CampaignType.Solo,
+          title: suite.CampaignWizardTitle,
+          premise: suite.Premise,
+          worldDefault: suite.ModernSetKey,
+          worldDefaultExplicit: suite.BadStringBool,
+          sceneState: { location: suite.Location },
+        }),
+      });
+      assert.equal(badWizardRes.status, suite.StatusBadRequest);
+
+      const vanillaCampaign = store.createCampaign({
+        title: suite.CampaignUpgradeTitle,
+        campaignType: CampaignType.Solo,
+        worldDefault: suite.ModernSetKey,
+        worldDefaultExplicit: false,
+      });
+      const vanillaGlossary = store.listGlossaryEntries(vanillaCampaign.id, { limit: suite.GlossaryLimit }).items;
+      const strangersEntry = vanillaGlossary.find(
+        (entry) => entry.worldDefaultHeading === suite.StrangersHeadingKey,
+      );
+      store.updateGlossaryEntry(vanillaCampaign.id, strangersEntry.id, {
+        definition: suite.CustomStrangersDefinition,
+      });
+
+      const upgradeUrl = `${started.url}${suite.CampaignsPath}${suite.Slash}${vanillaCampaign.id}${suite.WorldDefaultsSuffix}`;
+      const upgradeRes = await fetch(upgradeUrl, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          worldDefault: suite.ModernSetKey,
+          worldDefaultExplicit: true,
+        }),
+      });
+      assert.equal(upgradeRes.status, suite.StatusOk);
+      const upgradeJson = await upgradeRes.json();
+      assert.equal(upgradeJson.copied, suite.One);
+      assert.equal(upgradeJson.updated, suite.Two);
+      assert.equal(upgradeJson.poolsCopied, suite.Six);
+      assert.equal(upgradeJson.campaign.worldDefaultExplicit, true);
+
+      const upgradedGlossary = store.listGlossaryEntries(vanillaCampaign.id, { limit: suite.GlossaryLimit }).items;
+      const upgradedStrangers = upgradedGlossary.find(
+        (entry) => entry.worldDefaultHeading === suite.StrangersHeadingKey,
+      );
+      const upgradedDay = upgradedGlossary.find(
+        (entry) => entry.worldDefaultHeading === suite.DayHeadingKey,
+      );
+      const upgradedEyes = upgradedGlossary.find(
+        (entry) => entry.worldDefaultHeading === suite.EyesHeadingKey,
+      );
+      assert.equal(upgradedStrangers.definition, suite.CustomStrangersDefinition);
+      assert.equal(suite.ForbiddenMinorPattern.test(upgradedDay.definition), false);
+      assert.equal(upgradedEyes.definition.includes(suite.ConsentingAdultsFragment), true);
+      assert.equal(
+        upgradedGlossary.some((entry) => entry.worldDefaultHeading === suite.IntimacyHeadingKey),
+        true,
+      );
+
+      const repeatUpgradeRes = await fetch(upgradeUrl, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          worldDefault: suite.ModernSetKey,
+          worldDefaultExplicit: true,
+        }),
+      });
+      assert.equal(repeatUpgradeRes.status, suite.StatusOk);
+      const repeatJson = await repeatUpgradeRes.json();
+      assert.equal(repeatJson.copied, suite.Zero);
+      assert.equal(repeatJson.updated, suite.Zero);
+      assert.equal(repeatJson.poolsCopied, suite.Zero);
+
+      const noSetCampaign = store.createCampaign({
+        title: suite.CampaignNoSetTitle,
+        campaignType: CampaignType.Solo,
+      });
+      const noSetCopyUrl = `${started.url}${suite.CampaignsPath}${suite.Slash}${noSetCampaign.id}${suite.WorldDefaultsSuffix}`;
+      for (const badCopyBody of [
+        { worldDefaultExplicit: suite.BadStringBool },
+        { worldDefaultExplicit: suite.BadNumberBool },
+        { worldDefaultExplicit: true },
+        { extraField: true },
+      ]) {
+        const badCopyRes = await fetch(noSetCopyUrl, {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify(badCopyBody),
+        });
+        assert.equal(badCopyRes.status, suite.StatusBadRequest);
+      }
+
+      const scenarioRes = await fetch(`${started.url}${suite.ScenarioPath}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          campaignType: CampaignType.Solo,
+          plotIdea: suite.PlotIdea,
+          contentCeiling: ContentCeiling.ExplicitNsfw,
+        }),
+      });
+      assert.equal(scenarioRes.status, suite.StatusOk);
+      assert.equal(generatorCalls.length, suite.One);
+      const scenarioMessages = generatorCalls[suite.Zero].payload.messages;
+      const scenarioSystem = scenarioMessages.find((msg) => msg.role === suite.RoleSystem).content;
+      const scenarioUser = scenarioMessages.find((msg) => msg.role === suite.RoleUser).content;
+      assert.equal(scenarioUser.includes(suite.ExpectedCeilingLine), true);
+      assert.equal(scenarioSystem.includes(suite.ExpectedAdultGuidanceFragment), true);
+    } finally {
+      if (server !== null) {
+        await server.stop();
+      }
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    }
+  });
+});

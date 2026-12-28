@@ -1,3 +1,4 @@
+import { CharacterCardSchema } from './CharacterCardSchema.mjs';
 import { GlossaryTab } from './GlossaryTab.mjs';
 import { TimeOfDayOptions } from './TimeOfDayOptions.mjs';
 import { VisualStylePresets } from './VisualStylePresets.mjs';
@@ -84,6 +85,7 @@ export class BuilderDraftState {
     Sensual: 'sensual',
     Explicit: 'explicit',
     ExplicitOpen: 'explicit_open',
+    ExplicitNsfw: 'explicit_nsfw',
   });
 
   static ContentCeilingOptions = Object.freeze([
@@ -91,6 +93,7 @@ export class BuilderDraftState {
     Object.freeze({ value: BuilderDraftState.ContentCeiling.Sensual, label: 'Sensual (non-graphic)' }),
     Object.freeze({ value: BuilderDraftState.ContentCeiling.Explicit, label: 'Explicit (player-led)' }),
     Object.freeze({ value: BuilderDraftState.ContentCeiling.ExplicitOpen, label: 'Explicit (world-driven)' }),
+    Object.freeze({ value: BuilderDraftState.ContentCeiling.ExplicitNsfw, label: 'Explicit / NSFW' }),
   ]);
 
   static AmbienceCadence = Object.freeze({
@@ -258,46 +261,16 @@ export class BuilderDraftState {
     Object.freeze({ key: 'logicFallback', label: 'Logic fallback' }),
   ]);
 
-  static AvatarTokens = Object.freeze([
-    Object.freeze({ value: 'sage', label: 'Sage' }),
-    Object.freeze({ value: 'rose', label: 'Rose' }),
-    Object.freeze({ value: 'amber', label: 'Amber' }),
-    Object.freeze({ value: 'slate', label: 'Slate' }),
-    Object.freeze({ value: 'plum', label: 'Plum' }),
-    Object.freeze({ value: 'teal', label: 'Teal' }),
-    Object.freeze({ value: 'indigo', label: 'Indigo' }),
-    Object.freeze({ value: 'coral', label: 'Coral' }),
-  ]);
+  static AvatarTokens = CharacterCardSchema.AvatarTokens;
 
-  static ValidAvatarTokens = new Set([
-    'sage',
-    'rose',
-    'amber',
-    'slate',
-    'plum',
-    'teal',
-    'indigo',
-    'coral',
-  ]);
+  static ValidAvatarTokens = CharacterCardSchema.ValidAvatarTokenSet;
 
   static LorebookKind = Object.freeze({
     Status: 'status',
     Knowledge: 'knowledge',
   });
 
-  static LorebookKinds = Object.freeze([
-    Object.freeze({ value: 'status', label: 'Status' }),
-    Object.freeze({ value: 'knowledge', label: 'Knowledge' }),
-    Object.freeze({ value: 'want', label: 'Want' }),
-    Object.freeze({ value: 'belief', label: 'Belief' }),
-    Object.freeze({ value: 'like', label: 'Like' }),
-    Object.freeze({ value: 'dislike', label: 'Dislike' }),
-    Object.freeze({ value: 'sexual_preference', label: 'Sexual preference' }),
-    Object.freeze({ value: 'trait', label: 'Trait' }),
-    Object.freeze({ value: 'habit', label: 'Habit' }),
-    Object.freeze({ value: 'ability', label: 'Ability' }),
-    Object.freeze({ value: 'other', label: 'Other' }),
-  ]);
+  static LorebookKinds = CharacterCardSchema.LorebookKinds;
 
   static RelationshipFacetKind = Object.freeze({
     Likes: 'likes',
@@ -452,10 +425,14 @@ export class BuilderDraftState {
     PlayerName: 'builder-player-name',
     PlayerSlug: 'builder-player-slug',
     PlayerAliases: 'builder-player-aliases',
+    PlayerKnowledgeDomains: 'builder-player-knowledge-domains',
+    PlayerEditBtn: 'builder-player-edit-btn',
     CastNamePrefix: 'builder-cast-name-',
     CastSlugPrefix: 'builder-cast-slug-',
     CastAliasesPrefix: 'builder-cast-aliases-',
+    CastKnowledgeDomainsPrefix: 'builder-cast-knowledge-domains-',
     CastCardPrefix: 'builder-cast-card-',
+    CastEditPrefix: 'builder-cast-edit-',
     GroupMin: 'builder-group-min',
     GroupMax: 'builder-group-max',
     ForcedRelation: 'builder-forced-relation',
@@ -593,13 +570,13 @@ export class BuilderDraftState {
       Slug: /^[a-z0-9][a-z0-9_-]{0,47}$/,
       SlugStrip: /[^a-z0-9_-]+/g,
       SlugEdge: /^[_-]+|[_-]+$/g,
-      SingleLineForbidden: /[\p{Cc}\p{Zl}\p{Zp}<>]/u,
+      SingleLineForbidden: CharacterCardSchema.LorebookSingleLinePattern,
       SingleLineForbiddenGlobal: /[\p{Cc}\p{Zl}\p{Zp}<>]+/gu,
       ForbiddenText: /[\p{Cc}<>]/u,
       ProseSampleForbidden: /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f<>]/,
       NulChar: /\0/,
       SceneFactKeyForbidden: /[\p{Cc}<>:]/u,
-      NameChar: /[\p{L}\p{N}]/u,
+      NameChar: CharacterCardSchema.AboutNameCharPattern,
       NonNameToken: /[^\p{L}\p{M}\p{N}]+/gu,
       StrippedMarks: /[“”"*`#]/g,
       HonorificSuffix: /[-‐‑‒–—−－](?:san|kun|chan|sama)(?![\p{L}\p{N}])/gu,
@@ -710,6 +687,17 @@ export class BuilderDraftState {
   });
 
   /**
+   * @param {unknown} ceiling
+   * @returns {boolean}
+   */
+  static usesExplicitWorldDefaults(ceiling) {
+    return (
+      ceiling === BuilderDraftState.ContentCeiling.ExplicitOpen ||
+      ceiling === BuilderDraftState.ContentCeiling.ExplicitNsfw
+    );
+  }
+
+  /**
    * @param {{campaignType?: string, settings?: object | null}} [options]
    * @returns {Record<string, unknown>}
    */
@@ -780,6 +768,7 @@ export class BuilderDraftState {
       models: {},
       ruleToggles: [],
       worldDefault: cfg.Empty,
+      worldDefaultExplicit: false,
       worldDefaultVariants: {},
     };
   }
@@ -1078,6 +1067,14 @@ export class BuilderDraftState {
     if (typeof raw.worldDefault === cfg.ValueType.String) {
       base.worldDefault = raw.worldDefault;
     }
+    if (typeof raw.worldDefaultExplicit === cfg.ValueType.Boolean) {
+      base.worldDefaultExplicit = base.worldDefault !== cfg.Empty && raw.worldDefaultExplicit;
+    } else if (raw.worldDefaultExplicit === undefined) {
+      base.worldDefaultExplicit = (
+        base.worldDefault !== cfg.Empty &&
+        BuilderDraftState.usesExplicitWorldDefaults(base.scenario.contentCeiling)
+      );
+    }
     if (
       raw.worldDefaultVariants !== null &&
       typeof raw.worldDefaultVariants === cfg.ValueType.Object &&
@@ -1151,6 +1148,7 @@ export class BuilderDraftState {
         models: raw.models,
         ruleToggles: raw.ruleToggles,
         worldDefault: raw.worldDefault,
+        worldDefaultExplicit: raw.worldDefaultExplicit,
         worldDefaultVariants: raw.worldDefaultVariants,
       },
       { settings },
@@ -1559,7 +1557,9 @@ export class BuilderDraftState {
         nameFieldId: ids.PlayerName,
         slugFieldId: ids.PlayerSlug,
         aliasesFieldId: ids.PlayerAliases,
+        knowledgeDomainsFieldId: ids.PlayerKnowledgeDomains,
         loreFieldId: ids.PlayerName,
+        summaryFieldId: ids.PlayerEditBtn,
         isPlayer: true,
         takenSlugs,
         takenNames,
@@ -1573,7 +1573,9 @@ export class BuilderDraftState {
         nameFieldId: `${ids.CastNamePrefix}${castIdx}`,
         slugFieldId: `${ids.CastSlugPrefix}${castIdx}`,
         aliasesFieldId: `${ids.CastAliasesPrefix}${castIdx}`,
+        knowledgeDomainsFieldId: `${ids.CastKnowledgeDomainsPrefix}${castIdx}`,
         loreFieldId: `${ids.CastCardPrefix}${castIdx}`,
+        summaryFieldId: `${ids.CastEditPrefix}${castIdx}`,
         isPlayer: false,
         takenSlugs,
         takenNames,
@@ -2178,6 +2180,7 @@ export class BuilderDraftState {
 
     if (draft.worldDefault !== cfg.Empty) {
       payload.worldDefault = draft.worldDefault;
+      payload.worldDefaultExplicit = Boolean(draft.worldDefaultExplicit);
       if (Object.keys(draft.worldDefaultVariants).length > limits.Zero) {
         payload.worldDefaultVariants = { ...draft.worldDefaultVariants };
       }
@@ -2793,28 +2796,40 @@ export class BuilderDraftState {
 
   /**
    * @param {Record<string, unknown>} character
-   * @param {{section: string, nameFieldId: string, slugFieldId: string, aliasesFieldId: string, loreFieldId: string, isPlayer: boolean, takenSlugs: Set<string>, takenNames: Set<string>, errors: Array<object>}} context
+   * @param {{section: string, nameFieldId: string, slugFieldId: string, aliasesFieldId: string, knowledgeDomainsFieldId: string, loreFieldId: string, summaryFieldId: string, isPlayer: boolean, takenSlugs: Set<string>, takenNames: Set<string>, errors: Array<object>}} context
    * @returns {void}
    */
   static #validateCharacter(character, context) {
     const cfg = BuilderDraftState.#Settings;
     const sets = BuilderDraftState.#Sets;
     const limits = BuilderDraftState.Limits;
-    const { section, nameFieldId, slugFieldId, aliasesFieldId, loreFieldId, isPlayer, takenSlugs, takenNames, errors } = context;
+    const {
+      section,
+      nameFieldId,
+      slugFieldId,
+      aliasesFieldId,
+      knowledgeDomainsFieldId,
+      loreFieldId,
+      summaryFieldId,
+      isPlayer,
+      takenSlugs,
+      takenNames,
+      errors,
+    } = context;
 
     const trimmedName = character.name.trim();
     if (trimmedName.length === limits.Zero) {
-      errors.push({ section, fieldId: nameFieldId, message: cfg.Errors.NameRequired });
+      errors.push({ section, fieldId: nameFieldId, summaryFieldId, message: cfg.Errors.NameRequired });
     } else if (Array.from(trimmedName).length > limits.MaxNameLength) {
-      errors.push({ section, fieldId: nameFieldId, message: cfg.Errors.NameTooLong });
+      errors.push({ section, fieldId: nameFieldId, summaryFieldId, message: cfg.Errors.NameTooLong });
     } else if (cfg.Patterns.SingleLineForbidden.test(trimmedName)) {
-      errors.push({ section, fieldId: nameFieldId, message: cfg.Errors.NameInvalid });
+      errors.push({ section, fieldId: nameFieldId, summaryFieldId, message: cfg.Errors.NameInvalid });
     } else {
       const foldedName = trimmedName.toLowerCase();
       if (foldedName === cfg.NarratorReserved) {
-        errors.push({ section, fieldId: nameFieldId, message: cfg.Errors.NameReserved });
+        errors.push({ section, fieldId: nameFieldId, summaryFieldId, message: cfg.Errors.NameReserved });
       } else if (takenNames.has(foldedName)) {
-        errors.push({ section, fieldId: nameFieldId, message: cfg.Errors.NameDuplicate });
+        errors.push({ section, fieldId: nameFieldId, summaryFieldId, message: cfg.Errors.NameDuplicate });
       } else {
         takenNames.add(foldedName);
       }
@@ -2822,27 +2837,27 @@ export class BuilderDraftState {
 
     const slug = character.slug.trim();
     if (slug.length === limits.Zero) {
-      errors.push({ section, fieldId: slugFieldId, message: cfg.Errors.SlugRequired });
+      errors.push({ section, fieldId: slugFieldId, summaryFieldId, message: cfg.Errors.SlugRequired });
     } else if (!cfg.Patterns.Slug.test(slug)) {
-      errors.push({ section, fieldId: slugFieldId, message: cfg.Errors.SlugInvalid });
+      errors.push({ section, fieldId: slugFieldId, summaryFieldId, message: cfg.Errors.SlugInvalid });
     } else if (slug === cfg.NarratorReserved) {
-      errors.push({ section, fieldId: slugFieldId, message: cfg.Errors.SlugReserved });
+      errors.push({ section, fieldId: slugFieldId, summaryFieldId, message: cfg.Errors.SlugReserved });
     } else if (takenSlugs.has(slug)) {
-      errors.push({ section, fieldId: slugFieldId, message: cfg.Errors.SlugDuplicate });
+      errors.push({ section, fieldId: slugFieldId, summaryFieldId, message: cfg.Errors.SlugDuplicate });
     } else {
       takenSlugs.add(slug);
     }
 
     const aliases = BuilderDraftState.parseAliases(character.aliasesText);
     if (aliases.length > limits.MaxAliases) {
-      errors.push({ section, fieldId: aliasesFieldId, message: cfg.Errors.TooManyAliases });
+      errors.push({ section, fieldId: aliasesFieldId, summaryFieldId, message: cfg.Errors.TooManyAliases });
     } else {
       for (const aliasItem of aliases) {
         if (
           Array.from(aliasItem).length > limits.MaxAliasLength ||
           cfg.Patterns.SingleLineForbidden.test(aliasItem)
         ) {
-          errors.push({ section, fieldId: aliasesFieldId, message: cfg.Errors.AliasInvalid });
+          errors.push({ section, fieldId: aliasesFieldId, summaryFieldId, message: cfg.Errors.AliasInvalid });
           break;
         }
       }
@@ -2852,30 +2867,30 @@ export class BuilderDraftState {
       character.knowledgeDomainsText ?? character.knowledgeDomains,
     );
     if (knowledgeDomainsCheck.error !== null) {
-      errors.push({ section, fieldId: aliasesFieldId, message: knowledgeDomainsCheck.error });
+      errors.push({ section, fieldId: knowledgeDomainsFieldId, summaryFieldId, message: knowledgeDomainsCheck.error });
     }
 
     const seenRelationshipTargets = new Set();
     if (!isPlayer && Array.isArray(character.lorebookEntries)) {
       if (character.lorebookEntries.length > limits.MaxLorebookEntries) {
-        errors.push({ section, fieldId: loreFieldId, message: cfg.Errors.TooManyLorebook });
+        errors.push({ section, fieldId: loreFieldId, summaryFieldId, message: cfg.Errors.TooManyLorebook });
       }
       let hasStatus = false;
       for (const entry of character.lorebookEntries) {
         if (!sets.LorebookKind.has(entry.kind)) {
-          errors.push({ section, fieldId: loreFieldId, message: cfg.Errors.LorebookKindInvalid });
+          errors.push({ section, fieldId: loreFieldId, summaryFieldId, message: cfg.Errors.LorebookKindInvalid });
           break;
         }
         const cleanText = typeof entry.text === cfg.ValueType.String ? entry.text.trim() : cfg.Empty;
         if (cleanText.length === limits.Zero) {
-          errors.push({ section, fieldId: loreFieldId, message: cfg.Errors.LorebookTextRequired });
+          errors.push({ section, fieldId: loreFieldId, summaryFieldId, message: cfg.Errors.LorebookTextRequired });
           break;
         }
         if (
           Array.from(cleanText).length > limits.MaxLorebookTextLength ||
           cfg.Patterns.SingleLineForbidden.test(cleanText)
         ) {
-          errors.push({ section, fieldId: loreFieldId, message: cfg.Errors.LorebookTextInvalid });
+          errors.push({ section, fieldId: loreFieldId, summaryFieldId, message: cfg.Errors.LorebookTextInvalid });
           break;
         }
         if (entry.kind === BuilderDraftState.LorebookKind.Knowledge) {
@@ -2885,17 +2900,17 @@ export class BuilderDraftState {
               Array.from(cleanAbout).length > limits.MaxLorebookAboutLength ||
               cfg.Patterns.SingleLineForbidden.test(cleanAbout)
             ) {
-              errors.push({ section, fieldId: loreFieldId, message: cfg.Errors.LorebookAboutInvalid });
+              errors.push({ section, fieldId: loreFieldId, summaryFieldId, message: cfg.Errors.LorebookAboutInvalid });
               break;
             }
             if (!cfg.Patterns.NameChar.test(cleanAbout)) {
-              errors.push({ section, fieldId: loreFieldId, message: cfg.Errors.LorebookAboutNeedsName });
+              errors.push({ section, fieldId: loreFieldId, summaryFieldId, message: cfg.Errors.LorebookAboutNeedsName });
               break;
             }
           }
         } else if (entry.kind === BuilderDraftState.LorebookKind.Status) {
           if (hasStatus) {
-            errors.push({ section, fieldId: loreFieldId, message: cfg.Errors.LorebookDuplicateStatus });
+            errors.push({ section, fieldId: loreFieldId, summaryFieldId, message: cfg.Errors.LorebookDuplicateStatus });
             break;
           }
           hasStatus = true;
@@ -2905,7 +2920,7 @@ export class BuilderDraftState {
 
     if (!isPlayer && character.presetRelationships !== undefined) {
       if (!Array.isArray(character.presetRelationships)) {
-        errors.push({ section, fieldId: loreFieldId, message: cfg.Errors.PresetRelationshipsInvalid });
+        errors.push({ section, fieldId: loreFieldId, summaryFieldId, message: cfg.Errors.PresetRelationshipsInvalid });
       } else {
         let presetError = null;
         for (const preset of character.presetRelationships) {
@@ -2948,7 +2963,7 @@ export class BuilderDraftState {
           }
         }
         if (presetError !== null) {
-          errors.push({ section, fieldId: loreFieldId, message: presetError });
+          errors.push({ section, fieldId: loreFieldId, summaryFieldId, message: presetError });
         }
       }
     }

@@ -143,12 +143,13 @@ export class WorldsApi {
   static #OptionValidation = Object.freeze({
     ObjectType: 'object',
     StringType: 'string',
+    BooleanType: 'boolean',
     SymbolType: 'symbol',
     Zero: 0,
     FlashbackDraftKeys: Object.freeze(['flashbackDraft', 'signal']),
     MuseDiscussKeys: Object.freeze(['question', 'exchanges', 'currentDraft', 'flashbackDraft', 'signal']),
     MuseRemindKeys: Object.freeze(['question', 'quote', 'includeSecrets', 'exchanges', 'signal']),
-    CopyWorldDefaultsKeys: Object.freeze(['worldDefault', 'signal']),
+    CopyWorldDefaultsKeys: Object.freeze(['worldDefault', 'worldDefaultExplicit', 'signal']),
     PreviewTurnContext: 'previewTurn',
     MuseSuggestRepliesContext: 'museSuggestReplies',
     MuseDiscussContext: 'museDiscuss',
@@ -159,6 +160,7 @@ export class WorldsApi {
     SymbolOptionKeyPrefix: 'Unexpected symbol option key for ',
     WorldDefaultTypeError: 'worldDefault must be a string.',
     WorldDefaultEmptyError: 'worldDefault must be a non-empty string.',
+    WorldDefaultExplicitTypeError: 'worldDefaultExplicit must be a boolean.',
     ColonSpace: ': ',
   });
 
@@ -592,7 +594,7 @@ export class WorldsApi {
   }
 
   /**
-   * @param {Record<string, unknown> & {contentCeiling?: string, worldDefault?: string | null, worldDefaultVariants?: Record<string, string>, ambienceCadence?: string, streetLifePools?: Array<{label: string, setting: string, lines: string[]}>}} payload
+   * @param {Record<string, unknown> & {contentCeiling?: string, worldDefault?: string | null, worldDefaultExplicit?: boolean, worldDefaultVariants?: Record<string, string>, ambienceCadence?: string, streetLifePools?: Array<{label: string, setting: string, lines: string[]}>}} payload
    * @param {{signal?: AbortSignal | null}} [options]
    * @returns {Promise<object>}
    * @throws {Error}
@@ -602,7 +604,7 @@ export class WorldsApi {
   }
 
   /**
-   * @param {Record<string, unknown> & {contentCeiling?: string, ambienceCadence?: string, streetLifePools?: Array<{label: string, setting: string, lines: string[]}>}} payload
+   * @param {Record<string, unknown> & {contentCeiling?: string, worldDefault?: string | null, worldDefaultExplicit?: boolean, ambienceCadence?: string, streetLifePools?: Array<{label: string, setting: string, lines: string[]}>}} payload
    * @param {{signal?: AbortSignal | null}} [options]
    * @returns {Promise<{campaign: object, characters: Array<object>, glossaryCount: number, hookCount?: number, encounterNpcCount: number, openingTurnCount: number, hasOpeningTurn: boolean, skippedWorldDefaultHeadings: string[]}>}
    * @throws {Error}
@@ -616,7 +618,7 @@ export class WorldsApi {
 
   /**
    * @param {string} campaignId
-   * @param {Record<string, unknown> & {contentCeiling?: string, worldDefault?: string | null, ambienceCadence?: string, streetLifePools?: Array<{label: string, setting: string, lines: string[]}>}} patch
+   * @param {Record<string, unknown> & {contentCeiling?: string, worldDefault?: string | null, worldDefaultExplicit?: boolean, ambienceCadence?: string, streetLifePools?: Array<{label: string, setting: string, lines: string[]}>}} patch
    * @param {{signal?: AbortSignal | null}} [options]
    * @returns {Promise<object>}
    * @throws {Error}
@@ -1729,14 +1731,14 @@ export class WorldsApi {
 
   /**
    * @param {string} campaignId
-   * @param {{worldDefault?: string, signal?: AbortSignal | null}} [options]
-   * @returns {Promise<{copied: number, skippedWorldDefaultHeadings: string[], poolsCopied: number, campaign: object}>}
+   * @param {{worldDefault?: string, worldDefaultExplicit?: boolean, signal?: AbortSignal | null}} [options]
+   * @returns {Promise<{copied: number, updated: number, skippedWorldDefaultHeadings: string[], poolsCopied: number, campaign: object}>}
    * @throws {TypeError | RangeError | Error}
    */
   async copyWorldDefaults(campaignId, options = {}) {
     const cfg = WorldsApi.#OptionValidation;
     this.#assertPlainOptions(options, cfg.CopyWorldDefaultsKeys, cfg.CopyWorldDefaultsContext);
-    const { worldDefault, signal = null } = options;
+    const { worldDefault, worldDefaultExplicit, signal = null } = options;
     if (worldDefault !== undefined) {
       if (typeof worldDefault !== cfg.StringType) {
         throw new TypeError(cfg.WorldDefaultTypeError);
@@ -1745,7 +1747,16 @@ export class WorldsApi {
         throw new RangeError(cfg.WorldDefaultEmptyError);
       }
     }
-    const body = worldDefault !== undefined ? { worldDefault } : {};
+    if (worldDefaultExplicit !== undefined && typeof worldDefaultExplicit !== cfg.BooleanType) {
+      throw new TypeError(cfg.WorldDefaultExplicitTypeError);
+    }
+    const body = {};
+    if (worldDefault !== undefined) {
+      body.worldDefault = worldDefault;
+    }
+    if (worldDefaultExplicit !== undefined) {
+      body.worldDefaultExplicit = worldDefaultExplicit;
+    }
     return await this.#postCampaignAction(campaignId, WorldsApi.Protocol.WorldDefaults, signal, body);
   }
 

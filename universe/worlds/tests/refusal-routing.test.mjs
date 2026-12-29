@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { ContentGuidance } from '../src/engine/ContentGuidance.mjs';
 import { ReplyStream } from '../src/engine/ReplyStream.mjs';
 import { ContentRefusalError } from '../src/openrouter/ContentRefusalError.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
@@ -8,6 +9,7 @@ import { RefusalRouter } from '../src/openrouter/RefusalRouter.mjs';
 import { RefusalStreamBuffer } from '../src/openrouter/RefusalStreamBuffer.mjs';
 import { ReplyLogAction } from '../src/openrouter/ReplyLogAction.mjs';
 import { AbortError } from '../src/store/AbortError.mjs';
+import { ContentCeiling } from '../src/store/enums/ContentCeiling.mjs';
 import { RefusalPolicy } from '../src/store/enums/RefusalPolicy.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
 
@@ -1229,5 +1231,159 @@ describe('RefusalRouter', () => {
     assert.equal(resets[FIXTURE.Zero].attemptIndex, FIXTURE.One);
     assert.equal(uiDeltas.join(FIXTURE.EmptyText), FIXTURE.NormalProseShort);
     assert.equal(typeof routed.result.text, FIXTURE.TypeString);
+  });
+});
+
+describe('ContentGuidance explicit framing, custom text, and strict option validation', () => {
+  const guidanceSuite = Object.freeze({
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    PaddedCustomProse: '  Custom prose content guidance for consenting adults.  ',
+    TrimmedCustomProse: 'Custom prose content guidance for consenting adults.',
+    PaddedCustomDirector: '  Custom director staging guidance with <style>explicit</style>.  ',
+    TrimmedCustomDirector: 'Custom director staging guidance with <style>explicit</style>.',
+    BlankText: '   \n\t  ',
+    EmptyText: '',
+    InvalidCeiling: 'unsupported_ceiling',
+    InvalidRetryString: 'true',
+    NumericValue: 123,
+    SymbolLabel: 'unknownGuidanceOpt',
+    UnknownOptionValue: 'nope',
+    ExpectedProseAnatomyPhrase: 'Name sexual anatomy, arousal, bodily fluids, and physical acts plainly and directly',
+    ExpectedDirectorActsPhrase: 'Name the concrete sexual acts, positions, physical reactions',
+    ExcludedClinicalPhrase: 'without graphic detail',
+  });
+
+  it('uses ExplicitNsfwDirectorFramingLine only for explicit_nsfw when nonExplicitRetry is false and falls back cleanly on retry even with customText', () => {
+    const nsfwDirector = ContentGuidance.directorLines(ContentCeiling.ExplicitNsfw);
+    assert.equal(nsfwDirector.length, guidanceSuite.Two);
+    assert.equal(nsfwDirector[guidanceSuite.Zero], ContentGuidance.Settings.ExplicitNsfwDirectorFramingLine);
+    assert.equal(nsfwDirector[guidanceSuite.Zero].includes(guidanceSuite.ExcludedClinicalPhrase), false);
+    assert.equal(nsfwDirector[guidanceSuite.One], ContentGuidance.Settings.DirectorCeilingRules[ContentCeiling.ExplicitNsfw]);
+    assert.equal(nsfwDirector[guidanceSuite.One].includes(guidanceSuite.ExpectedDirectorActsPhrase), true);
+
+    const openDirector = ContentGuidance.directorLines(ContentCeiling.ExplicitOpen);
+    assert.equal(openDirector[guidanceSuite.Zero], ContentGuidance.Settings.LogicFramingLine);
+
+    const customNsfwDirector = ContentGuidance.directorLines(ContentCeiling.ExplicitNsfw, {
+      customText: guidanceSuite.PaddedCustomDirector,
+    });
+    assert.deepEqual(customNsfwDirector, [
+      ContentGuidance.Settings.ExplicitNsfwDirectorFramingLine,
+      guidanceSuite.TrimmedCustomDirector,
+    ]);
+
+    const retriedNsfwDirector = ContentGuidance.directorLines(ContentCeiling.ExplicitNsfw, {
+      nonExplicitRetry: true,
+      customText: guidanceSuite.PaddedCustomDirector,
+    });
+    assert.equal(retriedNsfwDirector.length, guidanceSuite.Three);
+    assert.deepEqual(retriedNsfwDirector, [
+      ContentGuidance.Settings.LogicFramingLine,
+      ContentGuidance.Settings.DirectorCeilingRules[ContentCeiling.FadeToBlack],
+      ContentGuidance.Settings.LogicNonExplicitRetryLine,
+    ]);
+  });
+
+  it('applies trimmed customText in proseLines on normal runs, falls back to stock on blank/null, and ignores customText on nonExplicitRetry', () => {
+    const stockNsfwProse = ContentGuidance.proseLines(ContentCeiling.ExplicitNsfw);
+    assert.equal(stockNsfwProse.length, guidanceSuite.Two);
+    assert.equal(stockNsfwProse[guidanceSuite.Zero], ContentGuidance.Settings.ProseFramingLine);
+    assert.equal(stockNsfwProse[guidanceSuite.One].includes(guidanceSuite.ExpectedProseAnatomyPhrase), true);
+
+    const customProse = ContentGuidance.proseLines(ContentCeiling.ExplicitNsfw, {
+      customText: guidanceSuite.PaddedCustomProse,
+    });
+    assert.deepEqual(customProse, [
+      ContentGuidance.Settings.ProseFramingLine,
+      guidanceSuite.TrimmedCustomProse,
+    ]);
+
+    for (const blankOverride of [guidanceSuite.BlankText, guidanceSuite.EmptyText, null, undefined]) {
+      const fallbackProse = ContentGuidance.proseLines(ContentCeiling.Sensual, {
+        customText: blankOverride,
+      });
+      assert.deepEqual(fallbackProse, [
+        ContentGuidance.Settings.ProseFramingLine,
+        ContentGuidance.Settings.ProseCeilingRules[ContentCeiling.Sensual],
+      ]);
+    }
+
+    const retriedProse = ContentGuidance.proseLines(ContentCeiling.ExplicitNsfw, {
+      nonExplicitRetry: true,
+      customText: guidanceSuite.PaddedCustomProse,
+    });
+    assert.equal(retriedProse.length, guidanceSuite.Three);
+    assert.deepEqual(retriedProse, [
+      ContentGuidance.Settings.ProseFramingLine,
+      ContentGuidance.Settings.ProseCeilingRules[ContentCeiling.FadeToBlack],
+      ContentGuidance.Settings.ProseNonExplicitRetryLine,
+    ]);
+  });
+
+  it('rejects unknown string/symbol keys, non-plain objects, invalid customText types, and customText on logicLines with TypeError', () => {
+    const unknownSymbol = Symbol(guidanceSuite.SymbolLabel);
+
+    assert.throws(
+      () => ContentGuidance.logicLines({ customText: guidanceSuite.TrimmedCustomProse }),
+      TypeError,
+    );
+    assert.throws(
+      () => ContentGuidance.proseLines(ContentCeiling.ExplicitNsfw, { unknownKey: guidanceSuite.UnknownOptionValue }),
+      TypeError,
+    );
+    assert.throws(
+      () => ContentGuidance.directorLines(ContentCeiling.ExplicitNsfw, { [unknownSymbol]: guidanceSuite.UnknownOptionValue }),
+      TypeError,
+    );
+    assert.throws(
+      () => ContentGuidance.proseLines(ContentCeiling.ExplicitNsfw, { customText: guidanceSuite.NumericValue }),
+      TypeError,
+    );
+    assert.throws(
+      () => ContentGuidance.proseLines(ContentCeiling.ExplicitNsfw, { nonExplicitRetry: guidanceSuite.InvalidRetryString }),
+      TypeError,
+    );
+    assert.throws(
+      () => ContentGuidance.directorLines(ContentCeiling.ExplicitNsfw, null),
+      TypeError,
+    );
+    assert.throws(
+      () => ContentGuidance.directorLines(ContentCeiling.ExplicitNsfw, new Date()),
+      TypeError,
+    );
+    assert.throws(
+      () => ContentGuidance.logicLines(null),
+      TypeError,
+    );
+    assert.throws(
+      () => ContentGuidance.logicLines([]),
+      TypeError,
+    );
+
+    const nullProtoOptions = Object.assign(Object.create(null), {
+      customText: guidanceSuite.TrimmedCustomProse,
+    });
+    const nullProtoLines = ContentGuidance.proseLines(ContentCeiling.Explicit, nullProtoOptions);
+    assert.equal(nullProtoLines[guidanceSuite.One], guidanceSuite.TrimmedCustomProse);
+  });
+
+  it('exposes defaultProseText, defaultDirectorText, and frozen defaultRulesMap across all five ceilings and rejects invalid ceilings', () => {
+    const rulesMap = ContentGuidance.defaultRulesMap();
+    assert.equal(Object.isFrozen(rulesMap), true);
+    assert.equal(Object.isFrozen(rulesMap.prose), true);
+    assert.equal(Object.isFrozen(rulesMap.director), true);
+
+    for (const ceiling of ContentCeiling.AllValues) {
+      assert.equal(ContentGuidance.defaultProseText(ceiling), rulesMap.prose[ceiling]);
+      assert.equal(ContentGuidance.defaultDirectorText(ceiling), rulesMap.director[ceiling]);
+    }
+    assert.equal(ContentGuidance.defaultProseText(null), rulesMap.prose[ContentCeiling.Default]);
+    assert.equal(ContentGuidance.defaultDirectorText(undefined), rulesMap.director[ContentCeiling.Default]);
+
+    assert.throws(() => ContentGuidance.defaultProseText(guidanceSuite.InvalidCeiling), RangeError);
+    assert.throws(() => ContentGuidance.defaultDirectorText(guidanceSuite.InvalidCeiling), RangeError);
   });
 });

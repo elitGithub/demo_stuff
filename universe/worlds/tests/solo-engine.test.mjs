@@ -8853,8 +8853,8 @@ describe('Explicit / NSFW active prompting and omitted <style> promotion (Freeus
     ExcludedDirectorActiveExplicitMarker: 'Actively select <style>explicit</style>',
     ExpectedFadeToBlackProseMarker: 'Content ceiling (Fade to black): Keep romance and intimacy non-explicit',
     ExpectedProseNonExplicitMarker: 'WITHOUT sexually explicit, graphic, or anatomical detail',
-    ExcludedDoNotFadeMarker: 'do not fade to black',
-    ExpectedEmotionalStyleMarker: 'Rhythm: plain words; moments are allowed to breathe.',
+    ExcludedDoNotFadeMarker: 'Name sexual anatomy, arousal, bodily fluids',
+    ExpectedEmotionalStyleMarker: 'Plain, unhurried prose that lets moments breathe.',
     PlayerTurnTwoInput:
       'I stretch out of bed on a lazy Saturday morning, switch on the explicit morning news, grab coffee while listening to Mrs Wilson outside the fence, eat half a sandwich, and step out onto the suburban street toward the shopping center.',
     DirectorOmittedStyleXml: [
@@ -8921,13 +8921,13 @@ describe('Explicit / NSFW active prompting and omitted <style> promotion (Freeus
       'Content ceiling (Explicit / NSFW, active): Write frank, un-euphemistic adult erotica exclusively among consenting adult characters',
     ExpectedProseNoMinorsMarker:
       'never depict, involve, or place minors or children anywhere in or near sexual scenes',
-    ExpectedExplicitStyleMarker: 'written explicitly and plainly, in the words these people would use',
+    ExpectedExplicitStyleMarker: 'Write physical intimacy plainly and directly—naming bodies, arousal, fluids, and acts',
     ExpectedExplicitStyleTailMarker:
-      'write physical intimacy directly and concretely rather than softening it into vague euphemisms',
-    ExpectedCombatStyleMarker: 'Rhythm: fast; blow by blow',
-    ExpectedTensionStyleMarker: 'Rhythm: taut.',
+      'Keep characters in their own voices and let the mood follow the world: casual where it is everyday, charged or tender where it is not.',
+    ExpectedCombatStyleMarker: 'Crisp, kinetic blow-by-blow prose',
+    ExpectedTensionStyleMarker: 'Taut and spare.',
     ExpectedGlossaryIntimacyMarker: 'World default: Intimacy',
-    ExcludedPlainTextMarker: 'Rhythm: plain, ordinary sentences.',
+    ExcludedPlainTextMarker: 'Plain, natural prose grounded in what was just said',
     ExcludedExplicitOpenMarker: 'Content ceiling (Explicit, world-driven):',
     ExcludedExplicitOpenStyleDescMarker:
       '- explicit: sex is happening in the scene now, or an active NPC or cast member is initiating or escalating into it',
@@ -9383,5 +9383,183 @@ describe('Explicit / NSFW active prompting and omitted <style> promotion (Freeus
     } finally {
       normalSceneChangeWorld.store.close();
     }
+  });
+});
+
+describe('Solo Director and Solo Narrator worldDirection and custom content guidance', () => {
+  const soloWdSuite = Object.freeze({
+    Zero: 0,
+    One: 1,
+    CampaignId: 'camp-solo-wd-1',
+    Premise: 'A sunlit coastal town where everyone knows everyone.',
+    StyleNotes: 'Warm everyday prose.',
+    WorldDirection: '  Locals initiate casually and keep small talk practical while acting.  ',
+    BlankWorldDirection: '   ',
+    CustomDirectorGuidance: 'Stage every explicit local interaction directly inside <narrator>.',
+    CustomProseGuidance: 'Keep explicit sensory wording direct, casual, and un-euphemistic.',
+    ExpectedWorldDirHeader: 'WORLD DIRECTION:\nLocals initiate casually and keep small talk practical while acting.',
+    WorldDirHeaderPrefix: 'WORLD DIRECTION:',
+    StyleNotesHeaderPrefix: 'STYLE NOTES:',
+    CurrentSceneStatePrefix: 'CURRENT SCENE STATE',
+    ExpectedWorldDirToneLine: 'World direction: Locals initiate casually and keep small talk practical while acting.',
+    TurnInput: 'I walk down to the pier bakery.',
+    LocationPier: 'Pier Bakery',
+    TimeMorning: 'Morning',
+    DirectorModel: 'openrouter/solo-director-wd',
+    DirectorReplyXml: [
+      '<scene changed="no">Pier Bakery | day 1 | Morning | public</scene>',
+      '<duration>short</duration>',
+      '<busy>sparse</busy>',
+      '<setting>indoors</setting>',
+      '<situation>The baker slides a warm tray onto the counter.</situation>',
+      '<input>player</input>',
+      '<encounter accepted="no"></encounter>',
+      '<pacing>narrator_only</pacing>',
+      '<narrator size="beat">The baker grins over the pastry rack and invites you behind the counter.</narrator>',
+      '<style>explicit</style>',
+    ].join('\n'),
+    FinishContentFilter: 'content_filter',
+    EmptyText: '',
+  });
+
+  it('Solo Director injects WORLD DIRECTION immediately after STYLE NOTES, uses ExplicitNsfwDirectorFramingLine and custom directorContentGuidance, and drops custom guidance on nonExplicitRetry', async () => {
+    const capturedCalls = [];
+    const stubClient = {
+      complete: async (request) => {
+        capturedCalls.push(request);
+        if (capturedCalls.length === soloWdSuite.One) {
+          return { text: soloWdSuite.EmptyText, finishReason: soloWdSuite.FinishContentFilter, spendId: null };
+        }
+        return { text: soloWdSuite.DirectorReplyXml, spendId: null };
+      },
+    };
+    const preState = {
+      sceneNumber: soloWdSuite.One,
+      day: soloWdSuite.One,
+      timeLabel: soloWdSuite.TimeMorning,
+      location: soloWdSuite.LocationPier,
+      sceneType: SceneType.Public,
+      busyLevel: BusyLevel.Sparse,
+      setting: SceneSetting.Indoors,
+      presentIds: [],
+      remoteIds: [],
+      offscreenNotes: {},
+      style: SceneStyle.None,
+      facts: [],
+    };
+    const idleSoloRoll = {
+      triggered: false,
+      forced: false,
+      plausibilityRequired: true,
+      targetKind: null,
+      stance: null,
+      slots: [],
+      groupCount: soloWdSuite.Zero,
+      additionalCount: soloWdSuite.Zero,
+    };
+
+    await Director.planTurn({
+      campaign: {
+        id: soloWdSuite.CampaignId,
+        campaignType: CampaignType.Solo,
+        premise: soloWdSuite.Premise,
+        styleNotes: soloWdSuite.StyleNotes,
+        worldDirection: soloWdSuite.WorldDirection,
+        contentCeiling: ContentCeiling.ExplicitNsfw,
+        directorContentGuidance: soloWdSuite.CustomDirectorGuidance,
+        encounterConfig: EncounterConfig.fromObject({}).toObject(),
+      },
+      characters: [],
+      preState,
+      turnInput: soloWdSuite.TurnInput,
+      mode: TurnMode.Normal,
+      encounterRoll: idleSoloRoll,
+      refusalPolicy: RefusalPolicy.NonExplicitOnly,
+      model: soloWdSuite.DirectorModel,
+      client: stubClient,
+    });
+
+    assert.equal(capturedCalls.length, soloWdSuite.One + soloWdSuite.One);
+    const firstSystem = capturedCalls[soloWdSuite.Zero].messages[soloWdSuite.Zero].content;
+    const firstUser = capturedCalls[soloWdSuite.Zero].messages[soloWdSuite.One].content;
+    assert.equal(firstSystem.includes(Director.Settings.WorldDirectionRule), true);
+    assert.equal(firstSystem.includes(ContentGuidance.Settings.ExplicitNsfwDirectorFramingLine), true);
+    assert.equal(firstSystem.includes(soloWdSuite.CustomDirectorGuidance), true);
+    assert.equal(firstUser.includes(soloWdSuite.ExpectedWorldDirHeader), true);
+    const styleIdx = firstUser.indexOf(soloWdSuite.StyleNotesHeaderPrefix);
+    const worldDirIdx = firstUser.indexOf(soloWdSuite.WorldDirHeaderPrefix);
+    const sceneStateIdx = firstUser.indexOf(soloWdSuite.CurrentSceneStatePrefix);
+    assert.equal(
+      styleIdx >= soloWdSuite.Zero && styleIdx < worldDirIdx && worldDirIdx < sceneStateIdx,
+      true,
+    );
+
+    const retrySystem = capturedCalls[soloWdSuite.One].messages[soloWdSuite.Zero].content;
+    assert.equal(retrySystem.includes(ContentGuidance.Settings.LogicFramingLine), true);
+    assert.equal(retrySystem.includes(ContentGuidance.Settings.ExplicitNsfwDirectorFramingLine), false);
+    assert.equal(retrySystem.includes(soloWdSuite.CustomDirectorGuidance), false);
+    assert.equal(
+      retrySystem.includes(ContentGuidance.Settings.DirectorCeilingRules[ContentCeiling.FadeToBlack]),
+      true,
+    );
+
+    const blankCalls = [];
+    await Director.planTurn({
+      campaign: {
+        id: soloWdSuite.CampaignId,
+        campaignType: CampaignType.Solo,
+        premise: soloWdSuite.Premise,
+        styleNotes: soloWdSuite.StyleNotes,
+        worldDirection: soloWdSuite.BlankWorldDirection,
+        contentCeiling: ContentCeiling.ExplicitNsfw,
+        encounterConfig: EncounterConfig.fromObject({}).toObject(),
+      },
+      characters: [],
+      preState,
+      turnInput: soloWdSuite.TurnInput,
+      mode: TurnMode.Normal,
+      encounterRoll: idleSoloRoll,
+      model: soloWdSuite.DirectorModel,
+      client: {
+        complete: async (request) => {
+          blankCalls.push(request);
+          return { text: soloWdSuite.DirectorReplyXml, spendId: null };
+        },
+      },
+    });
+    assert.equal(blankCalls[soloWdSuite.Zero].messages[soloWdSuite.One].content.includes(soloWdSuite.WorldDirHeaderPrefix), false);
+  });
+
+  it('Solo Narrator injects World direction in Stage note, applies custom proseContentGuidance, and bypasses custom guidance on nonExplicitRetry', () => {
+    const campaign = {
+      id: soloWdSuite.CampaignId,
+      premise: soloWdSuite.Premise,
+      styleNotes: soloWdSuite.StyleNotes,
+      worldDirection: soloWdSuite.WorldDirection,
+      contentCeiling: ContentCeiling.ExplicitNsfw,
+      proseContentGuidance: soloWdSuite.CustomProseGuidance,
+    };
+    const messages = Narrator.buildMessages({
+      campaign,
+      campaignType: CampaignType.Solo,
+    });
+    assert.equal(messages[soloWdSuite.Zero].content.includes(soloWdSuite.CustomProseGuidance), true);
+    assert.equal(
+      NarratorMessageShape.finalUserContent(messages).includes(soloWdSuite.ExpectedWorldDirToneLine),
+      true,
+    );
+
+    const retryMessages = Narrator.buildMessages({
+      campaign,
+      campaignType: CampaignType.Solo,
+      nonExplicitRetry: true,
+    });
+    assert.equal(retryMessages[soloWdSuite.Zero].content.includes(soloWdSuite.CustomProseGuidance), false);
+    assert.equal(
+      retryMessages[soloWdSuite.Zero].content.includes(
+        ContentGuidance.Settings.ProseCeilingRules[ContentCeiling.FadeToBlack],
+      ),
+      true,
+    );
   });
 });

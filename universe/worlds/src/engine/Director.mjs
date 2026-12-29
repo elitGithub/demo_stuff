@@ -20,6 +20,7 @@ import { TimeOfDay } from '../store/enums/TimeOfDay.mjs';
 import { TurnDuration } from '../store/enums/TurnDuration.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
 import { TurnSize } from '../store/enums/TurnSize.mjs';
+import { ArgumentCheck } from './ArgumentCheck.mjs';
 import { CampaignTypeProfile } from './CampaignTypeProfile.mjs';
 import { CampaignHookRoster } from './CampaignHookRoster.mjs';
 import { Clock } from './Clock.mjs';
@@ -252,6 +253,10 @@ export class Director {
     HostileOutcomeRightExample: 'RIGHT <narrator size="beat">: The captain looses a bolt at the player\'s chest—stopping harmlessly against established impervious armor (only if canon confirms that defense), or pausing with the shot in flight so the player answers.',
     EnsembleHostileOutcomeWrongExample: 'WRONG <direction to="guard" reacting="player"> / <fact>: Put a crossbow bolt through his armored arm, open a bleeding gash, and watch the wound close.',
     EnsembleHostileOutcomeRightExample: 'RIGHT <direction to="guard" reacting="player">: Loose a bolt at his chest—stopping harmlessly against his established impervious armor (only if canon confirms that defense), or pausing with the shot in flight so the player answers.',
+    WorldDirectionRule: 'World direction: When WORLD DIRECTION is present, follow its world-building norms, NPC attitudes, initiation habits, and ambient style when staging <situation>, <narrator>, <direction>, and new NPCs—below player input and player overrules.',
+    WorldDirectionHeader: 'WORLD DIRECTION:\n',
+    CampaignWorldDirectionField: 'campaign.worldDirection',
+    DirectorContentGuidanceTypeError: 'campaign.directorContentGuidance must be null or a string.',
     GateCorrectionTag: 'gate_correction',
     GateCorrectionTypeError: 'gateCorrection must be null or a string.',
     AddressedPlayerTextTypeError: 'addressedPlayerText must be null or a string.',
@@ -846,6 +851,10 @@ export class Director {
     if (typeof campaign.id !== 'string' || campaign.id.trim().length === 0) {
       throw new RangeError('campaign.id must be a non-empty string.');
     }
+    if (campaign.worldDirection !== undefined) {
+      ArgumentCheck.requireString(campaign.worldDirection, settings.CampaignWorldDirectionField);
+    }
+    ArgumentCheck.requireNullableString(campaign.directorContentGuidance, settings.DirectorContentGuidanceTypeError);
     if (!Array.isArray(characters)) {
       throw new TypeError('characters must be an array.');
     }
@@ -1155,6 +1164,10 @@ export class Director {
     const secretPremiseBody = typeof campaign.secretPremise === 'string' && campaign.secretPremise.trim().length > 0
       ? campaign.secretPremise.trim()
       : settings.EmptyText;
+    const worldDirectionBody = typeof campaign.worldDirection === settings.StringType
+      ? campaign.worldDirection.trim()
+      : settings.EmptyText;
+    const directorContentGuidance = campaign.directorContentGuidance ?? null;
 
     const resolvedInitiative = DirectorInitiativeGuidance.resolveInitiative(campaign.directorInitiative);
     const continueSuffix = settings.ContinueInitiativeSuffix[resolvedInitiative];
@@ -1264,7 +1277,10 @@ export class Director {
      * @throws {Error}
      */
     const buildAttemptRequest = ({ attemptModel, attemptBudget, nonExplicitRetry }) => {
-      const directorGuidanceLines = ContentGuidance.directorLines(campaign.contentCeiling, { nonExplicitRetry });
+      const directorGuidanceLines = ContentGuidance.directorLines(campaign.contentCeiling, {
+        nonExplicitRetry,
+        customText: directorContentGuidance,
+      });
       const initiativeGuidanceLines = DirectorInitiativeGuidance.directorLines(campaign.directorInitiative, { isSolo });
       let systemPrompt;
       let userPromptSections;
@@ -1317,6 +1333,7 @@ export class Director {
           settings.HostileOutcomeRule,
           settings.HostileOutcomeWrongExample,
           settings.HostileOutcomeRightExample,
+          settings.WorldDirectionRule,
           ...directorGuidanceLines,
           ...campaignRuleBlock,
           '',
@@ -1354,6 +1371,9 @@ export class Director {
           soloFixedBefore.push(`${settings.SecretPremiseHeading}${settings.LineSeparator}${secretPremiseBody}`);
         }
         soloFixedBefore.push(`STYLE NOTES:\n${styleNotesBody}`);
+        if (worldDirectionBody.length > settings.Zero) {
+          soloFixedBefore.push(`${settings.WorldDirectionHeader}${worldDirectionBody}`);
+        }
         if (playerSummaryText.length > 0) {
           soloFixedBefore.push(`PLAYER CHARACTER:\n${playerSummaryText}`);
         }
@@ -1592,6 +1612,7 @@ export class Director {
             settings.HostileOutcomeRule,
             settings.EnsembleHostileOutcomeWrongExample,
             settings.EnsembleHostileOutcomeRightExample,
+            settings.WorldDirectionRule,
             ...directorGuidanceLines,
             ...campaignRuleBlock,
             '',
@@ -1621,6 +1642,9 @@ export class Director {
         const fixedBeforeHistory = [`CAMPAIGN PREMISE:\n${premiseBody}`];
         if (secretPremiseBody.length > 0) {
           fixedBeforeHistory.push(`${settings.SecretPremiseHeading}${settings.LineSeparator}${secretPremiseBody}`);
+        }
+        if (worldDirectionBody.length > settings.Zero) {
+          fixedBeforeHistory.push(`${settings.WorldDirectionHeader}${worldDirectionBody}`);
         }
         if (overruleLines.length > 0) {
           fixedBeforeHistory.push(`${settings.PlayerOverrulesHeader}${overruleLines.join(settings.LineSeparator)}`);

@@ -2033,10 +2033,10 @@ describe('TurnEngine.regenerateBeat', () => {
 
   it('promotes unpinned none style to explicit on explicit_nsfw during single-beat regenerate while preserving pinnedStyle none as PlainText', async () => {
     const nsfwRegenSuite = Object.freeze({
-      ExpectedExplicitStyleMarker: 'written explicitly and plainly, in the words these people would use',
+      ExpectedExplicitStyleMarker: 'Write physical intimacy plainly and directly—naming bodies, arousal, fluids, and acts',
       ExpectedProseNsfwMarker:
         'Content ceiling (Explicit / NSFW, active): Write frank, un-euphemistic adult erotica exclusively among consenting adult characters',
-      ExpectedPlainTextMarker: 'Rhythm: plain, ordinary sentences.',
+      ExpectedPlainTextMarker: 'Plain, natural prose grounded in what was just said',
       NarratorRewrittenText: 'Warm lantern light spills across the stone arch as the storm eases outside.',
     });
 
@@ -2174,8 +2174,8 @@ describe('TurnEngine.regenerateBeat', () => {
   it('honors live Inspector pinnedStyle edits during regenerateBeat on explicit_nsfw (both pinning none and unpinning to promote explicit) and logs effectiveStyle', async () => {
     const livePinSuite = Object.freeze({
       Utf8Encoding: 'utf8',
-      ExpectedExplicitStyleMarker: 'written explicitly and plainly, in the words these people would use',
-      ExpectedPlainTextMarker: 'Rhythm: plain, ordinary sentences.',
+      ExpectedExplicitStyleMarker: 'Write physical intimacy plainly and directly—naming bodies, arousal, fluids, and acts',
+      ExpectedPlainTextMarker: 'Plain, natural prose grounded in what was just said',
       NarratorRewrittenText: 'Lantern glow settles over the stone arch as rain drums outside.',
       DirectorOmittedStyleSameSceneXml: [
         '<scene changed="no">Bell Tower | day 1 | Morning | public</scene>',

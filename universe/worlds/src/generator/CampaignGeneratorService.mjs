@@ -85,6 +85,7 @@ export class CampaignGeneratorService {
     BoolYes: 'yes',
     BoolTrue: 'true',
     SecretPremisePrefix: 'Secret premise (GM / player-only — do NOT reveal through NPCs unless revealed in play): ',
+    WorldDirectionPrefix: 'World direction: ',
     ProseTargetPrefix: 'PROSE TARGET: ',
     ProseSampleHeader: 'PROSE STYLE SAMPLE (match this narrative voice, cadence, and diction — do not copy its events or characters):',
     ExplicitNsfwStyleNotesGuidance:
@@ -1281,6 +1282,7 @@ export class CampaignGeneratorService {
         title: campaign.title,
         premise: campaign.premise,
         styleNotes: campaign.styleNotes,
+        worldDirection: campaign.worldDirection,
       },
     });
     if (this.#isPlainObject(campaign.sceneState)) {
@@ -1934,6 +1936,9 @@ export class CampaignGeneratorService {
       }
       if (typeof scenario.styleNotes === 'string' && scenario.styleNotes.trim().length > 0) {
         scenarioLines.push(`Style notes: ${scenario.styleNotes.trim()}`);
+      }
+      if (typeof scenario.worldDirection === settings.StringType && scenario.worldDirection.trim().length > settings.Zero) {
+        scenarioLines.push(`${settings.WorldDirectionPrefix}${scenario.worldDirection.trim()}`);
       }
       if (scenarioLines.length > 0) {
         sections.push(`SCENARIO:\n${scenarioLines.join(settings.Newline)}`);

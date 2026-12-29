@@ -1,5 +1,7 @@
 export class ArgumentCheck {
   static Settings = Object.freeze({
+    StringType: 'string',
+    ObjectType: 'object',
     StringSuffix: ' must be a string.',
     NonEmptyStringSuffix: ' must be a non-empty string.',
   });
@@ -11,8 +13,49 @@ export class ArgumentCheck {
    * @throws {TypeError}
    */
   static requireString(value, fieldName) {
-    if (typeof value !== 'string') {
+    if (typeof value !== ArgumentCheck.Settings.StringType) {
       throw new TypeError(`${fieldName}${ArgumentCheck.Settings.StringSuffix}`);
+    }
+    return value;
+  }
+
+  /**
+   * @param {unknown} value
+   * @param {string} errorMessage
+   * @returns {string | null}
+   * @throws {TypeError}
+   */
+  static requireNullableString(value, errorMessage) {
+    if (value === undefined || value === null) {
+      return null;
+    }
+    if (typeof value !== ArgumentCheck.Settings.StringType) {
+      throw new TypeError(errorMessage);
+    }
+    return value;
+  }
+
+  /**
+   * @param {unknown} value
+   * @param {readonly string[]} allowedKeys
+   * @param {string} invalidError
+   * @param {string} unknownPrefix
+   * @returns {Record<string, unknown>}
+   * @throws {TypeError}
+   */
+  static requirePlainOptions(value, allowedKeys, invalidError, unknownPrefix) {
+    const settings = ArgumentCheck.Settings;
+    const prototype =
+      value !== null && typeof value === settings.ObjectType && !Array.isArray(value)
+        ? Object.getPrototypeOf(value)
+        : undefined;
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw new TypeError(invalidError);
+    }
+    for (const optionKey of Reflect.ownKeys(value)) {
+      if (!allowedKeys.includes(optionKey)) {
+        throw new TypeError(`${unknownPrefix}${String(optionKey)}`);
+      }
     }
     return value;
   }

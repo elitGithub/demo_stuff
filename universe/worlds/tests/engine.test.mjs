@@ -36849,8 +36849,8 @@ describe('Explicit / NSFW Ensemble engine, Director, Narrator, CharacterBrain, a
       'Content ceiling (Explicit / NSFW, active): Write frank, un-euphemistic adult erotica exclusively among consenting adult characters',
     ExpectedProseNoMinorsMarker:
       'never depict, involve, or place minors or children anywhere in or near sexual scenes',
-    ExpectedExplicitStyleMarker: 'written explicitly and plainly, in the words these people would use',
-    ExcludedPlainTextMarker: 'Rhythm: plain, ordinary sentences.',
+    ExpectedExplicitStyleMarker: 'Write physical intimacy plainly and directly—naming bodies, arousal, fluids, and acts',
+    ExcludedPlainTextMarker: 'Plain, natural prose grounded in what was just said',
     ExcludedExplicitOpenMarker: 'Content ceiling (Explicit, world-driven):',
     ExcludedExplicitOpenStyleDescMarker:
       '- explicit: sex is happening in the scene now, or an active NPC or cast member is initiating or escalating into it',
@@ -36861,8 +36861,8 @@ describe('Explicit / NSFW Ensemble engine, Director, Narrator, CharacterBrain, a
     ExcludedDirectorActiveExplicitMarker: 'Actively select <style>explicit</style>',
     ExpectedFadeToBlackProseMarker: 'Content ceiling (Fade to black): Keep romance and intimacy non-explicit',
     ExpectedProseNonExplicitMarker: 'WITHOUT sexually explicit, graphic, or anatomical detail',
-    ExcludedDoNotFadeMarker: 'do not fade to black',
-    ExpectedEmotionalStyleMarker: 'Rhythm: plain words; moments are allowed to breathe.',
+    ExcludedDoNotFadeMarker: 'Name sexual anatomy, arousal, bodily fluids',
+    ExpectedEmotionalStyleMarker: 'Plain, unhurried prose that lets moments breathe.',
     RelocatingHeaderInput: '*[Day 1, Night, Master Bedroom]*\nI close the bedroom door behind us.',
     DirectorMasterBedroomReply: [
       '<scene changed="yes">Master Bedroom | day 1 | Night | private</scene>',
@@ -37300,5 +37300,354 @@ describe('Explicit / NSFW Ensemble engine, Director, Narrator, CharacterBrain, a
     } finally {
       store.close();
     }
+  });
+});
+
+describe('World direction and custom content guidance across ToneBlock, Ensemble Director, Narrator, and CharacterBrain', () => {
+  const wdSuite = Object.freeze({
+    Zero: 0,
+    One: 1,
+    NotFound: -1,
+    CampaignId: 'camp-world-dir-1',
+    Premise: 'A bustling harbor republic where mages and merchants trade openly.',
+    SecretPremise: 'The harbor master is secretly funding the smugglers.',
+    StyleNotes: 'Crisp nautical noir.',
+    WorldDirection: '  NPCs speak with brisk maritime bluntness and initiate deals casually.  ',
+    TrimmedWorldDirection: 'NPCs speak with brisk maritime bluntness and initiate deals casually.',
+    BlankWorldDirection: '   ',
+    CustomDirectorGuidance: 'Direct candid explicit acts and harbor ambience plainly in <narrator> and <direction>.',
+    CustomProseGuidance: 'Write frank, direct adult prose with concrete sensory texture and no euphemisms.',
+    OverruleLine: 'Keep harbor guards polite toward frost.',
+    StyleText: 'Taut and spare.',
+    EmptyText: '',
+    FrostId: 'char-frost',
+    FrostSlug: 'frost',
+    FrostName: 'Frost',
+    TarynId: 'char-taryn',
+    TarynSlug: 'taryn',
+    TarynName: 'Taryn',
+    LocationHarbor: 'Harbor Quay',
+    TimeMorning: 'Morning',
+    TurnInput: 'I check the manifest at the pier.',
+    DirectorModel: 'openrouter/director-wd',
+    DirectorReplyXml: [
+      '<scene changed="no">Harbor Quay | day 1 | Morning | public</scene>',
+      '<duration>short</duration>',
+      '<busy>sparse</busy>',
+      '<setting>outdoors</setting>',
+      '<situation>Dockhands haul crates along the wet planks.</situation>',
+      '<input>player</input>',
+      '<encounter accepted="no"></encounter>',
+      '<pacing>focused_one</pacing>',
+      '<narrator size="beat"/>',
+      '<direction to="taryn" reacting="player" size="beat">Taryn steps beside the crate manifest and points out the missing seal.</direction>',
+      '<style>none</style>',
+    ].join('\n'),
+    ExpectedToneLine: 'Campaign tone: Crisp nautical noir.',
+    ExpectedWorldDirToneLine: 'World direction: NPCs speak with brisk maritime bluntness and initiate deals casually.',
+    ExpectedStyleLine: 'Scene style: Taut and spare.',
+    ExpectedWorldDirHeader: 'WORLD DIRECTION:\nNPCs speak with brisk maritime bluntness and initiate deals casually.',
+    WorldDirHeaderPrefix: 'WORLD DIRECTION:',
+    PremiseHeaderPrefix: 'CAMPAIGN PREMISE:',
+    SecretPremiseHeaderPrefix: 'SECRET PREMISE',
+    PlayerOverrulesHeaderPrefix: 'PLAYER OVERRULES:',
+    ReactingPlayer: 'player',
+    BeatGoal: 'Point out the missing wax seal.',
+    InvalidNumericValue: 77,
+    UnknownKeyValue: 'unexpected',
+    SymbolDesc: 'toneBlockUnknownSym',
+  });
+
+  it('ToneBlock.lines emits World direction after Campaign tone, omits when blank, and throws TypeError on unknown keys or non-plain input', () => {
+    const withDirection = ToneBlock.lines({
+      styleNotes: wdSuite.StyleNotes,
+      worldDirection: wdSuite.WorldDirection,
+      styleText: wdSuite.StyleText,
+      styleRuleLines: [],
+    });
+    const toneIndex = withDirection.indexOf(wdSuite.ExpectedToneLine);
+    const worldDirIndex = withDirection.indexOf(wdSuite.ExpectedWorldDirToneLine);
+    const styleIndex = withDirection.indexOf(wdSuite.ExpectedStyleLine);
+    assert.notEqual(toneIndex, wdSuite.NotFound);
+    assert.equal(worldDirIndex, toneIndex + wdSuite.One);
+    assert.equal(styleIndex, worldDirIndex + wdSuite.One);
+
+    const withoutDirection = ToneBlock.lines({
+      styleNotes: wdSuite.StyleNotes,
+      worldDirection: wdSuite.BlankWorldDirection,
+      styleText: wdSuite.StyleText,
+      styleRuleLines: [],
+    });
+    assert.equal(withoutDirection.some((line) => line.startsWith(ToneBlock.Settings.Label.WorldDirection)), false);
+
+    const directionOnly = ToneBlock.lines({
+      styleNotes: wdSuite.EmptyText,
+      worldDirection: wdSuite.WorldDirection,
+      styleText: wdSuite.EmptyText,
+      styleRuleLines: [],
+    });
+    assert.deepEqual(directionOnly, [
+      ToneBlock.Settings.FixedLine,
+      ToneBlock.Settings.LengthHierarchyLine,
+      wdSuite.ExpectedWorldDirToneLine,
+    ]);
+
+    const unknownSym = Symbol(wdSuite.SymbolDesc);
+    assert.throws(
+      () => ToneBlock.lines({
+        worldDirection: wdSuite.TrimmedWorldDirection,
+        unknownKey: wdSuite.UnknownKeyValue,
+        styleText: wdSuite.EmptyText,
+        styleRuleLines: [],
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => ToneBlock.lines({
+        [unknownSym]: wdSuite.UnknownKeyValue,
+        styleText: wdSuite.EmptyText,
+        styleRuleLines: [],
+      }),
+      TypeError,
+    );
+    assert.throws(() => ToneBlock.lines(null), TypeError);
+    assert.throws(() => ToneBlock.lines([]), TypeError);
+  });
+
+  it('Ensemble Director injects WORLD DIRECTION after SECRET PREMISE (or CAMPAIGN PREMISE when blank) before PLAYER OVERRULES, injects custom directorContentGuidance, and rejects invalid field types', async () => {
+    const capturedCalls = [];
+    const stubClient = {
+      complete: async (request) => {
+        capturedCalls.push(request);
+        return { text: wdSuite.DirectorReplyXml, spendId: null };
+      },
+    };
+    const characters = [
+      { id: wdSuite.FrostId, slug: wdSuite.FrostSlug, name: wdSuite.FrostName, isPlayer: true, tier: CharacterTier.Main, archived: false, card: CharacterCard.empty() },
+      { id: wdSuite.TarynId, slug: wdSuite.TarynSlug, name: wdSuite.TarynName, isPlayer: false, tier: CharacterTier.Main, archived: false, card: CharacterCard.empty() },
+    ];
+    const preState = {
+      sceneNumber: wdSuite.One,
+      day: wdSuite.One,
+      timeLabel: wdSuite.TimeMorning,
+      location: wdSuite.LocationHarbor,
+      sceneType: SceneType.Public,
+      busyLevel: BusyLevel.Sparse,
+      setting: SceneSetting.Outdoors,
+      presentIds: [wdSuite.FrostId, wdSuite.TarynId],
+      remoteIds: [],
+      offscreenNotes: {},
+      style: SceneStyle.None,
+      facts: [],
+    };
+    const idleRoll = {
+      triggered: false,
+      forced: false,
+      plausibilityRequired: true,
+      targetKind: null,
+      stance: null,
+    };
+
+    await Director.planTurn({
+      campaign: {
+        id: wdSuite.CampaignId,
+        campaignType: CampaignType.Ensemble,
+        premise: wdSuite.Premise,
+        secretPremise: wdSuite.SecretPremise,
+        worldDirection: wdSuite.WorldDirection,
+        contentCeiling: ContentCeiling.ExplicitNsfw,
+        directorContentGuidance: wdSuite.CustomDirectorGuidance,
+        playerCharacterId: wdSuite.FrostId,
+      },
+      characters,
+      preState,
+      turnInput: wdSuite.TurnInput,
+      mode: TurnMode.Normal,
+      encounterRoll: idleRoll,
+      overruleLines: [wdSuite.OverruleLine],
+      model: wdSuite.DirectorModel,
+      client: stubClient,
+    });
+
+    const withSecretSystem = capturedCalls[wdSuite.Zero].messages[wdSuite.Zero].content;
+    const withSecretUser = capturedCalls[wdSuite.Zero].messages[wdSuite.One].content;
+    assert.equal(withSecretSystem.includes(Director.Settings.WorldDirectionRule), true);
+    assert.equal(withSecretSystem.includes(ContentGuidance.Settings.ExplicitNsfwDirectorFramingLine), true);
+    assert.equal(withSecretSystem.includes(wdSuite.CustomDirectorGuidance), true);
+    assert.equal(withSecretUser.includes(wdSuite.ExpectedWorldDirHeader), true);
+    const secretIdx = withSecretUser.indexOf(wdSuite.SecretPremiseHeaderPrefix);
+    const worldDirIdx = withSecretUser.indexOf(wdSuite.WorldDirHeaderPrefix);
+    const overruleIdx = withSecretUser.indexOf(wdSuite.PlayerOverrulesHeaderPrefix);
+    assert.equal(secretIdx >= wdSuite.Zero && secretIdx < worldDirIdx && worldDirIdx < overruleIdx, true);
+
+    await Director.planTurn({
+      campaign: {
+        id: wdSuite.CampaignId,
+        campaignType: CampaignType.Ensemble,
+        premise: wdSuite.Premise,
+        secretPremise: wdSuite.EmptyText,
+        worldDirection: wdSuite.WorldDirection,
+        contentCeiling: ContentCeiling.ExplicitNsfw,
+        playerCharacterId: wdSuite.FrostId,
+      },
+      characters,
+      preState,
+      turnInput: wdSuite.TurnInput,
+      mode: TurnMode.Normal,
+      encounterRoll: idleRoll,
+      overruleLines: [wdSuite.OverruleLine],
+      model: wdSuite.DirectorModel,
+      client: stubClient,
+    });
+
+    const noSecretUser = capturedCalls[wdSuite.One].messages[wdSuite.One].content;
+    const premiseIdx = noSecretUser.indexOf(wdSuite.PremiseHeaderPrefix);
+    const noSecretWorldDirIdx = noSecretUser.indexOf(wdSuite.WorldDirHeaderPrefix);
+    const noSecretOverruleIdx = noSecretUser.indexOf(wdSuite.PlayerOverrulesHeaderPrefix);
+    assert.equal(premiseIdx >= wdSuite.Zero && premiseIdx < noSecretWorldDirIdx && noSecretWorldDirIdx < noSecretOverruleIdx, true);
+
+    await Director.planTurn({
+      campaign: {
+        id: wdSuite.CampaignId,
+        campaignType: CampaignType.Ensemble,
+        premise: wdSuite.Premise,
+        worldDirection: wdSuite.BlankWorldDirection,
+        playerCharacterId: wdSuite.FrostId,
+      },
+      characters,
+      preState,
+      turnInput: wdSuite.TurnInput,
+      mode: TurnMode.Normal,
+      encounterRoll: idleRoll,
+      model: wdSuite.DirectorModel,
+      client: stubClient,
+    });
+    const blankUser = capturedCalls[wdSuite.One + wdSuite.One].messages[wdSuite.One].content;
+    assert.equal(blankUser.includes(wdSuite.WorldDirHeaderPrefix), false);
+
+    await assert.rejects(
+      () => Director.planTurn({
+        campaign: {
+          id: wdSuite.CampaignId,
+          campaignType: CampaignType.Ensemble,
+          worldDirection: wdSuite.InvalidNumericValue,
+        },
+        characters,
+        preState,
+        turnInput: wdSuite.TurnInput,
+        mode: TurnMode.Normal,
+        encounterRoll: idleRoll,
+        model: wdSuite.DirectorModel,
+        client: stubClient,
+      }),
+      TypeError,
+    );
+    await assert.rejects(
+      () => Director.planTurn({
+        campaign: {
+          id: wdSuite.CampaignId,
+          campaignType: CampaignType.Ensemble,
+          directorContentGuidance: wdSuite.InvalidNumericValue,
+        },
+        characters,
+        preState,
+        turnInput: wdSuite.TurnInput,
+        mode: TurnMode.Normal,
+        encounterRoll: idleRoll,
+        model: wdSuite.DirectorModel,
+        client: stubClient,
+      }),
+      TypeError,
+    );
+  });
+
+  it('Narrator and CharacterBrain inject World direction and custom proseContentGuidance, bypass custom guidance on nonExplicitRetry, and reject invalid field types', () => {
+    const campaign = {
+      id: wdSuite.CampaignId,
+      premise: wdSuite.Premise,
+      styleNotes: wdSuite.StyleNotes,
+      worldDirection: wdSuite.WorldDirection,
+      contentCeiling: ContentCeiling.ExplicitNsfw,
+      proseContentGuidance: wdSuite.CustomProseGuidance,
+    };
+
+    const narratorMessages = Narrator.buildMessages({
+      campaign,
+      campaignType: CampaignType.Ensemble,
+      styleText: wdSuite.StyleText,
+    });
+    assert.equal(narratorMessages[wdSuite.Zero].content.includes(wdSuite.CustomProseGuidance), true);
+    assert.equal(
+      NarratorMessageShape.finalUserContent(narratorMessages).includes(wdSuite.ExpectedWorldDirToneLine),
+      true,
+    );
+
+    const narratorRetryMessages = Narrator.buildMessages({
+      campaign,
+      campaignType: CampaignType.Ensemble,
+      nonExplicitRetry: true,
+    });
+    assert.equal(narratorRetryMessages[wdSuite.Zero].content.includes(wdSuite.CustomProseGuidance), false);
+    assert.equal(
+      narratorRetryMessages[wdSuite.Zero].content.includes(
+        ContentGuidance.Settings.ProseCeilingRules[ContentCeiling.FadeToBlack],
+      ),
+      true,
+    );
+
+    const brainMessages = CharacterBrain.buildMessages({
+      campaign,
+      character: { name: wdSuite.TarynName },
+      card: CharacterCard.empty(),
+      styleText: wdSuite.StyleText,
+      direction: { reacting: wdSuite.ReactingPlayer, beatGoal: wdSuite.BeatGoal },
+    });
+    assert.equal(brainMessages[wdSuite.Zero].content.includes(wdSuite.CustomProseGuidance), true);
+    assert.equal(
+      NarratorMessageShape.finalUserContent(brainMessages).includes(wdSuite.ExpectedWorldDirToneLine),
+      true,
+    );
+
+    const brainRetryMessages = CharacterBrain.buildMessages({
+      campaign,
+      character: { name: wdSuite.TarynName },
+      card: CharacterCard.empty(),
+      nonExplicitRetry: true,
+      direction: { reacting: wdSuite.ReactingPlayer, beatGoal: wdSuite.BeatGoal },
+    });
+    assert.equal(brainRetryMessages[wdSuite.Zero].content.includes(wdSuite.CustomProseGuidance), false);
+    assert.equal(
+      brainRetryMessages[wdSuite.Zero].content.includes(
+        ContentGuidance.Settings.ProseCeilingRules[ContentCeiling.FadeToBlack],
+      ),
+      true,
+    );
+
+    assert.throws(
+      () => Narrator.buildMessages({ campaign: { ...campaign, worldDirection: wdSuite.InvalidNumericValue } }),
+      TypeError,
+    );
+    assert.throws(
+      () => Narrator.buildMessages({ campaign: { ...campaign, proseContentGuidance: wdSuite.InvalidNumericValue } }),
+      TypeError,
+    );
+    assert.throws(
+      () => CharacterBrain.buildMessages({
+        campaign: { ...campaign, worldDirection: wdSuite.InvalidNumericValue },
+        character: { name: wdSuite.TarynName },
+        card: CharacterCard.empty(),
+        direction: { reacting: wdSuite.ReactingPlayer, beatGoal: wdSuite.BeatGoal },
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => CharacterBrain.buildMessages({
+        campaign: { ...campaign, proseContentGuidance: wdSuite.InvalidNumericValue },
+        character: { name: wdSuite.TarynName },
+        card: CharacterCard.empty(),
+        direction: { reacting: wdSuite.ReactingPlayer, beatGoal: wdSuite.BeatGoal },
+      }),
+      TypeError,
+    );
   });
 });

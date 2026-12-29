@@ -1707,4 +1707,89 @@ describe('CampaignGeneratorService', () => {
     assert.equal(sensualSystem.includes(suite.ExpectedNsfwCue), false);
     assert.equal(sensualSystem.includes(suite.ExpectedUnEuphemisticCue), false);
   });
+
+  it('includes World direction right after Style notes in generator scenario context (including generateEncounterNpcs) when provided and omits when empty', async () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      Three: 3,
+      StyleNotes: 'Dry coastal realism.',
+      PaddedWorldDirection: '  Beastkin nobles are haughty; keep small talk clipped.  ',
+      BlankWorldDirection: '   ',
+      ExpectedStyleLine: 'Style notes: Dry coastal realism.',
+      ExpectedWorldDirectionLine: 'World direction: Beastkin nobles are haughty; keep small talk clipped.',
+      WorldDirectionPrefix: 'World direction:',
+      EncounterNpcXml:
+        '<npc_add handle="dock-clerk" name="Maren" species="Human" gender="Female" age="Adult" role="Clerk" demeanor="brisk" status="tallying crates" manner="taps her ledger impatiently" wants="clear the quay" limit="refuses bribes">Short dark hair and ink-stained sleeves.</npc_add>',
+    });
+
+    const { calls, service, store } = createHarness([
+      GeneratorFixture.PlayerXml,
+      GeneratorFixture.PlayerXml,
+      suite.EncounterNpcXml,
+      suite.EncounterNpcXml,
+    ]);
+
+    await service.generatePlayer({
+      scenario: {
+        title: GeneratorFixture.TitleExpected,
+        premise: GeneratorFixture.PremiseExpected,
+        styleNotes: suite.StyleNotes,
+        worldDirection: suite.PaddedWorldDirection,
+      },
+    });
+    const withDirUser = calls[suite.Zero].payload.messages.find(
+      (msg) => msg.role === GeneratorFixture.RoleUser,
+    ).content;
+    const styleIdx = withDirUser.indexOf(suite.ExpectedStyleLine);
+    const worldDirIdx = withDirUser.indexOf(suite.ExpectedWorldDirectionLine);
+    assert.equal(styleIdx >= suite.Zero && worldDirIdx > styleIdx, true);
+
+    await service.generatePlayer({
+      scenario: {
+        title: GeneratorFixture.TitleExpected,
+        premise: GeneratorFixture.PremiseExpected,
+        styleNotes: suite.StyleNotes,
+        worldDirection: suite.BlankWorldDirection,
+      },
+    });
+    const withoutDirUser = calls[suite.One].payload.messages.find(
+      (msg) => msg.role === GeneratorFixture.RoleUser,
+    ).content;
+    assert.equal(withoutDirUser.includes(suite.WorldDirectionPrefix), false);
+
+    const persistedCampaign = store.createCampaign({
+      campaignType: CampaignType.Solo,
+      title: GeneratorFixture.TitleExpected,
+      premise: GeneratorFixture.PremiseExpected,
+      styleNotes: suite.StyleNotes,
+      encounterConfig: EncounterConfig.fromObject({}).toObject(),
+    });
+    await service.generateEncounterNpcs({
+      campaign: {
+        ...persistedCampaign,
+        worldDirection: suite.PaddedWorldDirection,
+      },
+      activeNpcs: [],
+    });
+    const npcWithDirUser = calls[suite.Two].payload.messages.find(
+      (msg) => msg.role === GeneratorFixture.RoleUser,
+    ).content;
+    const npcStyleIdx = npcWithDirUser.indexOf(suite.ExpectedStyleLine);
+    const npcWorldDirIdx = npcWithDirUser.indexOf(suite.ExpectedWorldDirectionLine);
+    assert.equal(npcStyleIdx >= suite.Zero && npcWorldDirIdx > npcStyleIdx, true);
+
+    await service.generateEncounterNpcs({
+      campaign: {
+        ...persistedCampaign,
+        worldDirection: suite.BlankWorldDirection,
+      },
+      activeNpcs: [],
+    });
+    const npcWithoutDirUser = calls[suite.Three].payload.messages.find(
+      (msg) => msg.role === GeneratorFixture.RoleUser,
+    ).content;
+    assert.equal(npcWithoutDirUser.includes(suite.WorldDirectionPrefix), false);
+  });
 });

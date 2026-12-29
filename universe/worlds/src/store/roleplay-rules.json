@@ -57,6 +57,8 @@
     { "id": "V1", "title": "Distance and weather", "stages": ["narrator"], "style": "travel", "enabled": true, "text": "Distance takes time. Terrain and weather slow and tire people. Heat and cold linger." },
     { "id": "I1", "title": "Secrets and suspicion", "stages": ["narrator", "character"], "style": "investigation", "enabled": true, "text": "Secrets stay hidden until found. Suspicion is not fact." },
     { "id": "I2", "title": "Traces", "stages": ["narrator"], "style": "investigation", "enabled": true, "text": "Clues connect to earlier evidence. Actions leave traces." },
-    { "id": "X1", "title": "No restart", "stages": ["narrator", "character"], "style": "explicit", "enabled": true, "text": "Once an intimate beat reaches its natural finish, transition smoothly into whatever fits the campaign premise and moment—conversation, daily routine, rest, or the next scene." }
+    { "id": "X1", "title": "No restart", "stages": ["narrator", "character"], "style": "explicit", "enabled": true, "text": "Once an intimate beat reaches its natural finish, transition smoothly into whatever fits the campaign premise and moment—conversation, daily routine, rest, or the next scene." },
+    { "id": "X2", "title": "Stay in the moment", "stages": ["narrator", "character"], "style": "explicit", "enabled": true, "text": "Let active intimate beats unfold across multiple turns with concrete physical sensation, rhythm, and responsiveness—escalate one notch at a time instead of rushing straight to completion or back to errands." },
+    { "id": "X3", "title": "Playful, distinct voices", "stages": ["narrator", "character"], "style": "explicit", "enabled": true, "text": "Keep characters vocal, expressive, and genuinely engaged in their own distinct voices—let them tease, react, and show real enjoyment that fits the character and world rather than turning detached or generic." }
   ]
 }

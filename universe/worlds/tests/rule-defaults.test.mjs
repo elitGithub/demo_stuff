@@ -22,7 +22,7 @@ const Suite = Object.freeze({
     'C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9', 'C10', 'C11', 'C12', 'C13',
     'W1',
     'T1', 'T2', 'T3', 'E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'B1', 'B2', 'B3', 'B4',
-    'K1', 'K2', 'V1', 'I1', 'I2', 'X1',
+    'K1', 'K2', 'V1', 'I1', 'I2', 'X1', 'X2', 'X3',
   ]),
   ActiveIds: Object.freeze([
     'D2', 'D5', 'D6', 'D7', 'D9', 'D10',
@@ -30,7 +30,7 @@ const Suite = Object.freeze({
     'C2', 'C3', 'C4', 'C7', 'C8',
     'W1',
     'T1', 'T2', 'T3', 'E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'B1', 'B2', 'B3', 'B4',
-    'K1', 'K2', 'V1', 'I1', 'I2', 'X1',
+    'K1', 'K2', 'V1', 'I1', 'I2', 'X1', 'X2', 'X3',
   ]),
   OptInIds: Object.freeze([
     'D1', 'D3', 'D4', 'D8',
@@ -70,6 +70,8 @@ const Suite = Object.freeze({
     B2: 'Treat banter and small talk as a rewarding scene in its own right.',
     B3: 'Build playfully on answers to keep conversation flowing smoothly.',
     X1: 'Once an intimate beat reaches its natural finish, transition smoothly into whatever fits the campaign premise and moment—conversation, daily routine, rest, or the next scene.',
+    X2: 'Let active intimate beats unfold across multiple turns with concrete physical sensation, rhythm, and responsiveness—escalate one notch at a time instead of rushing straight to completion or back to errands.',
+    X3: 'Keep characters vocal, expressive, and genuinely engaged in their own distinct voices—let them tease, react, and show real enjoyment that fits the character and world rather than turning detached or generic.',
   }),
   ExpectedStyleDefaults: Object.freeze({
     explicit:
@@ -363,6 +365,49 @@ describe('RuleDefaults shipped file', () => {
     assert.deepEqual(shippedRule(Suite.RuleIds.Stereotypes).stages, Suite.AllStages);
     assert.equal(shippedRule(Suite.RuleIds.Conflict).style, Suite.ConflictStyle);
     assert.deepEqual(shippedRule(Suite.RuleIds.Conflict).stages, Suite.ConflictStages);
+  });
+
+  it('ships explicit craft rules X2 and X3 at positions 58 and 59 under Explicit without forbidden style patterns', () => {
+    const explicitCraftSuite = Object.freeze({
+      ExplicitRuleIds: Object.freeze(['X1', 'X2', 'X3']),
+      X2Id: 'X2',
+      X2Title: 'Stay in the moment',
+      X2Position: 58,
+      X3Id: 'X3',
+      X3Title: 'Playful, distinct voices',
+      X3Position: 59,
+      Stages: Object.freeze([RuleStage.Narrator, RuleStage.Character]),
+    });
+    const defaults = new RuleDefaults().list();
+    const x2Rule = shippedRule(explicitCraftSuite.X2Id);
+    const x3Rule = shippedRule(explicitCraftSuite.X3Id);
+
+    assert.equal(x2Rule.title, explicitCraftSuite.X2Title);
+    assert.equal(x2Rule.position, explicitCraftSuite.X2Position);
+    assert.deepEqual(x2Rule.stages, explicitCraftSuite.Stages);
+    assert.equal(x2Rule.style, SceneStyle.Explicit);
+    assert.equal(x2Rule.enabled, true);
+    assert.equal(x2Rule.text, Suite.Texts.X2);
+
+    assert.equal(x3Rule.title, explicitCraftSuite.X3Title);
+    assert.equal(x3Rule.position, explicitCraftSuite.X3Position);
+    assert.deepEqual(x3Rule.stages, explicitCraftSuite.Stages);
+    assert.equal(x3Rule.style, SceneStyle.Explicit);
+    assert.equal(x3Rule.enabled, true);
+    assert.equal(x3Rule.text, Suite.Texts.X3);
+
+    for (const rule of [x2Rule, x3Rule]) {
+      for (const pattern of Suite.ForbiddenStylePatterns) {
+        assert.equal(pattern.test(rule.text), false, `${rule.ruleId} matched ${String(pattern)}`);
+      }
+    }
+
+    const explicitGroup = RuleGroups.group(defaults).find((group) => group.key === SceneStyle.Explicit);
+    assert.ok(explicitGroup);
+    assert.deepEqual(
+      explicitGroup.rules.map((rule) => rule.ruleId),
+      explicitCraftSuite.ExplicitRuleIds,
+    );
   });
 
   it('looks up rules via byId and identifies current and legacy stock rule and style texts', () => {

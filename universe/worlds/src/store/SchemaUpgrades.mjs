@@ -20,7 +20,7 @@ import { SceneStyle } from './enums/SceneStyle.mjs';
 import { WorldStateVisibility } from './enums/WorldStateVisibility.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 33;
+  static Latest = 34;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
@@ -938,6 +938,14 @@ export class SchemaUpgrades {
     SelectAllCampaignStylesWithCustomizedSql: 'SELECT campaign_id, style, text, customized FROM campaign_scene_styles',
     UpdateCampaignStyleWithTimestampSql:
       'UPDATE campaign_scene_styles SET text = ?, customized = ?, updated_at = ? WHERE campaign_id = ? AND style = ?',
+    V34AddedRuleIds: Object.freeze(['X2', 'X3']),
+    SelectCampaignRuleIdsSql: 'SELECT rule_id FROM campaign_rules WHERE campaign_id = ?',
+    SelectMaxCampaignRulePositionSql:
+      'SELECT COALESCE(MAX(position), 0) AS max_position FROM campaign_rules WHERE campaign_id = ?',
+    InsertCampaignRuleIgnoreSql: `INSERT OR IGNORE INTO campaign_rules (
+      id, campaign_id, rule_id, title, stages_json, style, text, enabled,
+      text_customized, position, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   });
 
   static steps = Object.freeze([
@@ -2666,6 +2674,61 @@ export class SchemaUpgrades {
                 row.style,
               );
             }
+          }
+        }
+      },
+    }),
+    Object.freeze({
+      version: 34,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        if (
+          !SchemaUpgrades.hasTable(db, settings.CampaignsTable) ||
+          !SchemaUpgrades.hasTable(db, settings.CampaignRulesTable)
+        ) {
+          return;
+        }
+        const v34Rules = new RuleDefaults()
+          .list()
+          .filter((rule) => settings.V34AddedRuleIds.includes(rule.ruleId));
+        const campaignRows = db.prepare(settings.SelectCampaignIdsSql).all();
+        const selectRuleIdsStmt = db.prepare(settings.SelectCampaignRuleIdsSql);
+        const selectMaxPositionStmt = db.prepare(settings.SelectMaxCampaignRulePositionSql);
+        const insertRuleStmt = db.prepare(settings.InsertCampaignRuleIgnoreSql);
+        const now = new Date().toISOString();
+        for (const campaignRow of campaignRows) {
+          const existingRuleIds = new Set(
+            selectRuleIdsStmt.all(campaignRow.id).map((ruleRow) => ruleRow.rule_id),
+          );
+          if (existingRuleIds.size === settings.Zero) {
+            continue;
+          }
+          let nextPosition = Number(selectMaxPositionStmt.get(campaignRow.id).max_position);
+          for (const rule of v34Rules) {
+            if (existingRuleIds.has(rule.ruleId)) {
+              continue;
+            }
+            nextPosition += settings.One;
+            insertRuleStmt.run(
+              randomUUID(),
+              campaignRow.id,
+              rule.ruleId,
+              rule.title,
+              JSON.stringify(rule.stages),
+              rule.style,
+              rule.text,
+              CampaignProtocolCopy.flagFrom(rule.enabled),
+              CampaignProtocolCopy.Settings.DisabledFlag,
+              nextPosition,
+              now,
+              now,
+            );
           }
         }
       },

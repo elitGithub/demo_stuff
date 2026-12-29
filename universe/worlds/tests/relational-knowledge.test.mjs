@@ -61,7 +61,7 @@ const Suite = Object.freeze({
   StatusOk: 200,
   StatusCreated: 201,
   StatusBadRequest: 400,
-  ExpectedLatestVersion: 33,
+  ExpectedLatestVersion: 34,
   InvalidAboutNumber: 123,
   OverlongAboutLength: 61,
   FillerChar: 'a',

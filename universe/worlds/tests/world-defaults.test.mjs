@@ -70,7 +70,7 @@ const Suite = Object.freeze({
     PRAGMA user_version = 27;
   `,
   ReadUserVersionSql: 'PRAGMA user_version',
-  UpgradedVersion: 33,
+  UpgradedVersion: 34,
   FantasyHeadingKeys: Object.freeze(['world', 'money', 'day', 'order', 'word', 'mending', 'strangers', 'eyes', 'magic']),
   EntryTermStart: 'World default: ',
   SkippedKey: 'skippedWorldDefaultHeadings',

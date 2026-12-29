@@ -2051,8 +2051,8 @@ describe('SqliteStore schema upgrades', () => {
       store.close();
     }
     const expectedSchema = Object.freeze({
-      LatestVersion: 33,
-      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33]),
+      LatestVersion: 34,
+      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34]),
     });
     assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
     assert.equal(SchemaUpgrades.Latest, expectedSchema.LatestVersion);
@@ -9396,7 +9396,7 @@ const SECRET_PREMISE_STORE_SUITE = Object.freeze({
   DbName: 'v5-upgrade.sqlite',
   DropSecretPremiseSql: 'ALTER TABLE campaigns DROP COLUMN secret_premise',
   SetVersionFiveSql: 'PRAGMA user_version = 5',
-  ExpectedLatest: 33,
+  ExpectedLatest: 34,
   EmptyText: '',
   Newline: '\n',
   CampaignTitle: 'Lantern Harbor',
@@ -9519,7 +9519,7 @@ const WAVE_4_PROSE_STORE_SUITE = Object.freeze({
   TempPrefix: 'worlds-store-wave4-prose-',
   FullUpgradeDbName: 'v6-full-upgrade.sqlite',
   PartialUpgradeDbName: 'v6-partial-upgrade.sqlite',
-  ExpectedLatest: 33,
+  ExpectedLatest: 34,
   EmptyText: '',
   CampaignTitle: 'Ashen Spire',
   OtherCampaignTitle: 'Default Prose',
@@ -9972,7 +9972,7 @@ const V9_RETIRED_MODEL_UPGRADE_SUITE = Object.freeze({
   SelectCampaignModelsSql: 'SELECT models_json FROM campaigns WHERE id = ?',
   UpdateCampaignModelsSql: 'UPDATE campaigns SET models_json = ? WHERE id = ?',
   ModelsKey: 'models',
-  ExpectedLatest: 33,
+  ExpectedLatest: 34,
   ParentDir: '..',
   SrcDir: 'src',
   OpenRouterDir: 'openrouter',
@@ -10888,7 +10888,7 @@ const REGEN_USER_TURN_STORE_SUITE = Object.freeze({
     ALTER TABLE encounter_npcs DROP COLUMN merged_into_character_id;
     PRAGMA user_version = 28;
   `,
-  UpgradedVersion: 33,
+  UpgradedVersion: 34,
   BeatColumnsSql: 'PRAGMA table_info(beats)',
   WalkOnColumnsSql: 'PRAGMA table_info(encounter_npcs)',
   SceneLineColumn: 'scene_line',
@@ -11872,7 +11872,7 @@ const ENCOUNTER_NPC_PRESENCE_STORE_SUITE = Object.freeze({
   UpdateLegacySnapshotSql: 'UPDATE turns SET encounter_npcs_before_json = ? WHERE id = ?',
   ReadIndexSql: "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_encounter_npcs_campaign_presence'",
   MemoryDb: ':memory:',
-  ExpectedLatest: 33,
+  ExpectedLatest: 34,
   LabelActive: 'In scene',
   LabelRemote: 'Remote',
   LabelDeparted: 'Departed',
@@ -12209,7 +12209,7 @@ const REFUSAL_ROUTING_TASK1_STORE_SUITE = Object.freeze({
   TableInfoCampaignsSql: 'PRAGMA table_info(campaigns)',
   ContentCeilingColumn: 'content_ceiling',
   RefusalPolicyColumn: 'refusal_policy',
-  ExpectedLatest: 33,
+  ExpectedLatest: 34,
   EmptyModelsJson: '{}',
   EmptyText: '',
   WhitespaceText: '   ',
@@ -13661,7 +13661,7 @@ describe('Task B1: Schema v18 upgrade, brainRoundAutoApply/brainAutoApply, Recur
     MemoryDb: ':memory:',
     VersionSeventeen: 17,
     VersionEighteen: 18,
-    ExpectedLatest: 33,
+    ExpectedLatest: 34,
     DropV18ColumnsSql: `
       ALTER TABLE campaigns DROP COLUMN brain_auto_apply;
       ALTER TABLE brain_summaries DROP COLUMN scene_number;
@@ -13971,7 +13971,7 @@ describe('Task C1: Schema v19 upgrade & 3-tier knowledge depth store CRUD', () =
     DbName: 'v19-knowledge-depth.sqlite',
     MemoryDb: ':memory:',
     VersionNineteen: 19,
-    ExpectedLatestVersion: 33,
+    ExpectedLatestVersion: 34,
     DowngradeToV18Sql: `
       CREATE TABLE glossary_entries_v18 (
         id TEXT PRIMARY KEY,
@@ -14312,7 +14312,7 @@ describe('Task D1: CharacterCard hiddenFeaturesKnownBy, BrainRound hiddenFeature
     TempPrefix: 'worlds-v20-upgrade-',
     DbFileName: 'v19-to-v20.sqlite',
     VersionTwenty: 20,
-    ExpectedLatestVersion: 33,
+    ExpectedLatestVersion: 34,
     Zero: 0,
     One: 1,
     TurnLimit: 10,
@@ -14756,9 +14756,9 @@ describe('Schema v26 upgrade and the fixed_by_hand finding status', () => {
     UserText: 'Ask about the writ.',
     AssistantText: 'The writ is in the pouch.',
     NarratorName: 'Narrator',
-    ExpectedLatestVersion: 33,
-    NewerVersionSql: 'PRAGMA user_version = 34',
-    NewerVersionPattern: /Database schema version 34 is newer than this app supports \(33\)\./,
+    ExpectedLatestVersion: 34,
+    NewerVersionSql: 'PRAGMA user_version = 35',
+    NewerVersionPattern: /Database schema version 35 is newer than this app supports \(34\)\./,
     UnknownStatus: 'nonsense',
     FixedByHandValue: 'fixed_by_hand',
     FixedByHandLabel: 'Fixed by hand',
@@ -15119,7 +15119,7 @@ describe('DirectorInitiative enum, v30 schema upgrade, and SqliteStore persisten
     TempPrefix: 'worlds-store-v30-',
     DbName: 'v29-to-v30.sqlite',
     VersionThirty: 30,
-    ExpectedLatestVersion: 33,
+    ExpectedLatestVersion: 34,
     DowngradeToV29Sql: `
       ALTER TABLE campaigns DROP COLUMN director_initiative;
       PRAGMA user_version = 29;
@@ -15504,7 +15504,7 @@ describe('AmbienceCadence, ContentCeiling.ExplicitOpen, v31 schema upgrade, and 
     MemoryDb: ':memory:',
     TempPrefix: 'worlds-store-v31-',
     DbName: 'v30-to-v31.sqlite',
-    VersionThirtyThree: 33,
+    ExpectedLatestVersion: 34,
     Zero: 0,
     One: 1,
     ModernSetKey: 'modern_day',
@@ -15757,8 +15757,8 @@ describe('AmbienceCadence, ContentCeiling.ExplicitOpen, v31 schema upgrade, and 
 
     const upgraded = new SqliteStore(dbPath);
     try {
-      assert.equal(readUserVersion(dbPath), suite.VersionThirtyThree);
-      assert.equal(SchemaUpgrades.Latest, suite.VersionThirtyThree);
+      assert.equal(readUserVersion(dbPath), suite.ExpectedLatestVersion);
+      assert.equal(SchemaUpgrades.Latest, suite.ExpectedLatestVersion);
       assert.equal(upgraded.getLocalChangeSeq(), seqBeforeUpgrade);
 
       const explicitRestored = upgraded.getCampaign(explicitId);
@@ -15808,7 +15808,7 @@ describe('AmbienceCadence, ContentCeiling.ExplicitOpen, v31 schema upgrade, and 
 
     const reopenedFrom27 = new SqliteStore(dbPath);
     try {
-      assert.equal(readUserVersion(dbPath), suite.VersionThirtyThree);
+      assert.equal(readUserVersion(dbPath), suite.ExpectedLatestVersion);
       const preserved = reopenedFrom27.getCampaign(explicitId);
       assert.equal(preserved.contentCeiling, ContentCeiling.ExplicitOpen);
       assert.equal(preserved.ambienceCadence, AmbienceCadence.Steady);
@@ -15827,7 +15827,7 @@ describe('AmbienceCadence, ContentCeiling.ExplicitOpen, v31 schema upgrade, and 
 
     const reopenedFrom30 = new SqliteStore(dbPath);
     try {
-      assert.equal(readUserVersion(dbPath), suite.VersionThirtyThree);
+      assert.equal(readUserVersion(dbPath), suite.ExpectedLatestVersion);
       const preservedAgain = reopenedFrom30.getCampaign(explicitId);
       assert.equal(preservedAgain.ambienceCadence, AmbienceCadence.Steady);
       assert.equal(preservedAgain.streetLifePools.length, suite.One);
@@ -16323,7 +16323,7 @@ describe('ContentCeiling.ExplicitNsfw, worldDefaultExplicit, and v32 schema upgr
     MemoryDb: ':memory:',
     TempPrefix: 'worlds-store-v32-',
     DbName: 'v31-to-v32.sqlite',
-    VersionThirtyThree: 33,
+    ExpectedLatestVersion: 34,
     Zero: 0,
     One: 1,
     Three: 3,
@@ -16500,8 +16500,8 @@ describe('ContentCeiling.ExplicitNsfw, worldDefaultExplicit, and v32 schema upgr
 
       const upgraded = new SqliteStore(dbPath);
       try {
-        assert.equal(readUserVersion(dbPath), suite.VersionThirtyThree);
-        assert.equal(SchemaUpgrades.Latest, suite.VersionThirtyThree);
+        assert.equal(readUserVersion(dbPath), suite.ExpectedLatestVersion);
+        assert.equal(SchemaUpgrades.Latest, suite.ExpectedLatestVersion);
         assert.equal(upgraded.getLocalChangeSeq(), seqBeforeUpgrade);
 
         const loaded = upgraded.getCampaign(campaignId);
@@ -16532,7 +16532,7 @@ describe('ContentCeiling.ExplicitNsfw, worldDefaultExplicit, and v32 schema upgr
 
       const reopened = new SqliteStore(dbPath);
       try {
-        assert.equal(readUserVersion(dbPath), suite.VersionThirtyThree);
+        assert.equal(readUserVersion(dbPath), suite.ExpectedLatestVersion);
         const preserved = reopened.getCampaign(campaignId);
         assert.equal(preserved.contentCeiling, ContentCeiling.ExplicitNsfw);
         assert.equal(preserved.worldDefaultExplicit, true);
@@ -16892,11 +16892,11 @@ describe('Schema Step 33, content guidance overrides, worldDirection, and update
       SetVersion32Sql: 'PRAGMA user_version = 32',
       UpdateStyleSql: 'UPDATE campaign_scene_styles SET text = ?, customized = ? WHERE campaign_id = ? AND style = ?',
       SelectStyleSql: 'SELECT text, customized FROM campaign_scene_styles WHERE campaign_id = ? AND style = ?',
-      ExpectedVersion33: 33,
+      ExpectedLatestVersion: 34,
+      Step33Version: 33,
       DisabledFlag: 0,
       EnabledFlag: 1,
       FirstIndex: 0,
-      LastStepIndex: -1,
       EmptyText: '',
     });
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
@@ -16942,8 +16942,8 @@ describe('Schema Step 33, content guidance overrides, worldDirection, and update
 
       const upgradedStore = new SqliteStore(dbPath);
       try {
-        assert.equal(SchemaUpgrades.Latest, suite.ExpectedVersion33);
-        assert.equal(readUserVersion(dbPath), suite.ExpectedVersion33);
+        assert.equal(SchemaUpgrades.Latest, suite.ExpectedLatestVersion);
+        assert.equal(readUserVersion(dbPath), suite.ExpectedLatestVersion);
         const loaded = upgradedStore.getCampaign(campaignId);
         assert.equal(loaded.worldDirection, suite.EmptyText);
         assert.equal(loaded.proseContentGuidance, null);
@@ -16961,7 +16961,7 @@ describe('Schema Step 33, content guidance overrides, worldDirection, and update
 
       const recheckDb = new DatabaseSync(dbPath);
       try {
-        SchemaUpgrades.steps.at(suite.LastStepIndex).apply(recheckDb);
+        SchemaUpgrades.steps.find((step) => step.version === suite.Step33Version).apply(recheckDb);
         const explicitRow = recheckDb.prepare(suite.SelectStyleSql).get(campaignId, SceneStyle.Explicit);
         const combatRow = recheckDb.prepare(suite.SelectStyleSql).get(campaignId, SceneStyle.Combat);
         const tensionRow = recheckDb.prepare(suite.SelectStyleSql).get(campaignId, SceneStyle.Tension);
@@ -16977,7 +16977,7 @@ describe('Schema Step 33, content guidance overrides, worldDirection, and update
 
       const reopenedStore = new SqliteStore(dbPath);
       try {
-        assert.equal(readUserVersion(dbPath), suite.ExpectedVersion33);
+        assert.equal(readUserVersion(dbPath), suite.ExpectedLatestVersion);
         assert.equal(reopenedStore.getCampaign(campaignId).worldDirection, suite.EmptyText);
       } finally {
         reopenedStore.close();
@@ -17252,6 +17252,232 @@ describe('Schema Step 33, content guidance overrides, worldDirection, and update
         store.listAllGlossaryEntries(customPoolCampaign.id).some((entry) => entry.worldDefaultHeading === suite.IntimacyKey),
         true,
       );
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe('Schema Step 34 explicit craft rules X2 and X3 migration', () => {
+  it('upgrades v33 campaigns idempotently, preserves customized X1/X2, avoids custom position collisions, and leaves bare campaigns untouched', () => {
+    const suite = Object.freeze({
+      TempPrefix: 'worlds-v34-upgrade-',
+      DbFileName: 'v33.sqlite',
+      StandardTitle: 'Standard V33 Campaign',
+      CustomPosTitle: 'Custom Positions V33 Campaign',
+      ExistingX2Title: 'Existing Customized X2 Campaign',
+      BareTitle: 'Bare Zero-Rule Campaign',
+      RuleX1: 'X1',
+      RuleX2: 'X2',
+      RuleX3: 'X3',
+      CustomX1Text: 'Custom X1 transition rule authored by operator.',
+      CustomX2Text: 'Custom X2 intimate pacing rule authored by operator.',
+      CustomRuleIds: Object.freeze(['U1', 'U2', 'U3']),
+      CustomRuleTitle: 'Custom Rule',
+      CustomRuleText: 'Operator custom rule text.',
+      CustomRuleStagesJson: '["narrator"]',
+      CustomStartPosition: 58,
+      ExpectedStandardCount: 59,
+      ExpectedStandardX2Pos: 58,
+      ExpectedStandardX3Pos: 59,
+      ExpectedCustomTotalCount: 62,
+      ExpectedCustomX2Pos: 61,
+      ExpectedCustomX3Pos: 62,
+      ExpectedZeroCount: 0,
+      ExpectedLatestVersion: 34,
+      SetVersion33Sql: 'PRAGMA user_version = 33',
+      DeleteAddedRulesSql: "DELETE FROM campaign_rules WHERE campaign_id = ? AND rule_id IN ('X2', 'X3')",
+      DeleteX3OnlySql: "DELETE FROM campaign_rules WHERE campaign_id = ? AND rule_id = 'X3'",
+      DeleteAllRulesSql: 'DELETE FROM campaign_rules WHERE campaign_id = ?',
+      UpdateRuleTextSql: 'UPDATE campaign_rules SET text = ?, text_customized = 1 WHERE campaign_id = ? AND rule_id = ?',
+      InsertCustomRuleSql: `INSERT INTO campaign_rules (
+        id, campaign_id, rule_id, title, stages_json, style, text, enabled,
+        text_customized, position, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, NULL, ?, 1, 1, ?, ?, ?)`,
+      SelectRulesSql: 'SELECT rule_id, text, enabled, text_customized, position FROM campaign_rules WHERE campaign_id = ? ORDER BY position ASC',
+      Timestamp: '2026-12-29T00:00:00.000Z',
+      EnabledFlag: 1,
+      DisabledFlag: 0,
+    });
+    const defaults = new RuleDefaults();
+    const expectedX2 = defaults.byId(suite.RuleX2);
+    const expectedX3 = defaults.byId(suite.RuleX3);
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    const dbPath = path.join(tempDir, suite.DbFileName);
+    try {
+      const seedStore = new SqliteStore(dbPath);
+      let standardId;
+      let customPosId;
+      let existingX2Id;
+      let bareId;
+      try {
+        standardId = seedStore.createCampaign({ title: suite.StandardTitle }).id;
+        customPosId = seedStore.createCampaign({ title: suite.CustomPosTitle }).id;
+        existingX2Id = seedStore.createCampaign({ title: suite.ExistingX2Title }).id;
+        bareId = seedStore.createCampaign({ title: suite.BareTitle }).id;
+      } finally {
+        seedStore.close();
+      }
+
+      const rawDb = new DatabaseSync(dbPath);
+      try {
+        const deleteAddedStmt = rawDb.prepare(suite.DeleteAddedRulesSql);
+        const deleteX3Stmt = rawDb.prepare(suite.DeleteX3OnlySql);
+        const deleteAllStmt = rawDb.prepare(suite.DeleteAllRulesSql);
+        const updateRuleStmt = rawDb.prepare(suite.UpdateRuleTextSql);
+        const insertCustomStmt = rawDb.prepare(suite.InsertCustomRuleSql);
+
+        deleteAddedStmt.run(standardId);
+        updateRuleStmt.run(suite.CustomX1Text, standardId, suite.RuleX1);
+
+        deleteAddedStmt.run(customPosId);
+        for (let index = suite.ExpectedZeroCount; index < suite.CustomRuleIds.length; index += suite.EnabledFlag) {
+          const customRuleId = suite.CustomRuleIds[index];
+          insertCustomStmt.run(
+            `${customPosId}-${customRuleId}`,
+            customPosId,
+            customRuleId,
+            suite.CustomRuleTitle,
+            suite.CustomRuleStagesJson,
+            suite.CustomRuleText,
+            suite.CustomStartPosition + index,
+            suite.Timestamp,
+            suite.Timestamp,
+          );
+        }
+
+        deleteX3Stmt.run(existingX2Id);
+        updateRuleStmt.run(suite.CustomX2Text, existingX2Id, suite.RuleX2);
+
+        deleteAllStmt.run(bareId);
+
+        rawDb.exec(suite.SetVersion33Sql);
+      } finally {
+        rawDb.close();
+      }
+
+      const upgradedStore = new SqliteStore(dbPath);
+      try {
+        assert.equal(SchemaUpgrades.Latest, suite.ExpectedLatestVersion);
+        assert.equal(readUserVersion(dbPath), suite.ExpectedLatestVersion);
+
+        const standardRules = upgradedStore.listCampaignRules(standardId);
+        assert.equal(standardRules.length, suite.ExpectedStandardCount);
+        const standardX1 = standardRules.find((rule) => rule.ruleId === suite.RuleX1);
+        const standardX2 = standardRules.find((rule) => rule.ruleId === suite.RuleX2);
+        const standardX3 = standardRules.find((rule) => rule.ruleId === suite.RuleX3);
+        assert.equal(standardX1.text, suite.CustomX1Text);
+        assert.equal(standardX1.textCustomized, true);
+        assert.equal(standardX2.position, suite.ExpectedStandardX2Pos);
+        assert.equal(standardX2.text, expectedX2.text);
+        assert.equal(standardX2.enabled, true);
+        assert.equal(standardX2.textCustomized, false);
+        assert.equal(standardX3.position, suite.ExpectedStandardX3Pos);
+        assert.equal(standardX3.text, expectedX3.text);
+        assert.equal(standardX3.enabled, true);
+        assert.equal(standardX3.textCustomized, false);
+
+        const customPosRules = upgradedStore.listCampaignRules(customPosId);
+        assert.equal(customPosRules.length, suite.ExpectedCustomTotalCount);
+        assert.equal(customPosRules.find((rule) => rule.ruleId === suite.RuleX2).position, suite.ExpectedCustomX2Pos);
+        assert.equal(customPosRules.find((rule) => rule.ruleId === suite.RuleX3).position, suite.ExpectedCustomX3Pos);
+
+        const existingX2Rules = upgradedStore.listCampaignRules(existingX2Id);
+        assert.equal(existingX2Rules.length, suite.ExpectedStandardCount);
+        const preservedX2 = existingX2Rules.find((rule) => rule.ruleId === suite.RuleX2);
+        const addedX3 = existingX2Rules.find((rule) => rule.ruleId === suite.RuleX3);
+        assert.equal(preservedX2.text, suite.CustomX2Text);
+        assert.equal(preservedX2.textCustomized, true);
+        assert.equal(addedX3.text, expectedX3.text);
+        assert.equal(addedX3.position, suite.ExpectedStandardX3Pos);
+        assert.equal(addedX3.textCustomized, false);
+
+        assert.equal(upgradedStore.listCampaignRules(bareId).length, suite.ExpectedZeroCount);
+      } finally {
+        upgradedStore.close();
+      }
+
+      const recheckDb = new DatabaseSync(dbPath);
+      try {
+        SchemaUpgrades.steps.find((step) => step.version === suite.ExpectedLatestVersion).apply(recheckDb);
+        const standardRows = recheckDb.prepare(suite.SelectRulesSql).all(standardId);
+        assert.equal(standardRows.length, suite.ExpectedStandardCount);
+        const recheckX2 = standardRows.find((row) => row.rule_id === suite.RuleX2);
+        const recheckX3 = standardRows.find((row) => row.rule_id === suite.RuleX3);
+        assert.equal(recheckX2.position, suite.ExpectedStandardX2Pos);
+        assert.equal(Number(recheckX2.enabled), suite.EnabledFlag);
+        assert.equal(Number(recheckX2.text_customized), suite.DisabledFlag);
+        assert.equal(recheckX3.position, suite.ExpectedStandardX3Pos);
+        assert.equal(Number(recheckX3.enabled), suite.EnabledFlag);
+        assert.equal(Number(recheckX3.text_customized), suite.DisabledFlag);
+
+        const customPosRows = recheckDb.prepare(suite.SelectRulesSql).all(customPosId);
+        assert.equal(customPosRows.length, suite.ExpectedCustomTotalCount);
+        assert.equal(customPosRows.find((row) => row.rule_id === suite.RuleX2).position, suite.ExpectedCustomX2Pos);
+        assert.equal(customPosRows.find((row) => row.rule_id === suite.RuleX3).position, suite.ExpectedCustomX3Pos);
+
+        const bareRows = recheckDb.prepare(suite.SelectRulesSql).all(bareId);
+        assert.equal(bareRows.length, suite.ExpectedZeroCount);
+      } finally {
+        recheckDb.close();
+      }
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('seeds X2 and X3 on createCampaign and createCampaignFromWizard and restores stock textCustomized via updateCampaign', () => {
+    const suite = Object.freeze({
+      MemoryDb: ':memory:',
+      Title: 'Fresh Explicit Rules Campaign',
+      WizardTitle: 'Wizard Explicit Rules Campaign',
+      RuleX2: 'X2',
+      RuleX3: 'X3',
+      EditedX2Text: 'Temporary operator edit to X2.',
+      ExpectedCount: 59,
+      ExpectedX2Pos: 58,
+      ExpectedX3Pos: 59,
+    });
+    const defaults = new RuleDefaults();
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({ title: suite.Title });
+      const createdRules = store.listCampaignRules(campaign.id);
+      assert.equal(createdRules.length, suite.ExpectedCount);
+      const createdX2 = createdRules.find((rule) => rule.ruleId === suite.RuleX2);
+      const createdX3 = createdRules.find((rule) => rule.ruleId === suite.RuleX3);
+      assert.equal(createdX2.position, suite.ExpectedX2Pos);
+      assert.equal(createdX2.text, defaults.byId(suite.RuleX2).text);
+      assert.equal(createdX2.enabled, true);
+      assert.equal(createdX3.position, suite.ExpectedX3Pos);
+      assert.equal(createdX3.text, defaults.byId(suite.RuleX3).text);
+      assert.equal(createdX3.enabled, true);
+
+      store.updateCampaign(campaign.id, {
+        rules: [{ ruleId: suite.RuleX2, text: suite.EditedX2Text, enabled: false }],
+      });
+      const editedX2 = store.listCampaignRules(campaign.id).find((rule) => rule.ruleId === suite.RuleX2);
+      assert.equal(editedX2.text, suite.EditedX2Text);
+      assert.equal(editedX2.enabled, false);
+      assert.equal(editedX2.textCustomized, true);
+
+      store.updateCampaign(campaign.id, {
+        rules: [{ ruleId: suite.RuleX2, text: defaults.byId(suite.RuleX2).text, enabled: true }],
+      });
+      const restoredX2 = store.listCampaignRules(campaign.id).find((rule) => rule.ruleId === suite.RuleX2);
+      assert.equal(restoredX2.text, defaults.byId(suite.RuleX2).text);
+      assert.equal(restoredX2.enabled, true);
+      assert.equal(restoredX2.textCustomized, false);
+
+      const wizardResult = store.createCampaignFromWizard({ title: suite.WizardTitle });
+      const wizardRules = store.listCampaignRules(wizardResult.campaign.id);
+      assert.equal(wizardRules.length, suite.ExpectedCount);
+      const wizardX2 = wizardRules.find((rule) => rule.ruleId === suite.RuleX2);
+      const wizardX3 = wizardRules.find((rule) => rule.ruleId === suite.RuleX3);
+      assert.equal(wizardX2.position, suite.ExpectedX2Pos);
+      assert.equal(wizardX2.enabled, true);
+      assert.equal(wizardX3.position, suite.ExpectedX3Pos);
+      assert.equal(wizardX3.enabled, true);
     } finally {
       store.close();
     }

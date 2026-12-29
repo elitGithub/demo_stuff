@@ -58,6 +58,38 @@ export class ProseGuidance {
         [ReplyLength.Novelistic]: '2 paragraphs (~150–220 words)',
       }),
     }),
+    SoloBeatSpans: Object.freeze({
+      [ReplyLength.Compact]: 'a short paragraph',
+      [ReplyLength.Standard]: 'a short paragraph or two',
+      [ReplyLength.Detailed]: 'two to three full paragraphs',
+      [ReplyLength.Novelistic]: 'three to four rich paragraphs',
+    }),
+    EnsembleNarratorWithCastBeatSpans: Object.freeze({
+      [ReplyLength.Compact]: 'a short paragraph',
+      [ReplyLength.Standard]: 'a short paragraph',
+      [ReplyLength.Detailed]: 'a paragraph',
+      [ReplyLength.Novelistic]: 'a short paragraph or two',
+    }),
+    CharacterBrainBeatSpans: Object.freeze({
+      OneSpeaker: Object.freeze({
+        [ReplyLength.Compact]: 'a short paragraph',
+        [ReplyLength.Standard]: 'a short paragraph',
+        [ReplyLength.Detailed]: 'one to two full paragraphs',
+        [ReplyLength.Novelistic]: 'two to three rich paragraphs',
+      }),
+      TwoSpeakers: Object.freeze({
+        [ReplyLength.Compact]: 'a short paragraph',
+        [ReplyLength.Standard]: 'a short paragraph',
+        [ReplyLength.Detailed]: 'a full paragraph',
+        [ReplyLength.Novelistic]: 'one to two paragraphs',
+      }),
+      ThreePlusSpeakers: Object.freeze({
+        [ReplyLength.Compact]: 'a short paragraph',
+        [ReplyLength.Standard]: 'a short paragraph',
+        [ReplyLength.Detailed]: 'a crisp paragraph',
+        [ReplyLength.Novelistic]: 'a full paragraph',
+      }),
+    }),
     NarratorRuleVoices: Object.freeze({
       [ProsePov.ThirdPerson]: Object.freeze({
         [ProseTense.Past]: 'third-person past-tense',
@@ -98,14 +130,15 @@ export class ProseGuidance {
     UnknownSizeOptionError: 'Unknown ProseGuidance size line option: ',
     SizeFlagTypeError: ' must be a boolean.',
     SizeKey: 'size',
+    BeatSpanKey: 'beatSpan',
     NarratorSizeKeys: Object.freeze([
       'size',
       'isSolo',
       'continueScene',
       'includePlayer',
       'hasIntent',
-      'hasCastResponders',
       'voice',
+      'beatSpan',
       'target',
       'playerShort',
     ]),
@@ -114,9 +147,8 @@ export class ProseGuidance {
       'continueScene',
       'includePlayer',
       'hasIntent',
-      'hasCastResponders',
     ]),
-    CharacterSizeKeys: Object.freeze(['size', 'hasIntent', 'characterName', 'voice', 'target']),
+    CharacterSizeKeys: Object.freeze(['size', 'hasIntent', 'characterName', 'voice', 'beatSpan', 'target']),
     CharacterSizeFlags: Object.freeze(['hasIntent']),
     PlaceholderPattern: /\{\w+\}/g,
     CeilingSubject: Object.freeze({
@@ -130,7 +162,7 @@ export class ProseGuidance {
       [TurnSize.Answer]:
         'Turn size — answer: write only {named}, in a few sentences of {voice} prose, and {stop}. Add no other event, person, or hook.{tail}',
       [TurnSize.Beat]:
-        'Turn size — beat: write {named} and let the place move once, in a short paragraph or two of {voice} prose, and {stop}.{tail}',
+        'Turn size — beat: write {named} and let the place move once, in {span} of {voice} prose, and {stop}.{tail}',
       [TurnSize.Scene]:
         'Turn size — scene: play out {named} in up to {target} of {voice} prose, with NPC dialogue and grounded world follow-through, and {stop}.{tail}',
     }),
@@ -155,10 +187,6 @@ export class ProseGuidance {
       ContinueWithPlayer:
         ' Weave in a brief, natural in-character reaction or short response (1–2 sentences) from {player} grounded in their voice, leaving named cast replies and {player}\'s next move open.',
     }),
-    NarratorSpans: Object.freeze({
-      WithCast: 'a short paragraph',
-      Alone: 'a short paragraph or two',
-    }),
     IntentNames: 'what the Intent names',
     UnnamedPlayerTurn: 'the direct answer or reaction to {player}\'s latest move',
     UnnamedContinue: 'what follows from the previous beat',
@@ -168,7 +196,7 @@ export class ProseGuidance {
       [TurnSize.Answer]:
         'Turn size — answer: give only {name}\'s direct answer or reaction{aside} and nothing around it—a plain line gets a plain line back, with no more staging than the answer needs—in {voice} prose in {name}\'s voice. Add no new topic, offer, or hook, and stop.',
       [TurnSize.Beat]:
-        'Turn size — beat: give {name}\'s answer or reaction{aside} and one thing of {name}\'s own—a move, a remark, a look—in a short paragraph of {voice} prose, and {stop}.',
+        'Turn size — beat: give {name}\'s answer or reaction{aside} and one thing of {name}\'s own—a move, a remark, a look—in {span} of {voice} prose, and {stop}.',
       [TurnSize.Scene]:
         'Turn size — scene: play {name}\'s part out in up to {target} of {voice} prose—build on established scene details through {name}\'s own perspective without re-inventorying the room—and {stop}.',
     }),
@@ -203,9 +231,9 @@ export class ProseGuidance {
   static #requireSizeOptions(options, allowedKeys, flagKeys) {
     const settings = ProseGuidance.Settings;
     ProseGuidance.#requirePlainObject(options, settings.SizeOptionsObjectError);
-    for (const key of Object.keys(options)) {
+    for (const key of Reflect.ownKeys(options)) {
       if (!allowedKeys.includes(key)) {
-        throw new TypeError(`${settings.UnknownSizeOptionError}${key}`);
+        throw new TypeError(`${settings.UnknownSizeOptionError}${String(key)}`);
       }
     }
     for (const key of allowedKeys) {
@@ -215,6 +243,8 @@ export class ProseGuidance {
         }
       } else if (key === settings.SizeKey) {
         TurnSize.label(options[key]);
+      } else if (key === settings.BeatSpanKey) {
+        ArgumentCheck.requireNonEmptyString(options[key], key);
       } else {
         ArgumentCheck.requireString(options[key], key);
       }
@@ -298,29 +328,30 @@ export class ProseGuidance {
   }
 
   /**
+   * @param {Readonly<Record<string, string>>} withCastTable
+   * @param {Readonly<Record<string, string>>} standaloneTable
    * @param {string} replyLength
    * @param {boolean} hasCastResponders
    * @returns {string}
    * @throws {TypeError | RangeError}
    */
-  static #lookupEnsembleNarratorParagraphTarget(replyLength, hasCastResponders) {
+  static #lookupEnsembleNarratorByPresence(withCastTable, standaloneTable, replyLength, hasCastResponders) {
     const settings = ProseGuidance.Settings;
     if (typeof hasCastResponders !== settings.BooleanType) {
       throw new TypeError(settings.HasCastRespondersTypeError);
     }
-    const table = hasCastResponders
-      ? settings.EnsembleNarratorWithCastParagraphTargets
-      : settings.EnsembleNarratorStandaloneParagraphTargets;
+    const table = hasCastResponders ? withCastTable : standaloneTable;
     return ProseGuidance.#lookupByReplyLength(table, replyLength);
   }
 
   /**
+   * @param {Readonly<{OneSpeaker: Readonly<Record<string, string>>, TwoSpeakers: Readonly<Record<string, string>>, ThreePlusSpeakers: Readonly<Record<string, string>>}>} tierTable
    * @param {string} replyLength
    * @param {number} speakerCount
    * @returns {string}
    * @throws {TypeError | RangeError}
    */
-  static #lookupCharacterBrainParagraphTarget(replyLength, speakerCount) {
+  static #lookupCharacterBrainByTier(tierTable, replyLength, speakerCount) {
     const settings = ProseGuidance.Settings;
     if (typeof speakerCount !== settings.NumberType) {
       throw new TypeError(settings.SpeakerCountTypeError);
@@ -330,11 +361,11 @@ export class ProseGuidance {
     }
     let table;
     if (speakerCount === settings.One) {
-      table = settings.CharacterBrainParagraphTargets.OneSpeaker;
+      table = tierTable.OneSpeaker;
     } else if (speakerCount === settings.Two) {
-      table = settings.CharacterBrainParagraphTargets.TwoSpeakers;
+      table = tierTable.TwoSpeakers;
     } else {
-      table = settings.CharacterBrainParagraphTargets.ThreePlusSpeakers;
+      table = tierTable.ThreePlusSpeakers;
     }
     return ProseGuidance.#lookupByReplyLength(table, replyLength);
   }
@@ -349,7 +380,7 @@ export class ProseGuidance {
   }
 
   /**
-   * @param {{size: string, isSolo: boolean, continueScene: boolean, includePlayer: boolean, hasIntent: boolean, hasCastResponders: boolean, voice: string, target: string, playerShort: string}} options
+   * @param {{size: string, isSolo: boolean, continueScene: boolean, includePlayer: boolean, hasIntent: boolean, voice: string, beatSpan: string, target: string, playerShort: string}} options
    * @returns {string}
    * @throws {TypeError | RangeError}
    */
@@ -362,8 +393,8 @@ export class ProseGuidance {
       continueScene,
       includePlayer,
       hasIntent,
-      hasCastResponders,
       voice,
+      beatSpan,
       target,
       playerShort,
     } = options;
@@ -381,7 +412,7 @@ export class ProseGuidance {
     const line = ProseGuidance.#fill(lines[size], {
       named: hasIntent ? settings.IntentNames : ProseGuidance.#fill(unnamed, playerValues),
       stop: hasIntent ? settings.NarratorStop : settings.UnnamedStop,
-      span: hasCastResponders ? settings.NarratorSpans.WithCast : settings.NarratorSpans.Alone,
+      span: beatSpan,
       tail: ProseGuidance.#fill(tail, playerValues),
       voice,
       target,
@@ -390,18 +421,19 @@ export class ProseGuidance {
   }
 
   /**
-   * @param {{size: string, hasIntent: boolean, characterName: string, voice: string, target: string}} options
+   * @param {{size: string, hasIntent: boolean, characterName: string, voice: string, beatSpan: string, target: string}} options
    * @returns {string}
    * @throws {TypeError | RangeError}
    */
   static characterSizeLine(options) {
     const settings = ProseGuidance.Settings;
     ProseGuidance.#requireSizeOptions(options, settings.CharacterSizeKeys, settings.CharacterSizeFlags);
-    const { size, hasIntent, characterName, voice, target } = options;
+    const { size, hasIntent, characterName, voice, beatSpan, target } = options;
     return ProseGuidance.#fill(settings.CharacterSizeLines[size], {
       name: characterName,
       aside: hasIntent ? settings.CharacterIntentAside : settings.EmptyText,
       stop: hasIntent ? settings.CharacterStop : settings.UnnamedStop,
+      span: beatSpan,
       voice,
       target,
     });
@@ -427,12 +459,27 @@ export class ProseGuidance {
 
   /**
    * @param {string} replyLength
+   * @returns {string}
+   * @throws {RangeError}
+   */
+  static soloBeatSpan(replyLength) {
+    return ProseGuidance.#lookupByReplyLength(ProseGuidance.Settings.SoloBeatSpans, replyLength);
+  }
+
+  /**
+   * @param {string} replyLength
    * @param {boolean} [hasCastResponders]
    * @returns {string}
    * @throws {TypeError | RangeError}
    */
   static ensembleNarratorRuleParagraphTarget(replyLength, hasCastResponders = false) {
-    return ProseGuidance.#lookupEnsembleNarratorParagraphTarget(replyLength, hasCastResponders);
+    const settings = ProseGuidance.Settings;
+    return ProseGuidance.#lookupEnsembleNarratorByPresence(
+      settings.EnsembleNarratorWithCastParagraphTargets,
+      settings.EnsembleNarratorStandaloneParagraphTargets,
+      replyLength,
+      hasCastResponders,
+    );
   }
 
   /**
@@ -442,7 +489,29 @@ export class ProseGuidance {
    * @throws {TypeError | RangeError}
    */
   static ensembleNarratorStageParagraphTarget(replyLength, hasCastResponders = false) {
-    return ProseGuidance.#lookupEnsembleNarratorParagraphTarget(replyLength, hasCastResponders);
+    const settings = ProseGuidance.Settings;
+    return ProseGuidance.#lookupEnsembleNarratorByPresence(
+      settings.EnsembleNarratorWithCastParagraphTargets,
+      settings.EnsembleNarratorStandaloneParagraphTargets,
+      replyLength,
+      hasCastResponders,
+    );
+  }
+
+  /**
+   * @param {string} replyLength
+   * @param {boolean} [hasCastResponders]
+   * @returns {string}
+   * @throws {TypeError | RangeError}
+   */
+  static ensembleNarratorBeatSpan(replyLength, hasCastResponders = false) {
+    const settings = ProseGuidance.Settings;
+    return ProseGuidance.#lookupEnsembleNarratorByPresence(
+      settings.EnsembleNarratorWithCastBeatSpans,
+      settings.SoloBeatSpans,
+      replyLength,
+      hasCastResponders,
+    );
   }
 
   /**
@@ -452,7 +521,11 @@ export class ProseGuidance {
    * @throws {TypeError | RangeError}
    */
   static characterBrainRuleParagraphTarget(replyLength, speakerCount = ProseGuidance.Settings.One) {
-    return ProseGuidance.#lookupCharacterBrainParagraphTarget(replyLength, speakerCount);
+    return ProseGuidance.#lookupCharacterBrainByTier(
+      ProseGuidance.Settings.CharacterBrainParagraphTargets,
+      replyLength,
+      speakerCount,
+    );
   }
 
   /**
@@ -462,7 +535,25 @@ export class ProseGuidance {
    * @throws {TypeError | RangeError}
    */
   static characterBrainStageParagraphTarget(replyLength, speakerCount = ProseGuidance.Settings.One) {
-    return ProseGuidance.#lookupCharacterBrainParagraphTarget(replyLength, speakerCount);
+    return ProseGuidance.#lookupCharacterBrainByTier(
+      ProseGuidance.Settings.CharacterBrainParagraphTargets,
+      replyLength,
+      speakerCount,
+    );
+  }
+
+  /**
+   * @param {string} replyLength
+   * @param {number} [speakerCount]
+   * @returns {string}
+   * @throws {TypeError | RangeError}
+   */
+  static characterBrainBeatSpan(replyLength, speakerCount = ProseGuidance.Settings.One) {
+    return ProseGuidance.#lookupCharacterBrainByTier(
+      ProseGuidance.Settings.CharacterBrainBeatSpans,
+      replyLength,
+      speakerCount,
+    );
   }
 
   /**

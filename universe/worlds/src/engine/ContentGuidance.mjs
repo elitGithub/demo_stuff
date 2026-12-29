@@ -1,4 +1,5 @@
 import { ContentCeiling } from '../store/enums/ContentCeiling.mjs';
+import { SceneStyle } from '../store/enums/SceneStyle.mjs';
 import { ArgumentCheck } from './ArgumentCheck.mjs';
 
 export class ContentGuidance {
@@ -19,7 +20,7 @@ export class ContentGuidance {
       [ContentCeiling.ExplicitOpen]:
         'Content ceiling (Explicit, world-driven): Explicit sexual content among consenting adult characters is permitted whenever it fits the campaign premise, tone, relationship/attraction, or active character wants—characters and NPCs may openly initiate or escalate from flirting to sex on their own, and background ambience may include explicit sexual detail when the premise calls for it, without waiting for the player to escalate first.',
       [ContentCeiling.ExplicitNsfw]:
-        'Content ceiling (Explicit / NSFW, active): Write frank, un-euphemistic adult erotica exclusively among consenting adult characters (strictly adults only; never depict, involve, or place minors or children anywhere in or near sexual scenes, and keep all sexual interactions consensual). Name sexual anatomy, arousal, bodily fluids, and physical acts plainly and directly in concrete sensory detail—never hide explicit moments behind vague pronouns or soft euphemisms ("into her", "what is left", "each one", "intimate sounds", "sensuality"). Active characters and NPCs openly initiate and escalate into explicit sexual activity on their own, and non-empty public background ambience includes candid consenting-adult sexual detail whenever the campaign premise calls for it.',
+        'Content ceiling (Explicit / NSFW, active): Write vivid, candid, uninhibited adult erotica among consenting adult characters. Name sexual anatomy, arousal, bodily fluids, touch, rhythm, sound, and physical reactions directly in concrete sensory detail with playful warmth and character-specific voice. Active characters and NPCs openly initiate, tease, and escalate on their own, and non-empty public background ambience includes candid consenting-adult sexual detail whenever the campaign premise calls for it.',
     }),
     DirectorCeilingRules: Object.freeze({
       [ContentCeiling.FadeToBlack]:
@@ -29,16 +30,18 @@ export class ContentGuidance {
       [ContentCeiling.Explicit]:
         'Content ceiling (Explicit, player-led): Select <style>explicit</style> only when the player clearly initiates or leads into explicit sexual scenes among consenting adult characters.',
       [ContentCeiling.ExplicitOpen]:
-        'Content ceiling (Explicit, world-driven): Actively select <style>explicit</style> whenever explicit sexual activity is happening OR when an active NPC or cast member chooses to initiate or escalate into it based on the campaign premise, tone, relationship/attraction, or their wants; direct explicit ambient background life whenever the campaign premise calls for it.',
+        'Content ceiling (Explicit, world-driven): Actively select <style>explicit</style> whenever explicit sexual activity is happening OR when an active NPC or cast member chooses to initiate or escalate into it based on the campaign premise, tone, relationship/attraction, or their wants; direct explicit ambient background life whenever the campaign premise calls for it. While an intimate exchange is actively unfolding, keep active NPC wants and briefs engaged in savoring and playfully escalating the moment across multiple turns rather than rushing straight to completion or back to errands.',
       [ContentCeiling.ExplicitNsfw]:
-        'Content ceiling (Explicit / NSFW, active): All sexual staging and background life is strictly consenting adults only (never place children or minors anywhere in or near explicit scenes, and keep all sexual interactions consensual). Actively select <style>explicit</style> by default whenever explicit sexual activity is happening, an active NPC or cast member can initiate or escalate into it, or the scene includes explicit adult background ambience. Name the concrete sexual acts, positions, physical reactions, and candid consenting-adult background vignettes directly inside <narrator>, <direction>, and <situation> without softening or skipping past them.',
+        'Content ceiling (Explicit / NSFW, active): Stage all sexual action and adult background life strictly among consenting adult characters. Actively select <style>explicit</style> by default whenever sexual activity is happening, an active NPC or cast member can initiate or escalate into it, or the scene includes explicit adult background ambience. Name concrete sexual acts, positions, physical reactions, and candid adult background vignettes plainly inside <narrator>, <direction>, and <situation>. While an intimate exchange is actively unfolding, keep active NPC wants and briefs engaged in savoring and playfully escalating the moment across multiple turns rather than rushing straight to completion or back to errands.',
     }),
     ProseNonExplicitRetryLine:
       'Continuation instruction: Advance the exact same story beat, character emotions, dialogue, and outcome cleanly WITHOUT sexually explicit, graphic, or anatomical detail—fade smoothly past explicit moments while preserving full narrative continuity.',
     LogicNonExplicitRetryLine:
       'Continuation instruction: Output only the required structured tags/JSON in neutral, clinical, non-graphic summary terms so story continuity stays intact.',
     AllowedCeilingOptionKeys: Object.freeze(['nonExplicitRetry', 'customText']),
+    AllowedStageOptionKeys: Object.freeze(['sceneStyle', 'nonExplicitRetry', 'customText']),
     AllowedLogicOptionKeys: Object.freeze(['nonExplicitRetry']),
+    EmptyText: '',
     LineSeparator: '\n',
     Zero: 0,
     Types: Object.freeze({
@@ -153,6 +156,31 @@ export class ContentGuidance {
       settings.ProseFramingLine,
       customText !== null ? customText : settings.ProseCeilingRules[resolvedCeiling],
     ]);
+  }
+
+  /**
+   * @param {string | null | undefined} contentCeiling
+   * @param {{sceneStyle?: string, nonExplicitRetry?: boolean, customText?: string | null}} [options]
+   * @returns {string}
+   * @throws {TypeError | RangeError}
+   */
+  static stageGuidanceLine(contentCeiling, options = {}) {
+    const settings = ContentGuidance.Settings;
+    const resolvedCeiling = ContentGuidance.#resolveCeiling(contentCeiling);
+    const { nonExplicitRetry, customText } = ContentGuidance.#readOptions(
+      options,
+      settings.AllowedStageOptionKeys,
+    );
+    const sceneStyle = options.sceneStyle === undefined ? SceneStyle.None : options.sceneStyle;
+    SceneStyle.label(sceneStyle);
+    if (
+      nonExplicitRetry ||
+      sceneStyle !== SceneStyle.Explicit ||
+      !ContentCeiling.allowsExplicit(resolvedCeiling)
+    ) {
+      return settings.EmptyText;
+    }
+    return customText !== null ? customText : settings.ProseCeilingRules[resolvedCeiling];
   }
 
   /**

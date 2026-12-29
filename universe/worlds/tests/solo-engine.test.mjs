@@ -4822,9 +4822,9 @@ describe('Player-agency boundary in Director, Narrator, and TurnEngine', () => {
     DirectionRule: '5. Stage note: The Intent in [Stage note] says what happens this turn and where to stop; the wording, gestures, and details are yours. Never echo it as prose.',
     HandOffRuleFrost: 'The Turn size line of [Stage note] says how much this turn holds; it outranks every rule and campaign rule that asks for more, and a reply never runs past 3–5 full paragraphs (~400–580 words).',
     SpeakingRule: '3. Prose style & size: Write continuous third-person past-tense book prose with double-quoted ("...") dialogue woven naturally into action (for example, "Another curiosity," she said, tilting her head as the chain clanked). Never prefix lines with Name: speaker labels and never wrap narration or actions in *asterisks*.',
-    SoloDirectionCue: 'Turn size — beat: write what the Intent names and let the place move once, in a short paragraph or two of third-person past prose, and stop where it says.',
-    SoloUnnamedCueFrost: 'Turn size — beat: write the direct answer or reaction to Frost\'s latest move and let the place move once, in a short paragraph or two of third-person past prose, and stop there.',
-    EnsembleDirectionCueFrost: 'Turn size — beat: write what the Intent names (any walk-on beats included) and let the room move once, in a short paragraph or two of third-person past prose. Leave named cast replies and Frost\'s next move open.',
+    SoloDirectionCue: 'Turn size — beat: write what the Intent names and let the place move once, in two to three full paragraphs of third-person past prose, and stop where it says.',
+    SoloUnnamedCueFrost: 'Turn size — beat: write the direct answer or reaction to Frost\'s latest move and let the place move once, in two to three full paragraphs of third-person past prose, and stop there.',
+    EnsembleDirectionCueFrost: 'Turn size — beat: write what the Intent names (any walk-on beats included) and let the room move once, in two to three full paragraphs of third-person past prose. Leave named cast replies and Frost\'s next move open.',
     InvalidPlayerNames: Object.freeze([42, Object.freeze({}), true]),
     InvalidPlayerNameNumber: 1,
     InvalidPlayerNamePattern: /playerName must be null or a string/,
@@ -8914,13 +8914,17 @@ describe('Explicit / NSFW active prompting and omitted <style> promotion (Freeus
     NarratorProseAlternate:
       'You pause beside the driveway gate as the street opens before you in the morning light.',
     ExpectedDirectorNsfwMarker: 'Content ceiling (Explicit / NSFW, active):',
-    ExpectedDirectorNoMinorsMarker: 'never place children or minors anywhere in or near explicit scenes',
+    ExpectedDirectorConsentingAdultsMarker: 'strictly among consenting adult characters',
     ExpectedDirectorStyleDescMarker:
       '- explicit: active default when sexual activity is happening, an active NPC or cast member initiates or escalates into it, or explicit consenting-adult background ambience is part of the scene',
     ExpectedProseNsfwMarker:
-      'Content ceiling (Explicit / NSFW, active): Write frank, un-euphemistic adult erotica exclusively among consenting adult characters',
-    ExpectedProseNoMinorsMarker:
-      'never depict, involve, or place minors or children anywhere in or near sexual scenes',
+      'Content ceiling (Explicit / NSFW, active): Write vivid, candid, uninhibited adult erotica among consenting adult characters.',
+    ExpectedStageContentGuidancePrefix: 'Content guidance: Content ceiling (Explicit / NSFW, active):',
+    ExcludedMinorsTriggerPattern: /\b(?:minors|children)\b/i,
+    LineSeparator: '\n',
+    ExplicitRuleX1Line:
+      '- Once an intimate beat reaches its natural finish, transition smoothly into whatever fits the campaign premise and moment—conversation, daily routine, rest, or the next scene.',
+    EmotionalRuleE1Line: '- Give serious moments full emotional weight and breathing room.',
     ExpectedExplicitStyleMarker: 'Write physical intimacy plainly and directly—naming bodies, arousal, fluids, and acts',
     ExpectedExplicitStyleTailMarker:
       'Keep characters in their own voices and let the mood follow the world: casual where it is everyday, charged or tender where it is not.',
@@ -9108,20 +9112,26 @@ describe('Explicit / NSFW active prompting and omitted <style> promotion (Freeus
 
       const directorSystem = calls[nsfwSuite.Zero].payload.messages[nsfwSuite.Zero].content;
       assert.equal(directorSystem.includes(nsfwSuite.ExpectedDirectorNsfwMarker), true);
-      assert.equal(directorSystem.includes(nsfwSuite.ExpectedDirectorNoMinorsMarker), true);
+      assert.equal(directorSystem.includes(nsfwSuite.ExpectedDirectorConsentingAdultsMarker), true);
+      assert.equal(nsfwSuite.ExcludedMinorsTriggerPattern.test(directorSystem), false);
       assert.equal(directorSystem.includes(nsfwSuite.ExpectedDirectorStyleDescMarker), true);
       assert.equal(directorSystem.includes(nsfwSuite.ExcludedExplicitOpenMarker), false);
       assert.equal(directorSystem.includes(nsfwSuite.ExcludedExplicitOpenStyleDescMarker), false);
 
       const composerSystem = calls[nsfwSuite.One].payload.messages[nsfwSuite.Zero].content;
       assert.equal(composerSystem.includes(nsfwSuite.ExpectedProseNsfwMarker), true);
-      assert.equal(composerSystem.includes(nsfwSuite.ExpectedProseNoMinorsMarker), true);
+      const composerCeilingLine = composerSystem
+        .split(nsfwSuite.LineSeparator)
+        .find((line) => line.includes(nsfwSuite.ExpectedProseNsfwMarker));
+      assert.ok(composerCeilingLine);
+      assert.equal(nsfwSuite.ExcludedMinorsTriggerPattern.test(composerCeilingLine), false);
       assert.equal(composerSystem.includes(nsfwSuite.ExpectedGlossaryIntimacyMarker), true);
       assert.equal(composerSystem.includes(nsfwSuite.ExcludedExplicitOpenMarker), false);
 
       const composerUser = NarratorMessageShape.finalUserContent(calls[nsfwSuite.One].payload.messages);
       assert.equal(composerUser.includes(nsfwSuite.ExpectedExplicitStyleMarker), true);
       assert.equal(composerUser.includes(nsfwSuite.ExpectedExplicitStyleTailMarker), true);
+      assert.equal(composerUser.includes(nsfwSuite.ExpectedStageContentGuidancePrefix), true);
       assert.equal(composerUser.includes(nsfwSuite.ExcludedPlainTextMarker), false);
 
       const regenResult = await engine.regenerateLastTurn({ campaignId: campaign.id });
@@ -9302,6 +9312,9 @@ describe('Explicit / NSFW active prompting and omitted <style> promotion (Freeus
       const composerRetryUser = NarratorMessageShape.finalUserContent(calls[nsfwSuite.Three].payload.messages);
       assert.equal(composerRetryUser.includes(nsfwSuite.ExpectedEmotionalStyleMarker), true);
       assert.equal(composerRetryUser.includes(nsfwSuite.ExpectedExplicitStyleMarker), false);
+      assert.equal(composerRetryUser.includes(nsfwSuite.ExpectedStageContentGuidancePrefix), false);
+      assert.equal(composerRetryUser.includes(nsfwSuite.ExplicitRuleX1Line), false);
+      assert.equal(composerRetryUser.includes(nsfwSuite.EmotionalRuleE1Line), true);
     } finally {
       store.close();
     }

@@ -11,6 +11,7 @@ import { ReplyLogAction } from '../src/openrouter/ReplyLogAction.mjs';
 import { AbortError } from '../src/store/AbortError.mjs';
 import { ContentCeiling } from '../src/store/enums/ContentCeiling.mjs';
 import { RefusalPolicy } from '../src/store/enums/RefusalPolicy.mjs';
+import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
 
 const FIXTURE = Object.freeze({
@@ -1251,9 +1252,31 @@ describe('ContentGuidance explicit framing, custom text, and strict option valid
     NumericValue: 123,
     SymbolLabel: 'unknownGuidanceOpt',
     UnknownOptionValue: 'nope',
-    ExpectedProseAnatomyPhrase: 'Name sexual anatomy, arousal, bodily fluids, and physical acts plainly and directly',
-    ExpectedDirectorActsPhrase: 'Name the concrete sexual acts, positions, physical reactions',
+    ExpectedProseAnatomyPhrase: 'Name sexual anatomy, arousal, bodily fluids, touch, rhythm, sound, and physical reactions directly',
+    ExpectedDirectorActsPhrase: 'Name concrete sexual acts, positions, physical reactions',
     ExcludedClinicalPhrase: 'without graphic detail',
+    ExpectedMultiTurnPacingPhrase: 'savoring and playfully escalating the moment across multiple turns',
+    ExcludedMinorsTriggerPattern: /\b(?:minors|children)\b/i,
+    ExcludedQuotedEuphemismPhrase: '"into her"',
+    InvalidSceneStyle: 'melodrama',
+    NonExplicitStyles: Object.freeze([
+      SceneStyle.None,
+      SceneStyle.Combat,
+      SceneStyle.Tension,
+      SceneStyle.Emotional,
+      SceneStyle.Banter,
+      SceneStyle.Travel,
+      SceneStyle.Investigation,
+    ]),
+    ExplicitCeilings: Object.freeze([
+      ContentCeiling.Explicit,
+      ContentCeiling.ExplicitOpen,
+      ContentCeiling.ExplicitNsfw,
+    ]),
+    NonExplicitCeilings: Object.freeze([
+      ContentCeiling.FadeToBlack,
+      ContentCeiling.Sensual,
+    ]),
   });
 
   it('uses ExplicitNsfwDirectorFramingLine only for explicit_nsfw when nonExplicitRetry is false and falls back cleanly on retry even with customText', () => {
@@ -1385,5 +1408,115 @@ describe('ContentGuidance explicit framing, custom text, and strict option valid
 
     assert.throws(() => ContentGuidance.defaultProseText(guidanceSuite.InvalidCeiling), RangeError);
     assert.throws(() => ContentGuidance.defaultDirectorText(guidanceSuite.InvalidCeiling), RangeError);
+  });
+
+  it('uses positive-only ExplicitNsfw rules and multi-turn intimate pacing in ExplicitNsfw and ExplicitOpen director rules', () => {
+    const nsfwProse = ContentGuidance.defaultProseText(ContentCeiling.ExplicitNsfw);
+    const nsfwDirector = ContentGuidance.defaultDirectorText(ContentCeiling.ExplicitNsfw);
+    const openDirector = ContentGuidance.defaultDirectorText(ContentCeiling.ExplicitOpen);
+
+    assert.equal(nsfwProse.includes(guidanceSuite.ExpectedProseAnatomyPhrase), true);
+    assert.equal(guidanceSuite.ExcludedMinorsTriggerPattern.test(nsfwProse), false);
+    assert.equal(nsfwProse.includes(guidanceSuite.ExcludedQuotedEuphemismPhrase), false);
+    assert.equal(nsfwDirector.includes(guidanceSuite.ExpectedDirectorActsPhrase), true);
+    assert.equal(nsfwDirector.includes(guidanceSuite.ExpectedMultiTurnPacingPhrase), true);
+    assert.equal(guidanceSuite.ExcludedMinorsTriggerPattern.test(nsfwDirector), false);
+    assert.equal(openDirector.includes(guidanceSuite.ExpectedMultiTurnPacingPhrase), true);
+  });
+
+  it('emits stageGuidanceLine strictly for sceneStyle explicit with an explicit ceiling and nonExplicitRetry false, and validates options strictly', () => {
+    const unknownSymbol = Symbol(guidanceSuite.SymbolLabel);
+
+    for (const ceiling of guidanceSuite.ExplicitCeilings) {
+      assert.equal(
+        ContentGuidance.stageGuidanceLine(ceiling, { sceneStyle: SceneStyle.Explicit }),
+        ContentGuidance.Settings.ProseCeilingRules[ceiling],
+      );
+      assert.equal(
+        ContentGuidance.stageGuidanceLine(ceiling, {
+          sceneStyle: SceneStyle.Explicit,
+          customText: guidanceSuite.PaddedCustomProse,
+        }),
+        guidanceSuite.TrimmedCustomProse,
+      );
+      assert.equal(
+        ContentGuidance.stageGuidanceLine(ceiling, {
+          sceneStyle: SceneStyle.Explicit,
+          customText: guidanceSuite.BlankText,
+        }),
+        ContentGuidance.Settings.ProseCeilingRules[ceiling],
+      );
+      assert.equal(
+        ContentGuidance.stageGuidanceLine(ceiling, {
+          sceneStyle: SceneStyle.Explicit,
+          nonExplicitRetry: true,
+          customText: guidanceSuite.PaddedCustomProse,
+        }),
+        guidanceSuite.EmptyText,
+      );
+      assert.equal(ContentGuidance.stageGuidanceLine(ceiling), guidanceSuite.EmptyText);
+      for (const nonExplicitStyle of guidanceSuite.NonExplicitStyles) {
+        assert.equal(
+          ContentGuidance.stageGuidanceLine(ceiling, {
+            sceneStyle: nonExplicitStyle,
+            customText: guidanceSuite.PaddedCustomProse,
+          }),
+          guidanceSuite.EmptyText,
+        );
+      }
+    }
+
+    for (const nonExplicitCeiling of guidanceSuite.NonExplicitCeilings) {
+      assert.equal(
+        ContentGuidance.stageGuidanceLine(nonExplicitCeiling, {
+          sceneStyle: SceneStyle.Explicit,
+          customText: guidanceSuite.PaddedCustomProse,
+        }),
+        guidanceSuite.EmptyText,
+      );
+    }
+
+    assert.throws(
+      () => ContentGuidance.stageGuidanceLine(ContentCeiling.ExplicitNsfw, null),
+      TypeError,
+    );
+    assert.throws(
+      () => ContentGuidance.stageGuidanceLine(ContentCeiling.ExplicitNsfw, []),
+      TypeError,
+    );
+    assert.throws(
+      () => ContentGuidance.stageGuidanceLine(ContentCeiling.ExplicitNsfw, new Date()),
+      TypeError,
+    );
+    assert.throws(
+      () => ContentGuidance.stageGuidanceLine(ContentCeiling.ExplicitNsfw, { unknownKey: guidanceSuite.UnknownOptionValue }),
+      TypeError,
+    );
+    assert.throws(
+      () => ContentGuidance.stageGuidanceLine(ContentCeiling.ExplicitNsfw, { [unknownSymbol]: guidanceSuite.UnknownOptionValue }),
+      TypeError,
+    );
+    assert.throws(
+      () => ContentGuidance.stageGuidanceLine(ContentCeiling.ExplicitNsfw, {
+        sceneStyle: SceneStyle.Explicit,
+        nonExplicitRetry: guidanceSuite.InvalidRetryString,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => ContentGuidance.stageGuidanceLine(ContentCeiling.ExplicitNsfw, {
+        sceneStyle: SceneStyle.Explicit,
+        customText: guidanceSuite.NumericValue,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => ContentGuidance.stageGuidanceLine(guidanceSuite.InvalidCeiling, { sceneStyle: SceneStyle.Explicit }),
+      RangeError,
+    );
+    assert.throws(
+      () => ContentGuidance.stageGuidanceLine(ContentCeiling.ExplicitNsfw, { sceneStyle: guidanceSuite.InvalidSceneStyle }),
+      RangeError,
+    );
   });
 });

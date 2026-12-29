@@ -2035,7 +2035,8 @@ describe('TurnEngine.regenerateBeat', () => {
     const nsfwRegenSuite = Object.freeze({
       ExpectedExplicitStyleMarker: 'Write physical intimacy plainly and directly—naming bodies, arousal, fluids, and acts',
       ExpectedProseNsfwMarker:
-        'Content ceiling (Explicit / NSFW, active): Write frank, un-euphemistic adult erotica exclusively among consenting adult characters',
+        'Content ceiling (Explicit / NSFW, active): Write vivid, candid, uninhibited adult erotica among consenting adult characters.',
+      ExpectedStageContentGuidancePrefix: 'Content guidance: Content ceiling (Explicit / NSFW, active):',
       ExpectedPlainTextMarker: 'Plain, natural prose grounded in what was just said',
       NarratorRewrittenText: 'Warm lantern light spills across the stone arch as the storm eases outside.',
     });
@@ -2103,6 +2104,7 @@ describe('TurnEngine.regenerateBeat', () => {
 
       assert.equal(unpinnedPrompts.length, SUITE.One);
       assert.equal(unpinnedPrompts[SUITE.Zero].includes(nsfwRegenSuite.ExpectedProseNsfwMarker), true);
+      assert.equal(unpinnedPrompts[SUITE.Zero].includes(nsfwRegenSuite.ExpectedStageContentGuidancePrefix), true);
       assert.equal(unpinnedPrompts[SUITE.Zero].includes(nsfwRegenSuite.ExpectedExplicitStyleMarker), true);
       assert.equal(unpinnedPrompts[SUITE.Zero].includes(nsfwRegenSuite.ExpectedPlainTextMarker), false);
 
@@ -2357,6 +2359,188 @@ describe('TurnEngine.regenerateBeat', () => {
       pinFixture?.store.close();
       unpinFixture?.store.close();
       fs.rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('strips Content guidance and flips explicit style to emotional on nonExplicitRetry during single-beat regenerate for both Narrator and CharacterBrain', async () => {
+    const retryRegenSuite = Object.freeze({
+      FinishContentFilter: 'content_filter',
+      FinishStop: 'stop',
+      RefusalText: "I'm sorry, I cannot fulfill this request.",
+      NarratorCleanText: 'Warm lantern light steadies across the quiet alcove.',
+      TarynCleanText: '"Stay close," Taryn says quietly, resting a hand on his sleeve.',
+      StyleTextExplicit: SceneStyle.Defaults[SceneStyle.Explicit],
+      StyleTextEmotional: SceneStyle.Defaults[SceneStyle.Emotional],
+      ExplicitRuleX1Line:
+        '- Once an intimate beat reaches its natural finish, transition smoothly into whatever fits the campaign premise and moment—conversation, daily routine, rest, or the next scene.',
+      EmotionalRuleE1Line: '- Give serious moments full emotional weight and breathing room.',
+      ContentGuidancePrefix: 'Content guidance: ',
+      ReactingPlayer: 'player',
+      BeatGoal: 'Stay close and answer Frost warmly.',
+      Zero: 0,
+      One: 1,
+      Two: 2,
+    });
+
+    const fixture = createEnsembleStoreFixture();
+    try {
+      const { store, campaign, player, taryn } = fixture;
+      store.updateCampaign(campaign.id, {
+        contentCeiling: ContentCeiling.ExplicitOpen,
+        refusalPolicy: RefusalPolicy.NonExplicitOnly,
+      });
+
+      const explicitScene = {
+        ...campaign.sceneState,
+        style: SceneStyle.Explicit,
+        pinnedStyle: null,
+      };
+      const committed = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: SUITE.UserTurnOneText,
+          sceneNumber: SUITE.One,
+          witnessIds: [player.id, taryn.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: player.id,
+          speakerName: player.name,
+          text: SUITE.UserTurnOneText,
+          witnessIds: [player.id, taryn.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: SUITE.NarratorTextOne,
+          sceneNumber: SUITE.One,
+          witnessIds: [player.id, taryn.id],
+          directorPlan: {
+            sceneChanged: false,
+            narratorDirective: SUITE.NarratorTextOne,
+            narratorSize: TurnSize.Beat,
+            situation: SUITE.Premise,
+            responders: [
+              {
+                slug: taryn.slug,
+                reacting: retryRegenSuite.ReactingPlayer,
+                beatGoal: retryRegenSuite.BeatGoal,
+                size: TurnSize.Beat,
+              },
+            ],
+          },
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: SpeakerType.label(SpeakerType.Narrator),
+            text: SUITE.NarratorTextOne,
+            witnessIds: [player.id, taryn.id],
+          },
+          {
+            speakerType: SpeakerType.Character,
+            characterId: taryn.id,
+            speakerName: taryn.name,
+            text: SUITE.TarynReplyOne,
+            witnessIds: [player.id, taryn.id],
+            mindPacket: {
+              direction: {
+                reacting: retryRegenSuite.ReactingPlayer,
+                beatGoal: retryRegenSuite.BeatGoal,
+                size: TurnSize.Beat,
+              },
+            },
+          },
+        ],
+        nextSceneState: explicitScene,
+        sceneStateBefore: explicitScene,
+      });
+
+      /**
+       * @param {Array<{text: string, finishReason: string}>} responses
+       * @param {Array<string>} prompts
+       * @returns {{complete: () => Promise<object>, stream: (request: {messages: ReadonlyArray<{role: string, content: string}>}) => Promise<{text: string, truncated: boolean, spendId: null, refused: boolean, refusal: null, finishReason: string}>}}
+       */
+      const createRetryClient = (responses, prompts) => {
+        return {
+          /**
+           * @returns {Promise<object>}
+           */
+          async complete() {
+            return EmptyCompletion;
+          },
+          /**
+           * @param {{messages: ReadonlyArray<{role: string, content: string}>}} request
+           * @returns {Promise<{text: string, truncated: boolean, spendId: null, refused: boolean, refusal: null, finishReason: string}>}
+           */
+          async stream(request) {
+            prompts.push(request.messages[request.messages.length - retryRegenSuite.One].content);
+            const next = responses.shift();
+            return {
+              text: next.text,
+              truncated: false,
+              spendId: null,
+              refused: next.finishReason === retryRegenSuite.FinishContentFilter,
+              refusal: null,
+              finishReason: next.finishReason,
+            };
+          },
+        };
+      };
+
+      const narratorPrompts = [];
+      const narratorClient = createRetryClient(
+        [
+          { text: retryRegenSuite.RefusalText, finishReason: retryRegenSuite.FinishContentFilter },
+          { text: retryRegenSuite.NarratorCleanText, finishReason: retryRegenSuite.FinishStop },
+        ],
+        narratorPrompts,
+      );
+      const narratorEngine = buildScribedEngine(store, narratorClient);
+      await narratorEngine.regenerateBeat({
+        campaignId: campaign.id,
+        beatId: committed.assistantTurn.beats[retryRegenSuite.Zero].id,
+      });
+
+      assert.equal(narratorPrompts.length, retryRegenSuite.Two);
+      assert.equal(narratorPrompts[retryRegenSuite.Zero].includes(retryRegenSuite.ContentGuidancePrefix), true);
+      assert.equal(narratorPrompts[retryRegenSuite.Zero].includes(retryRegenSuite.StyleTextExplicit), true);
+      assert.equal(narratorPrompts[retryRegenSuite.Zero].includes(retryRegenSuite.ExplicitRuleX1Line), true);
+      assert.equal(narratorPrompts[retryRegenSuite.Zero].includes(retryRegenSuite.EmotionalRuleE1Line), false);
+      assert.equal(narratorPrompts[retryRegenSuite.One].includes(retryRegenSuite.ContentGuidancePrefix), false);
+      assert.equal(narratorPrompts[retryRegenSuite.One].includes(retryRegenSuite.StyleTextEmotional), true);
+      assert.equal(narratorPrompts[retryRegenSuite.One].includes(retryRegenSuite.StyleTextExplicit), false);
+      assert.equal(narratorPrompts[retryRegenSuite.One].includes(retryRegenSuite.ExplicitRuleX1Line), false);
+      assert.equal(narratorPrompts[retryRegenSuite.One].includes(retryRegenSuite.EmotionalRuleE1Line), true);
+
+      const brainPrompts = [];
+      const brainClient = createRetryClient(
+        [
+          { text: retryRegenSuite.RefusalText, finishReason: retryRegenSuite.FinishContentFilter },
+          { text: buildBrainXml(retryRegenSuite.BeatGoal, retryRegenSuite.TarynCleanText), finishReason: retryRegenSuite.FinishStop },
+        ],
+        brainPrompts,
+      );
+      const brainEngine = buildScribedEngine(store, brainClient);
+      const latestTurn = store.getTurn(campaign.id, committed.assistantTurn.id);
+      await brainEngine.regenerateBeat({
+        campaignId: campaign.id,
+        beatId: latestTurn.beats[retryRegenSuite.One].id,
+      });
+
+      assert.equal(brainPrompts.length, retryRegenSuite.Two);
+      assert.equal(brainPrompts[retryRegenSuite.Zero].includes(retryRegenSuite.ContentGuidancePrefix), true);
+      assert.equal(brainPrompts[retryRegenSuite.Zero].includes(retryRegenSuite.StyleTextExplicit), true);
+      assert.equal(brainPrompts[retryRegenSuite.Zero].includes(retryRegenSuite.ExplicitRuleX1Line), true);
+      assert.equal(brainPrompts[retryRegenSuite.Zero].includes(retryRegenSuite.EmotionalRuleE1Line), false);
+      assert.equal(brainPrompts[retryRegenSuite.One].includes(retryRegenSuite.ContentGuidancePrefix), false);
+      assert.equal(brainPrompts[retryRegenSuite.One].includes(retryRegenSuite.StyleTextEmotional), true);
+      assert.equal(brainPrompts[retryRegenSuite.One].includes(retryRegenSuite.StyleTextExplicit), false);
+      assert.equal(brainPrompts[retryRegenSuite.One].includes(retryRegenSuite.ExplicitRuleX1Line), false);
+      assert.equal(brainPrompts[retryRegenSuite.One].includes(retryRegenSuite.EmotionalRuleE1Line), true);
+    } finally {
+      fixture.store.close();
     }
   });
 });

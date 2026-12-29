@@ -4011,7 +4011,7 @@ export class TurnEngine {
 
   /**
    * @param {{campaign: object, effectiveStyle: string, nonExplicitRetry: boolean, styleText: string, styleRuleLines: ReadonlyArray<string>, stage: string}} options
-   * @returns {Readonly<{styleText: string, styleRuleLines: ReadonlyArray<string>}>}
+   * @returns {Readonly<{sceneStyle: string, styleText: string, styleRuleLines: ReadonlyArray<string>}>}
    * @throws {RangeError}
    */
   static #resolveAttemptStyle({
@@ -4027,15 +4027,16 @@ export class TurnEngine {
       : ContentCeiling.Default;
     if (
       nonExplicitRetry &&
-      contentCeiling === ContentCeiling.ExplicitNsfw &&
+      ContentCeiling.allowsExplicit(contentCeiling) &&
       effectiveStyle === SceneStyle.Explicit
     ) {
       return Object.freeze({
+        sceneStyle: SceneStyle.Emotional,
         styleText: campaign.sceneStyles[SceneStyle.Emotional] ?? SceneStyle.Defaults[SceneStyle.Emotional],
         styleRuleLines: RuleLines.style(campaign.rules, stage, SceneStyle.Emotional),
       });
     }
-    return Object.freeze({ styleText, styleRuleLines });
+    return Object.freeze({ sceneStyle: effectiveStyle, styleText, styleRuleLines });
   }
 
   /**
@@ -4202,6 +4203,7 @@ export class TurnEngine {
             glossaryText,
             historyMessages: Narrator.Settings.EmptyHistoryMessages,
             thisTurn: userTurnText,
+            sceneStyle: attemptStyle.sceneStyle,
             styleText: attemptStyle.styleText,
             sceneAnchor,
             clockLine,
@@ -4304,6 +4306,7 @@ export class TurnEngine {
           glossaryText: soloGlossaryText,
           historyMessages: soloHistoryWindow.messages,
           thisTurn: userTurnText,
+          sceneStyle: attemptStyle.sceneStyle,
           styleText: attemptStyle.styleText,
           sceneAnchor,
           clockLine,
@@ -4432,6 +4435,7 @@ export class TurnEngine {
             storyState: storyStateText,
             historyMessages,
             thisTurn: userTurnText,
+            sceneStyle: attemptStyle.sceneStyle,
             styleText: attemptStyle.styleText,
             sceneAnchor,
             clockLine,
@@ -4485,6 +4489,7 @@ export class TurnEngine {
         storyState: narratorContext.storyState,
         historyMessages: narratorContext.historyMessages,
         thisTurn: userTurnText,
+        sceneStyle: attemptStyle.sceneStyle,
         styleText: attemptStyle.styleText,
         sceneAnchor,
         clockLine,
@@ -4948,6 +4953,7 @@ export class TurnEngine {
                 witnessedMemory: witnessedMemoryText,
                 historyMessages,
                 thisTurn: characterThisTurn,
+                sceneStyle: attemptStyle.sceneStyle,
                 styleText: attemptStyle.styleText,
                 sceneAnchor,
                 clockLine,
@@ -5032,6 +5038,7 @@ export class TurnEngine {
               witnessedMemory: brainContext.witnessedMemory,
               historyMessages: brainContext.historyMessages,
               thisTurn: characterThisTurn,
+              sceneStyle: attemptStyle.sceneStyle,
               styleText: attemptStyle.styleText,
               sceneAnchor,
               clockLine,

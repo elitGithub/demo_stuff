@@ -125,7 +125,7 @@ const DEFAULT_REPLY_RESERVE = 3000;
 const BRAIN_ROUND_REPLY_RESERVE = Math.min(DEFAULT_REPLY_RESERVE, BrainRoundService.Settings.MaxOutputTokens);
 const NO_TIME_ROLL_ODDS = 0;
 const PEDANT_FIXTURE_MODEL = 'openai/gpt-4.1-mini';
-const PEDANT_TINY_INPUT_TOKENS = 20;
+const PEDANT_TINY_INPUT_TOKENS = 10;
 const PEDANT_OVERFLOW_PATTERN = /Pedant mandatory prompt exceeds/;
 const ENCOUNTER_CAST_SLUG_SAMPLE = 'viola';
 const FORCED_RELATION_HOSTILE = EncounterConfig.Settings.ForcedRelationPresets[0];
@@ -779,8 +779,8 @@ const TURN_SIZE_SUITE = Object.freeze({
   SoloReply: '<narrator size="beat">The fire settles.</narrator>',
   SoloOpening: 'Turn size: every <narrator> carries size="answer|beat|scene", which says how much the reply holds.',
   EnsembleOpening: 'Turn size: every <narrator> and every named-Cast <direction> carries size="answer|beat|scene", which says how much that reply holds.',
-  SizeRuleBody: 'answer = only the direct answer or reaction to what the player just did. beat = that answer or reaction plus the world moving once (one stroke of the place, or one other person doing something); this is the ordinary turn. scene = a full passage (the place in detail, an exchange played out), for when the player arrives somewhere, a scene opens or changes, time passes, something breaks out, or the player looks around or asks an open question about the place. Never pick smaller than the moment: someone walking into a place gets the place. The size is yours to set each turn: it bounds how much prose and staging a reply holds, and it outranks any campaign rule that leaves reply length or pacing to the writer. A short reply can still move the scene forward with a decisive NPC action, consequence, or shift.',
-  BriefRule: 'Brief: the text inside <narrator> and <direction> says, in one or two sentences, the one thing each person it covers does or says next, what in the place moves this turn if anything, and where the reply stops—after the character\'s move or world event lands, leaving a live outcome for the player to react to (a shift, a silence, a discovery, or something already in motion; never a character pausing mid-action to ask permission for something they would do on their own under your Director initiative setting). One thing is one: an answer, one act, or one point made. A brief that strings several together (does this, notes that, then offers a third) is several turns: give the first and keep the rest for later turns; only a brief of size scene holds more. Naming where the reply stops is part of the brief, whatever a campaign rule says about leaving pacing to the writer. A brief gives what a person does, says, shows or notices. What it adds up to is the player\'s to work out: when the player is searching, questioning or working something out, hand over what is there to be found a piece at a time, and let nobody put the pieces together or name the answer unless the player asks that person what they make of it. A campaign rule that asks for a reveal is met by something found or shown, not by a person explaining it. A person tells what they know when asked, or when they have their own reason to say it now, and then that part only. NEVER restate what the player just wrote; the writer already has the player\'s line.',
+  SizeRuleBody: 'answer = only the direct answer or reaction to what the player just did (use answer when several characters comment on the same event). beat = that answer or reaction plus the world moving once (one stroke of the place, or one other person doing something); this is the ordinary turn. scene = a full passage (the place in detail, or an active exchange played out with real flow), for when the player arrives somewhere, a scene opens or changes, time passes, something breaks out, the player looks around or asks an open question about the place, OR when an active exchange calls for full immersion and flow—such as an unfolding explicit intimate sequence, a substantive debate or negotiation, a heavy clash, or a deep emotional turn. Never pick smaller than the moment: someone walking into a place gets the place, and a rich active exchange gets room to breathe. The size is yours to set each turn: it bounds how much prose and staging a reply holds, and it outranks any campaign rule that leaves reply length or pacing to the writer. A short reply can still move the scene forward with a decisive NPC action, consequence, or shift.',
+  BriefRule: 'Brief: the text inside <narrator> and <direction> says, in one or two sentences, the one thing each person it covers does or says next, what in the place moves this turn if anything, and where the reply stops—after the character\'s move or world event lands, leaving a live outcome for the player to react to (a shift, a silence, a discovery, or something already in motion; never a character pausing mid-action to ask permission for something they would do on their own under your Director initiative setting). On answer and beat turns, one thing is one: an answer, one act, or one point made—do not string several turns together. On a size="scene" turn, you may sketch a flowing, layered beat (concrete sensory immersion, playful give-and-take, and one notch of escalation) that lands on a live opening for the player—always expand an active scene across multiple turns by lingering inside the current phase with character-specific detail rather than rushing straight to climax, resolution, or aftermath in one reply or padding with generic clichés. Naming where the reply stops is part of the brief, whatever a campaign rule says about leaving pacing to the writer. A brief gives what a person does, says, shows or notices. What it adds up to is the player\'s to work out: when the player is searching, questioning or working something out, hand over what is there to be found a piece at a time, and let nobody put the pieces together or name the answer unless the player asks that person what they make of it. A campaign rule that asks for a reveal is met by something found or shown, not by a person explaining it. A person tells what they know when asked, or when they have their own reason to say it now, and then that part only. NEVER restate what the player just wrote; the writer already has the player\'s line.',
   EnsembleSharing: 'When several named Cast answer in one turn they share it: at most one of them gets beat or scene, the others get answer.',
   ResponderRuleTail: 'and must NOT be the player character. Outside full_group, give a <direction> only to someone with a reason to act this turn—spoken to, acted upon, or with something of their own to do now; being present is not a reason.',
   SoloRepairLine: 'Keep size="answer|beat|scene" on <narrator>.',
@@ -9250,7 +9250,7 @@ describe('CharacterBrain', () => {
     LegacyThisTurnTag: '<this_turn>',
     LegacyToneTag: '<tone_and_style>',
     LegacyDirectionTag: '<direction',
-    UnbriefedSizeLine: 'Turn size — beat: give Lize\'s answer or reaction and one thing of Lize\'s own—a move, a remark, a look—in a short paragraph of third-person past prose, and stop there.',
+    UnbriefedSizeLine: 'Turn size — beat: give Lize\'s answer or reaction and one thing of Lize\'s own—a move, a remark, a look—in one to two full paragraphs of third-person past prose, and stop there.',
   });
 
   it('builds full card prompt with unknown-value mapping for card fields while keeping speechExamples verbatim', async () => {
@@ -12459,7 +12459,7 @@ describe('ToneBlock', () => {
     TrimmedNotes: 'padded notes',
     TrimmedText: 'padded text',
     ExpectedFixedLine:
-      "The campaign premise and tone govern how this scene style plays out—match the world's declared norms, stakes, and mood (gritty where the world is dark; relaxed and matter-of-fact where it is casual).",
+      "The campaign premise and tone govern how this scene style plays out—match the world's declared norms, stakes, and mood (gritty where the world is dark; relaxed, lively, or playful where it is casual).",
     PremiseWord: 'premise',
     ToneWord: 'tone',
   });
@@ -12541,6 +12541,81 @@ describe('ToneBlock', () => {
     assert.equal(ToneBlock.Settings.FixedLine, TONE_SUITE.ExpectedFixedLine);
     assert.equal(ToneBlock.Settings.FixedLine.includes(TONE_SUITE.PremiseWord), true);
     assert.equal(ToneBlock.Settings.FixedLine.includes(TONE_SUITE.ToneWord), true);
+  });
+
+  it('places Content guidance immediately after Scene style, supports standalone contentGuidanceLine, omits blank values, and rejects invalid inputs', () => {
+    const contentSuite = Object.freeze({
+      WorldDirection: 'Lively and warm.',
+      GuidanceText: 'Write vivid consenting-adult prose.',
+      PaddedGuidanceText: '  Write vivid consenting-adult prose.  ',
+      InvalidGuidanceNumber: 42,
+      UnknownValue: 'extra',
+      SymbolLabel: 'toneBlockUnknown',
+    });
+    const unknownSymbol = Symbol(contentSuite.SymbolLabel);
+
+    const fullLines = ToneBlock.lines({
+      styleNotes: TONE_SUITE.Notes,
+      worldDirection: contentSuite.WorldDirection,
+      styleText: TONE_SUITE.Text,
+      contentGuidanceLine: contentSuite.PaddedGuidanceText,
+      styleRuleLines: TONE_SUITE.RuleLines,
+    });
+    assert.deepEqual(fullLines, [
+      ToneBlock.Settings.FixedLine,
+      ToneBlock.Settings.LengthHierarchyLine,
+      expectedLine(ToneBlock.Settings.Label.Tone, TONE_SUITE.Notes),
+      expectedLine(ToneBlock.Settings.Label.WorldDirection, contentSuite.WorldDirection),
+      expectedLine(ToneBlock.Settings.Label.SceneStyle, TONE_SUITE.Text),
+      expectedLine(ToneBlock.Settings.Label.ContentGuidance, contentSuite.GuidanceText),
+      ...TONE_SUITE.RuleLines,
+    ]);
+
+    const standaloneLines = ToneBlock.lines({
+      styleNotes: TONE_SUITE.Empty,
+      worldDirection: TONE_SUITE.Empty,
+      styleText: TONE_SUITE.Empty,
+      contentGuidanceLine: contentSuite.GuidanceText,
+      styleRuleLines: TONE_SUITE.NoLines,
+    });
+    assert.deepEqual(standaloneLines, [
+      ToneBlock.Settings.FixedLine,
+      ToneBlock.Settings.LengthHierarchyLine,
+      expectedLine(ToneBlock.Settings.Label.ContentGuidance, contentSuite.GuidanceText),
+    ]);
+
+    const blankGuidanceLines = ToneBlock.lines({
+      styleNotes: TONE_SUITE.Empty,
+      styleText: TONE_SUITE.Empty,
+      contentGuidanceLine: TONE_SUITE.Blank,
+      styleRuleLines: TONE_SUITE.NoLines,
+    });
+    assert.deepEqual(blankGuidanceLines, []);
+
+    assert.throws(
+      () => ToneBlock.lines({
+        styleText: TONE_SUITE.Empty,
+        contentGuidanceLine: contentSuite.InvalidGuidanceNumber,
+        styleRuleLines: TONE_SUITE.NoLines,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => ToneBlock.lines({
+        styleText: TONE_SUITE.Empty,
+        styleRuleLines: TONE_SUITE.NoLines,
+        extraKey: contentSuite.UnknownValue,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => ToneBlock.lines({
+        styleText: TONE_SUITE.Empty,
+        styleRuleLines: TONE_SUITE.NoLines,
+        [unknownSymbol]: contentSuite.UnknownValue,
+      }),
+      TypeError,
+    );
   });
 });
 
@@ -20166,9 +20241,9 @@ describe('PlayerBeatKind and PlayerMessageReader', () => {
   });
 });
 
-const SOLO_BEAT_CUE_FROST = 'Turn size — beat: write what the Intent names and let the place move once, in a short paragraph or two of third-person past prose, and stop where it says.';
+const SOLO_BEAT_CUE_FROST = 'Turn size — beat: write what the Intent names and let the place move once, in two to three full paragraphs of third-person past prose, and stop where it says.';
 
-const SOLO_UNNAMED_BEAT_CUE_FROST = 'Turn size — beat: write the direct answer or reaction to Frost\'s latest move and let the place move once, in a short paragraph or two of third-person past prose, and stop there.';
+const SOLO_UNNAMED_BEAT_CUE_FROST = 'Turn size — beat: write the direct answer or reaction to Frost\'s latest move and let the place move once, in two to three full paragraphs of third-person past prose, and stop there.';
 
 const NARRATOR_DIALOGUE_SUITE = Object.freeze({
   CampaignId: 'narrator-dialogue-campaign',
@@ -20214,7 +20289,7 @@ const NARRATOR_DIALOGUE_SUITE = Object.freeze({
   ForcedLineFrost: 'Forced encounter disposition: Every newly arriving encounter NPC or walk-on starts with this attitude toward Frost unless the player explicitly overrides it: Wary.',
   SoloCueFrost: SOLO_BEAT_CUE_FROST,
   SoloUnnamedCueFrost: SOLO_UNNAMED_BEAT_CUE_FROST,
-  EnsembleCueFrost: 'Turn size — beat: write what the Intent names (any walk-on beats included) and let the room move once, in a short paragraph or two of third-person past prose. Leave named cast replies and Frost\'s next move open.',
+  EnsembleCueFrost: 'Turn size — beat: write what the Intent names (any walk-on beats included) and let the room move once, in two to three full paragraphs of third-person past prose. Leave named cast replies and Frost\'s next move open.',
   BoundaryPrefix: 'Player agency:',
   WrongPrefix: 'WRONG:',
   OldCameraFragment: 'External-camera boundary',
@@ -20231,7 +20306,7 @@ const NARRATOR_SIZE_LINE_SUITE = Object.freeze({
   UnknownSize: 'huge',
   StringFlag: 'true',
   ExtraKey: Object.freeze({ extra: true }),
-  WithCastSpan: 'in a short paragraph of third-person past prose.',
+  WithCastSpan: 'in a paragraph of third-person past prose.',
   PlayerTurnKey: 'playerTurn',
   ContinueKey: 'continued',
   ContinueWithPlayerKey: 'continuedWithPlayer',
@@ -20263,7 +20338,7 @@ const NARRATOR_SIZE_LINE_SUITE = Object.freeze({
       size: TurnSize.Beat,
       named: SOLO_BEAT_CUE_FROST,
       unnamedPlayer: SOLO_UNNAMED_BEAT_CUE_FROST,
-      unnamedContinue: 'Turn size — beat: write what follows from the previous beat and let the place move once, in a short paragraph or two of third-person past prose, and stop there.',
+      unnamedContinue: 'Turn size — beat: write what follows from the previous beat and let the place move once, in two to three full paragraphs of third-person past prose, and stop there.',
     }),
     Object.freeze({
       campaignType: CampaignType.Solo,
@@ -20282,9 +20357,9 @@ const NARRATOR_SIZE_LINE_SUITE = Object.freeze({
     Object.freeze({
       campaignType: CampaignType.Ensemble,
       size: TurnSize.Beat,
-      named: 'Turn size — beat: write what the Intent names (any walk-on beats included) and let the room move once, in a short paragraph or two of third-person past prose.',
-      unnamedPlayer: 'Turn size — beat: write the direct answer or reaction to Frost\'s latest move (any walk-on beats included) and let the room move once, in a short paragraph or two of third-person past prose.',
-      unnamedContinue: 'Turn size — beat: write what follows from the previous beat (any walk-on beats included) and let the room move once, in a short paragraph or two of third-person past prose.',
+      named: 'Turn size — beat: write what the Intent names (any walk-on beats included) and let the room move once, in two to three full paragraphs of third-person past prose.',
+      unnamedPlayer: 'Turn size — beat: write the direct answer or reaction to Frost\'s latest move (any walk-on beats included) and let the room move once, in two to three full paragraphs of third-person past prose.',
+      unnamedContinue: 'Turn size — beat: write what follows from the previous beat (any walk-on beats included) and let the room move once, in two to three full paragraphs of third-person past prose.',
     }),
     Object.freeze({
       campaignType: CampaignType.Ensemble,
@@ -20300,8 +20375,8 @@ const NARRATOR_SIZE_LINE_SUITE = Object.freeze({
     continueScene: false,
     includePlayer: false,
     hasIntent: false,
-    hasCastResponders: false,
     voice: 'third-person past',
+    beatSpan: 'two to three full paragraphs',
     target: 'two paragraphs',
     playerShort: 'Frost $& {target}',
   }),
@@ -20310,6 +20385,7 @@ const NARRATOR_SIZE_LINE_SUITE = Object.freeze({
     hasIntent: true,
     characterName: 'Lize $& {voice}',
     voice: 'third-person past',
+    beatSpan: 'one to two full paragraphs',
     target: 'two paragraphs',
   }),
 });
@@ -20908,9 +20984,9 @@ describe('Solo book prose & Ensemble cast isolation', () => {
     DuplicateCastBoundary: '2. Cast boundary: Never write dialogue, answers, choices, actions, or private thoughts for named cast members (Faye Summerspire, faye summerspire, Lize, lize)—they have their own turns right after yours. Never use @Name: for them, and never voice or answer for them anonymously (such as "the woman" or "the stranger") or inside @: narration.',
     ExpectedStageCastLine: `${Narrator.Settings.StageCastPrefix}Faye Summerspire, Lize`,
     ExpectedTurnStageCastLine: `${Narrator.Settings.StageCastPrefix}Lize, Viola`,
-    ExpectedEnsembleNormalCueDefault: 'Turn size — beat: write what the Intent names (any walk-on beats included) and let the room move once, in a short paragraph or two of third-person past prose. Leave named cast replies and the player character\'s next move open.',
-    ExpectedEnsembleContinueCueDefault: 'Continue the scene from the previous beat. Turn size — beat: write what the Intent names (any walk-on beats included) and let the room move once, in a short paragraph or two of third-person past prose. Do not speak, act, or decide for the player character; leave named cast replies and the player character\'s next move open.',
-    ExpectedEnsembleIncludePlayerCueDefault: 'Continue the scene from the previous beat. Turn size — beat: write what the Intent names (any walk-on beats included) and let the room move once, in a short paragraph or two of third-person past prose. Weave in a brief, natural in-character reaction or short response (1–2 sentences) from the player character grounded in their voice, leaving named cast replies and the player character\'s next move open.',
+    ExpectedEnsembleNormalCueDefault: 'Turn size — beat: write what the Intent names (any walk-on beats included) and let the room move once, in two to three full paragraphs of third-person past prose. Leave named cast replies and the player character\'s next move open.',
+    ExpectedEnsembleContinueCueDefault: 'Continue the scene from the previous beat. Turn size — beat: write what the Intent names (any walk-on beats included) and let the room move once, in two to three full paragraphs of third-person past prose. Do not speak, act, or decide for the player character; leave named cast replies and the player character\'s next move open.',
+    ExpectedEnsembleIncludePlayerCueDefault: 'Continue the scene from the previous beat. Turn size — beat: write what the Intent names (any walk-on beats included) and let the room move once, in two to three full paragraphs of third-person past prose. Weave in a brief, natural in-character reaction or short response (1–2 sentences) from the player character grounded in their voice, leaving named cast replies and the player character\'s next move open.',
     ExpectedProseGuidanceTargets: Object.freeze({
       [ReplyLength.Compact]: Object.freeze({ rule: '1–2 paragraphs (~120–200 words)', stage: '1–2 paragraphs (~120–200 words)' }),
       [ReplyLength.Standard]: Object.freeze({ rule: '2–3 paragraphs (~220–340 words)', stage: '2–3 paragraphs (~220–340 words)' }),
@@ -23838,8 +23914,8 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
 describe('Wave 3 Task 5: CharacterBrain native history, voice priming & clean story stream', () => {
   const BEAT_SIZE_CASE = Object.freeze({
     size: 'beat',
-    withIntent: 'Turn size — beat: give Lize\'s answer or reaction (what the Intent names) and one thing of Lize\'s own—a move, a remark, a look—in a short paragraph of third-person past prose, and stop where the Intent says.',
-    withoutIntent: 'Turn size — beat: give Lize\'s answer or reaction and one thing of Lize\'s own—a move, a remark, a look—in a short paragraph of third-person past prose, and stop there.',
+    withIntent: 'Turn size — beat: give Lize\'s answer or reaction (what the Intent names) and one thing of Lize\'s own—a move, a remark, a look—in one to two full paragraphs of third-person past prose, and stop where the Intent says.',
+    withoutIntent: 'Turn size — beat: give Lize\'s answer or reaction and one thing of Lize\'s own—a move, a remark, a look—in one to two full paragraphs of third-person past prose, and stop there.',
   });
 
   const TASK5_SUITE = Object.freeze({
@@ -27441,7 +27517,7 @@ const REFUSAL_ROUTING_TASK3_SUITE = Object.freeze({
   LogicFallbackModel: 'deepseek/deepseek-logic-fallback',
   LargeContext: 128000,
   SmallFallbackContext: 6200,
-  SmallDirectorFallbackContext: 14500,
+  SmallDirectorFallbackContext: 15500,
   FallbackSampling: Object.freeze({
     temperature: 0.55,
     minP: 0.08,
@@ -28721,7 +28797,7 @@ const WRITER_SIZE_SUITE = Object.freeze({
   NothingNamedPlayerTurn: 'Turn size — answer: write only the direct answer or reaction to Frost\'s latest move (any walk-on beats included), in a few sentences of third-person past prose. Leave named cast replies and Frost\'s next move open.',
   NothingNamedContinue: 'Continue the scene from the previous beat. Turn size — answer: write only what follows from the previous beat (any walk-on beats included), in a few sentences of third-person past prose. Do not speak, act, or decide for Frost; leave named cast replies and Frost\'s next move open.',
   NothingNamedContinueWithPlayer: 'Continue the scene from the previous beat. Turn size — answer: write only what follows from the previous beat (any walk-on beats included), in a few sentences of third-person past prose. Weave in a brief, natural in-character reaction or short response (1–2 sentences) from Frost grounded in their voice, leaving named cast replies and Frost\'s next move open.',
-  NothingNamedLostDirector: 'Turn size — beat: write the direct answer or reaction to Frost\'s latest move (any walk-on beats included) and let the room move once, in a short paragraph or two of third-person past prose. Leave named cast replies and Frost\'s next move open.',
+  NothingNamedLostDirector: 'Turn size — beat: write the direct answer or reaction to Frost\'s latest move (any walk-on beats included) and let the room move once, in two to three full paragraphs of third-person past prose. Leave named cast replies and Frost\'s next move open.',
   NamedPlayerTurn: 'Turn size — answer: write only what the Intent names (any walk-on beats included), in a few sentences of third-person past prose. Leave named cast replies and Frost\'s next move open.',
   UnnamedPlayerMove: 'the direct answer or reaction to Frost\'s latest move',
   RemovedSceneLine: 'Describe the scene.',
@@ -36841,14 +36917,14 @@ describe('Explicit / NSFW Ensemble engine, Director, Narrator, CharacterBrain, a
     NarratorProse: 'Sunlight spills across the tiled counter while coffee steam curls between the mugs.',
     ArtemisReply: '"Morning already?" Artemis smiles, closing the distance beside the counter.',
     ExpectedDirectorNsfwMarker: 'Content ceiling (Explicit / NSFW, active):',
-    ExpectedDirectorNoMinorsMarker: 'never place children or minors anywhere in or near explicit scenes',
+    ExpectedDirectorConsentingAdultsMarker: 'strictly among consenting adult characters',
     ExpectedDirectorStyleDescMarker:
       '- explicit: active default when sexual activity is happening, an active NPC or cast member initiates or escalates into it, or explicit consenting-adult background ambience is part of the scene',
     ExpectedPreferencesHeader: 'INTIMATE PREFERENCES:',
     ExpectedProseNsfwMarker:
-      'Content ceiling (Explicit / NSFW, active): Write frank, un-euphemistic adult erotica exclusively among consenting adult characters',
-    ExpectedProseNoMinorsMarker:
-      'never depict, involve, or place minors or children anywhere in or near sexual scenes',
+      'Content ceiling (Explicit / NSFW, active): Write vivid, candid, uninhibited adult erotica among consenting adult characters.',
+    ExpectedStageContentGuidancePrefix: 'Content guidance: Content ceiling (Explicit / NSFW, active):',
+    ExcludedMinorsTriggerPattern: /\b(?:minors|children)\b/i,
     ExpectedExplicitStyleMarker: 'Write physical intimacy plainly and directly—naming bodies, arousal, fluids, and acts',
     ExcludedPlainTextMarker: 'Plain, natural prose grounded in what was just said',
     ExcludedExplicitOpenMarker: 'Content ceiling (Explicit, world-driven):',
@@ -36969,7 +37045,8 @@ describe('Explicit / NSFW Ensemble engine, Director, Narrator, CharacterBrain, a
       const directorSystem = calls[nsfwEnsembleSuite.Zero].payload.messages[nsfwEnsembleSuite.Zero].content;
       const directorUser = calls[nsfwEnsembleSuite.Zero].payload.messages[nsfwEnsembleSuite.One].content;
       assert.equal(directorSystem.includes(nsfwEnsembleSuite.ExpectedDirectorNsfwMarker), true);
-      assert.equal(directorSystem.includes(nsfwEnsembleSuite.ExpectedDirectorNoMinorsMarker), true);
+      assert.equal(directorSystem.includes(nsfwEnsembleSuite.ExpectedDirectorConsentingAdultsMarker), true);
+      assert.equal(nsfwEnsembleSuite.ExcludedMinorsTriggerPattern.test(directorSystem), false);
       assert.equal(directorSystem.includes(nsfwEnsembleSuite.ExpectedDirectorStyleDescMarker), true);
       assert.equal(directorSystem.includes(nsfwEnsembleSuite.ExcludedExplicitOpenMarker), false);
       assert.equal(directorSystem.includes(nsfwEnsembleSuite.ExcludedExplicitOpenStyleDescMarker), false);
@@ -36980,17 +37057,19 @@ describe('Explicit / NSFW Ensemble engine, Director, Narrator, CharacterBrain, a
       const narratorSystem = calls[nsfwEnsembleSuite.One].payload.messages[nsfwEnsembleSuite.Zero].content;
       const narratorUser = NarratorMessageShape.finalUserContent(calls[nsfwEnsembleSuite.One].payload.messages);
       assert.equal(narratorSystem.includes(nsfwEnsembleSuite.ExpectedProseNsfwMarker), true);
-      assert.equal(narratorSystem.includes(nsfwEnsembleSuite.ExpectedProseNoMinorsMarker), true);
+      assert.equal(nsfwEnsembleSuite.ExcludedMinorsTriggerPattern.test(narratorSystem), false);
       assert.equal(narratorSystem.includes(nsfwEnsembleSuite.ExcludedExplicitOpenMarker), false);
       assert.equal(narratorUser.includes(nsfwEnsembleSuite.ExpectedExplicitStyleMarker), true);
+      assert.equal(narratorUser.includes(nsfwEnsembleSuite.ExpectedStageContentGuidancePrefix), true);
       assert.equal(narratorUser.includes(nsfwEnsembleSuite.ExcludedPlainTextMarker), false);
 
       const brainSystem = calls[nsfwEnsembleSuite.Two].payload.messages[nsfwEnsembleSuite.Zero].content;
       const brainUser = NarratorMessageShape.finalUserContent(calls[nsfwEnsembleSuite.Two].payload.messages);
       assert.equal(brainSystem.includes(nsfwEnsembleSuite.ExpectedProseNsfwMarker), true);
-      assert.equal(brainSystem.includes(nsfwEnsembleSuite.ExpectedProseNoMinorsMarker), true);
+      assert.equal(nsfwEnsembleSuite.ExcludedMinorsTriggerPattern.test(brainSystem), false);
       assert.equal(brainSystem.includes(nsfwEnsembleSuite.ExcludedExplicitOpenMarker), false);
       assert.equal(brainUser.includes(nsfwEnsembleSuite.ExpectedExplicitStyleMarker), true);
+      assert.equal(brainUser.includes(nsfwEnsembleSuite.ExpectedStageContentGuidancePrefix), true);
       assert.equal(brainUser.includes(nsfwEnsembleSuite.ExcludedPlainTextMarker), false);
     } finally {
       store.close();
@@ -37649,5 +37728,407 @@ describe('World direction and custom content guidance across ToneBlock, Ensemble
       }),
       TypeError,
     );
+  });
+});
+
+describe('GF-69 Task 1: ReplyLength-scaled beat spans, explicit stage guidance mirror, and refusal fallback', () => {
+  const GF69_SUITE = Object.freeze({
+    One: 1,
+    Two: 2,
+    Three: 3,
+    Four: 4,
+    CampaignId: 'camp-gf69-task1',
+    Premise: 'A lively coastal town with bold consenting adults.',
+    CustomProseGuidance: 'Custom consenting-adult prose guidance for GF-69.',
+    CharacterName: 'Artemis',
+    CharacterSlug: 'artemis',
+    PlayerName: 'Frost',
+    ReactingPlayer: 'player',
+    BeatGoal: 'Tease Frost across the counter and stay in the moment.',
+    DirectionText: 'Have the counter clerk lean closer and tease Frost.',
+    StyleTextExplicit: SceneStyle.Defaults[SceneStyle.Explicit],
+    StyleTextEmotional: SceneStyle.Defaults[SceneStyle.Emotional],
+    ExplicitRuleX1Line:
+      '- Once an intimate beat reaches its natural finish, transition smoothly into whatever fits the campaign premise and moment—conversation, daily routine, rest, or the next scene.',
+    EmotionalRuleE1Line: '- Give serious moments full emotional weight and breathing room.',
+    PlayerPrompt: 'Frost leans across the counter and smiles.',
+    NarratorCleanRetry: 'Warm lamplight settles across the quiet counter as evening deepens.',
+    ArtemisCleanRetry: '"Stay a minute," Artemis says softly, resting her hand beside his.',
+    ContentGuidancePrefix: 'Content guidance: ',
+    VoiceThirdPast: 'third-person past',
+    SampleTarget: 'three paragraphs',
+    BlankText: '   ',
+    InvalidString: 'not-valid',
+    InvalidNumber: 99,
+    InvalidBooleanString: 'yes',
+    InvalidZeroSpeakers: 0,
+    InvalidFloatSpeakers: 1.5,
+    SymbolLabel: 'gf69UnknownOpt',
+    AnswerMarker: 'in a few sentences of third-person past prose',
+    CharacterAnswerMarker: 'a plain line gets a plain line back',
+    RefusalFinishReason: 'content_filter',
+    RefusalText: "I'm sorry, I cannot fulfill this request.",
+    ExplicitDirectorReply: [
+      '<scene changed="no">Oak Bedroom | day 1 | Evening | private</scene>',
+      '<duration>short</duration>',
+      '<busy>sparse</busy>',
+      '<setting>indoors</setting>',
+      '<situation>Lamplight warms the bedroom while Artemis stays close.</situation>',
+      '<input>player</input>',
+      '<encounter accepted="no"></encounter>',
+      '<pacing>focused_one</pacing>',
+      '<narrator size="beat">Warm air lingers around the lamp while the hallway stays quiet.</narrator>',
+      '<direction to="artemis" reacting="player" size="beat">Artemis leans in and keeps the intimate exchange going.</direction>',
+      '<style>explicit</style>',
+    ].join('\n'),
+    ExpectedSoloBeatSpans: Object.freeze({
+      [ReplyLength.Compact]: 'a short paragraph',
+      [ReplyLength.Standard]: 'a short paragraph or two',
+      [ReplyLength.Detailed]: 'two to three full paragraphs',
+      [ReplyLength.Novelistic]: 'three to four rich paragraphs',
+    }),
+    ExpectedEnsembleWithCastBeatSpans: Object.freeze({
+      [ReplyLength.Compact]: 'a short paragraph',
+      [ReplyLength.Standard]: 'a short paragraph',
+      [ReplyLength.Detailed]: 'a paragraph',
+      [ReplyLength.Novelistic]: 'a short paragraph or two',
+    }),
+    ExpectedCharacterBeatSpans: Object.freeze({
+      One: Object.freeze({
+        [ReplyLength.Compact]: 'a short paragraph',
+        [ReplyLength.Standard]: 'a short paragraph',
+        [ReplyLength.Detailed]: 'one to two full paragraphs',
+        [ReplyLength.Novelistic]: 'two to three rich paragraphs',
+      }),
+      Two: Object.freeze({
+        [ReplyLength.Compact]: 'a short paragraph',
+        [ReplyLength.Standard]: 'a short paragraph',
+        [ReplyLength.Detailed]: 'a full paragraph',
+        [ReplyLength.Novelistic]: 'one to two paragraphs',
+      }),
+      ThreePlus: Object.freeze({
+        [ReplyLength.Compact]: 'a short paragraph',
+        [ReplyLength.Standard]: 'a short paragraph',
+        [ReplyLength.Detailed]: 'a crisp paragraph',
+        [ReplyLength.Novelistic]: 'a full paragraph',
+      }),
+    }),
+    NonExplicitStyles: Object.freeze([
+      SceneStyle.None,
+      SceneStyle.Travel,
+      SceneStyle.Banter,
+      SceneStyle.Emotional,
+    ]),
+    ExplicitCeilings: Object.freeze([
+      ContentCeiling.Explicit,
+      ContentCeiling.ExplicitOpen,
+      ContentCeiling.ExplicitNsfw,
+    ]),
+    NonExplicitCeilings: Object.freeze([
+      ContentCeiling.FadeToBlack,
+      ContentCeiling.Sensual,
+    ]),
+  });
+
+  it('scales beat spans across all ReplyLength tiers and speaker counts while keeping answer tight and rejecting bad options', () => {
+    const unknownSymbol = Symbol(GF69_SUITE.SymbolLabel);
+
+    for (const lengthValue of ReplyLength.AllValues) {
+      assert.equal(ProseGuidance.soloBeatSpan(lengthValue), GF69_SUITE.ExpectedSoloBeatSpans[lengthValue]);
+      assert.equal(
+        ProseGuidance.ensembleNarratorBeatSpan(lengthValue, false),
+        GF69_SUITE.ExpectedSoloBeatSpans[lengthValue],
+      );
+      assert.equal(
+        ProseGuidance.ensembleNarratorBeatSpan(lengthValue, true),
+        GF69_SUITE.ExpectedEnsembleWithCastBeatSpans[lengthValue],
+      );
+      assert.equal(
+        ProseGuidance.characterBrainBeatSpan(lengthValue, GF69_SUITE.One),
+        GF69_SUITE.ExpectedCharacterBeatSpans.One[lengthValue],
+      );
+      assert.equal(
+        ProseGuidance.characterBrainBeatSpan(lengthValue, GF69_SUITE.Two),
+        GF69_SUITE.ExpectedCharacterBeatSpans.Two[lengthValue],
+      );
+      assert.equal(
+        ProseGuidance.characterBrainBeatSpan(lengthValue, GF69_SUITE.Three),
+        GF69_SUITE.ExpectedCharacterBeatSpans.ThreePlus[lengthValue],
+      );
+      assert.equal(
+        ProseGuidance.characterBrainBeatSpan(lengthValue, GF69_SUITE.Four),
+        GF69_SUITE.ExpectedCharacterBeatSpans.ThreePlus[lengthValue],
+      );
+
+      const soloBeatStage = NarratorMessageShape.stageNoteBody(
+        NarratorMessageShape.finalUserContent(Narrator.buildMessages({
+          campaign: { id: GF69_SUITE.CampaignId, premise: GF69_SUITE.Premise, replyLength: lengthValue },
+          campaignType: CampaignType.Solo,
+          playerName: GF69_SUITE.PlayerName,
+          direction: GF69_SUITE.DirectionText,
+          turnSize: TurnSize.Beat,
+        })),
+      );
+      assert.equal(soloBeatStage.includes(GF69_SUITE.ExpectedSoloBeatSpans[lengthValue]), true);
+
+      const soloAnswerStage = NarratorMessageShape.stageNoteBody(
+        NarratorMessageShape.finalUserContent(Narrator.buildMessages({
+          campaign: { id: GF69_SUITE.CampaignId, premise: GF69_SUITE.Premise, replyLength: lengthValue },
+          campaignType: CampaignType.Solo,
+          playerName: GF69_SUITE.PlayerName,
+          direction: GF69_SUITE.DirectionText,
+          turnSize: TurnSize.Answer,
+        })),
+      );
+      assert.equal(soloAnswerStage.includes(GF69_SUITE.AnswerMarker), true);
+
+      const ensembleWithCastBeatStage = NarratorMessageShape.stageNoteBody(
+        NarratorMessageShape.finalUserContent(Narrator.buildMessages({
+          campaign: { id: GF69_SUITE.CampaignId, premise: GF69_SUITE.Premise, replyLength: lengthValue },
+          campaignType: CampaignType.Ensemble,
+          playerName: GF69_SUITE.PlayerName,
+          hasCastResponders: true,
+          direction: GF69_SUITE.DirectionText,
+          turnSize: TurnSize.Beat,
+        })),
+      );
+      assert.equal(ensembleWithCastBeatStage.includes(GF69_SUITE.ExpectedEnsembleWithCastBeatSpans[lengthValue]), true);
+
+      const brainTwoBeatStage = NarratorMessageShape.stageNoteBody(
+        NarratorMessageShape.finalUserContent(CharacterBrain.buildMessages({
+          campaign: { id: GF69_SUITE.CampaignId, premise: GF69_SUITE.Premise, replyLength: lengthValue },
+          character: { name: GF69_SUITE.CharacterName },
+          card: CharacterCard.empty(),
+          speakerCount: GF69_SUITE.Two,
+          direction: { reacting: GF69_SUITE.ReactingPlayer, beatGoal: GF69_SUITE.BeatGoal, size: TurnSize.Beat },
+        })),
+      );
+      assert.equal(brainTwoBeatStage.includes(GF69_SUITE.ExpectedCharacterBeatSpans.Two[lengthValue]), true);
+
+      const brainAnswerStage = NarratorMessageShape.stageNoteBody(
+        NarratorMessageShape.finalUserContent(CharacterBrain.buildMessages({
+          campaign: { id: GF69_SUITE.CampaignId, premise: GF69_SUITE.Premise, replyLength: lengthValue },
+          character: { name: GF69_SUITE.CharacterName },
+          card: CharacterCard.empty(),
+          speakerCount: GF69_SUITE.One,
+          direction: { reacting: GF69_SUITE.ReactingPlayer, beatGoal: GF69_SUITE.BeatGoal, size: TurnSize.Answer },
+        })),
+      );
+      assert.equal(brainAnswerStage.includes(GF69_SUITE.CharacterAnswerMarker), true);
+    }
+
+    const validNarratorOptions = {
+      size: TurnSize.Beat,
+      isSolo: true,
+      continueScene: false,
+      includePlayer: false,
+      hasIntent: true,
+      voice: GF69_SUITE.VoiceThirdPast,
+      beatSpan: GF69_SUITE.ExpectedSoloBeatSpans[ReplyLength.Detailed],
+      target: GF69_SUITE.SampleTarget,
+      playerShort: GF69_SUITE.PlayerName,
+    };
+    const validCharacterOptions = {
+      size: TurnSize.Beat,
+      hasIntent: true,
+      characterName: GF69_SUITE.CharacterName,
+      voice: GF69_SUITE.VoiceThirdPast,
+      beatSpan: GF69_SUITE.ExpectedCharacterBeatSpans.One[ReplyLength.Detailed],
+      target: GF69_SUITE.SampleTarget,
+    };
+
+    assert.throws(() => ProseGuidance.narratorSizeLine({ ...validNarratorOptions, [unknownSymbol]: true }), TypeError);
+    assert.throws(() => ProseGuidance.characterSizeLine({ ...validCharacterOptions, [unknownSymbol]: true }), TypeError);
+    assert.throws(() => ProseGuidance.narratorSizeLine({ ...validNarratorOptions, hasCastResponders: false }), TypeError);
+    assert.throws(() => ProseGuidance.narratorSizeLine({ ...validNarratorOptions, beatSpan: GF69_SUITE.BlankText }), RangeError);
+    assert.throws(() => ProseGuidance.characterSizeLine({ ...validCharacterOptions, beatSpan: GF69_SUITE.BlankText }), RangeError);
+    assert.throws(() => ProseGuidance.narratorSizeLine({ ...validNarratorOptions, beatSpan: GF69_SUITE.InvalidNumber }), TypeError);
+    assert.throws(() => ProseGuidance.characterSizeLine({ ...validCharacterOptions, beatSpan: GF69_SUITE.InvalidNumber }), TypeError);
+    assert.throws(() => ProseGuidance.soloBeatSpan(GF69_SUITE.InvalidString), RangeError);
+    assert.throws(() => ProseGuidance.ensembleNarratorBeatSpan(ReplyLength.Detailed, GF69_SUITE.InvalidBooleanString), TypeError);
+    assert.throws(() => ProseGuidance.characterBrainBeatSpan(ReplyLength.Detailed, GF69_SUITE.InvalidString), TypeError);
+    assert.throws(() => ProseGuidance.characterBrainBeatSpan(ReplyLength.Detailed, GF69_SUITE.InvalidZeroSpeakers), RangeError);
+    assert.throws(() => ProseGuidance.characterBrainBeatSpan(ReplyLength.Detailed, GF69_SUITE.InvalidFloatSpeakers), RangeError);
+  });
+
+  it('mirrors Content guidance into [Stage note] for Solo/Ensemble Narrator and CharacterBrain strictly on explicit style and rejects invalid sceneStyle', () => {
+    const stockCampaign = {
+      id: GF69_SUITE.CampaignId,
+      premise: GF69_SUITE.Premise,
+      contentCeiling: ContentCeiling.ExplicitNsfw,
+    };
+    const customCampaign = {
+      ...stockCampaign,
+      proseContentGuidance: GF69_SUITE.CustomProseGuidance,
+    };
+    const expectedStockStageLine = `${GF69_SUITE.ContentGuidancePrefix}${ContentGuidance.defaultProseText(ContentCeiling.ExplicitNsfw)}`;
+    const expectedCustomStageLine = `${GF69_SUITE.ContentGuidancePrefix}${GF69_SUITE.CustomProseGuidance}`;
+
+    for (const campaignType of [CampaignType.Solo, CampaignType.Ensemble]) {
+      const stockStage = NarratorMessageShape.stageNoteBody(
+        NarratorMessageShape.finalUserContent(Narrator.buildMessages({
+          campaign: stockCampaign,
+          campaignType,
+          sceneStyle: SceneStyle.Explicit,
+          styleText: GF69_SUITE.StyleTextExplicit,
+        })),
+      );
+      assert.equal(stockStage.includes(expectedStockStageLine), true);
+
+      const customStage = NarratorMessageShape.stageNoteBody(
+        NarratorMessageShape.finalUserContent(Narrator.buildMessages({
+          campaign: customCampaign,
+          campaignType,
+          sceneStyle: SceneStyle.Explicit,
+          styleText: GF69_SUITE.StyleTextExplicit,
+        })),
+      );
+      assert.equal(customStage.includes(expectedCustomStageLine), true);
+
+      for (const nonExplicitStyle of GF69_SUITE.NonExplicitStyles) {
+        const nonExplicitStage = NarratorMessageShape.stageNoteBody(
+          NarratorMessageShape.finalUserContent(Narrator.buildMessages({
+            campaign: customCampaign,
+            campaignType,
+            sceneStyle: nonExplicitStyle,
+            styleText: GF69_SUITE.StyleTextEmotional,
+          })),
+        );
+        assert.equal(nonExplicitStage.includes(GF69_SUITE.ContentGuidancePrefix), false);
+      }
+    }
+
+    const brainStockStage = NarratorMessageShape.stageNoteBody(
+      NarratorMessageShape.finalUserContent(CharacterBrain.buildMessages({
+        campaign: stockCampaign,
+        character: { name: GF69_SUITE.CharacterName },
+        card: CharacterCard.empty(),
+        sceneStyle: SceneStyle.Explicit,
+        styleText: GF69_SUITE.StyleTextExplicit,
+        direction: { reacting: GF69_SUITE.ReactingPlayer, beatGoal: GF69_SUITE.BeatGoal },
+      })),
+    );
+    assert.equal(brainStockStage.includes(expectedStockStageLine), true);
+
+    const brainCustomStage = NarratorMessageShape.stageNoteBody(
+      NarratorMessageShape.finalUserContent(CharacterBrain.buildMessages({
+        campaign: customCampaign,
+        character: { name: GF69_SUITE.CharacterName },
+        card: CharacterCard.empty(),
+        sceneStyle: SceneStyle.Explicit,
+        styleText: GF69_SUITE.StyleTextExplicit,
+        direction: { reacting: GF69_SUITE.ReactingPlayer, beatGoal: GF69_SUITE.BeatGoal },
+      })),
+    );
+    assert.equal(brainCustomStage.includes(expectedCustomStageLine), true);
+
+    for (const nonExplicitCeiling of GF69_SUITE.NonExplicitCeilings) {
+      const clampedBrainStage = NarratorMessageShape.stageNoteBody(
+        NarratorMessageShape.finalUserContent(CharacterBrain.buildMessages({
+          campaign: { ...customCampaign, contentCeiling: nonExplicitCeiling },
+          character: { name: GF69_SUITE.CharacterName },
+          card: CharacterCard.empty(),
+          sceneStyle: SceneStyle.Explicit,
+          styleText: GF69_SUITE.StyleTextExplicit,
+          direction: { reacting: GF69_SUITE.ReactingPlayer, beatGoal: GF69_SUITE.BeatGoal },
+        })),
+      );
+      assert.equal(clampedBrainStage.includes(GF69_SUITE.ContentGuidancePrefix), false);
+    }
+
+    assert.throws(
+      () => Narrator.buildMessages({ campaign: stockCampaign, sceneStyle: GF69_SUITE.InvalidString }),
+      RangeError,
+    );
+    assert.throws(
+      () => CharacterBrain.buildMessages({
+        campaign: stockCampaign,
+        character: { name: GF69_SUITE.CharacterName },
+        card: CharacterCard.empty(),
+        sceneStyle: GF69_SUITE.InvalidString,
+        direction: { reacting: GF69_SUITE.ReactingPlayer, beatGoal: GF69_SUITE.BeatGoal },
+      }),
+      RangeError,
+    );
+  });
+
+  it('flips explicit style to emotional and omits Content guidance from [Stage note] on nonExplicitRetry across Explicit, ExplicitOpen, and ExplicitNsfw', async () => {
+    for (const ceiling of GF69_SUITE.ExplicitCeilings) {
+      const fixture = createWorldFixture({ pedantEnabled: false });
+      try {
+        const { store, campaign, frost } = fixture;
+        const artemis = store.createCharacter(campaign.id, {
+          slug: GF69_SUITE.CharacterSlug,
+          name: GF69_SUITE.CharacterName,
+          tier: CharacterTier.Main,
+          card: CharacterCard.empty(),
+        });
+        store.updateCampaign(campaign.id, {
+          playerCharacterId: frost.id,
+          contentCeiling: ceiling,
+          proseContentGuidance: GF69_SUITE.CustomProseGuidance,
+          refusalPolicy: RefusalPolicy.NonExplicitOnly,
+          sceneState: {
+            ...campaign.sceneState,
+            presentIds: [frost.id, artemis.id],
+            style: SceneStyle.Explicit,
+          },
+        });
+
+        const { client, calls } = createScriptedClient([
+          { text: GF69_SUITE.ExplicitDirectorReply },
+          buildNarratorStreamEntry(GF69_SUITE.RefusalText, { finishReason: GF69_SUITE.RefusalFinishReason }),
+          buildNarratorStreamEntry(GF69_SUITE.NarratorCleanRetry),
+          buildBrainStreamEntry({ reply: GF69_SUITE.RefusalText, finishReason: GF69_SUITE.RefusalFinishReason }),
+          buildBrainStreamEntry({ reply: GF69_SUITE.ArtemisCleanRetry }),
+        ], { store });
+
+        const engine = new TurnEngine({
+          store,
+          client,
+          scribeService: new ScribeService({ store }),
+          modelCatalog: createContextCatalog(),
+        });
+
+        await engine.runTurn({
+          campaignId: campaign.id,
+          text: GF69_SUITE.PlayerPrompt,
+        });
+
+        const narratorPrimaryStage = NarratorMessageShape.stageNoteBody(
+          NarratorMessageShape.finalUserContent(calls[GF69_SUITE.One].payload.messages),
+        );
+        const narratorRetryStage = NarratorMessageShape.stageNoteBody(
+          NarratorMessageShape.finalUserContent(calls[GF69_SUITE.Two].payload.messages),
+        );
+        assert.equal(narratorPrimaryStage.includes(GF69_SUITE.ContentGuidancePrefix), true);
+        assert.equal(narratorPrimaryStage.includes(GF69_SUITE.StyleTextExplicit), true);
+        assert.equal(narratorPrimaryStage.includes(GF69_SUITE.ExplicitRuleX1Line), true);
+        assert.equal(narratorPrimaryStage.includes(GF69_SUITE.EmotionalRuleE1Line), false);
+        assert.equal(narratorRetryStage.includes(GF69_SUITE.ContentGuidancePrefix), false);
+        assert.equal(narratorRetryStage.includes(GF69_SUITE.StyleTextEmotional), true);
+        assert.equal(narratorRetryStage.includes(GF69_SUITE.StyleTextExplicit), false);
+        assert.equal(narratorRetryStage.includes(GF69_SUITE.ExplicitRuleX1Line), false);
+        assert.equal(narratorRetryStage.includes(GF69_SUITE.EmotionalRuleE1Line), true);
+
+        const brainPrimaryStage = NarratorMessageShape.stageNoteBody(
+          NarratorMessageShape.finalUserContent(calls[GF69_SUITE.Three].payload.messages),
+        );
+        const brainRetryStage = NarratorMessageShape.stageNoteBody(
+          NarratorMessageShape.finalUserContent(calls[GF69_SUITE.Four].payload.messages),
+        );
+        assert.equal(brainPrimaryStage.includes(GF69_SUITE.ContentGuidancePrefix), true);
+        assert.equal(brainPrimaryStage.includes(GF69_SUITE.StyleTextExplicit), true);
+        assert.equal(brainPrimaryStage.includes(GF69_SUITE.ExplicitRuleX1Line), true);
+        assert.equal(brainPrimaryStage.includes(GF69_SUITE.EmotionalRuleE1Line), false);
+        assert.equal(brainRetryStage.includes(GF69_SUITE.ContentGuidancePrefix), false);
+        assert.equal(brainRetryStage.includes(GF69_SUITE.StyleTextEmotional), true);
+        assert.equal(brainRetryStage.includes(GF69_SUITE.StyleTextExplicit), false);
+        assert.equal(brainRetryStage.includes(GF69_SUITE.ExplicitRuleX1Line), false);
+        assert.equal(brainRetryStage.includes(GF69_SUITE.EmotionalRuleE1Line), true);
+      } finally {
+        fixture.store.close();
+      }
+    }
   });
 });

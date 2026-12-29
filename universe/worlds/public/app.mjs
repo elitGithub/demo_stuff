@@ -951,6 +951,14 @@ export class WorldsApp {
             if (this.#activeWorkspaceView === WorldsApp.#WorkspaceView.CampaignEditor) {
               this.#enterWorkspaceView(WorldsApp.#WorkspaceView.Play);
             }
+            if (
+              (payload.worldDefault !== undefined && payload.worldDefault !== null) ||
+              payload.worldDefaultExplicit !== undefined
+            ) {
+              void this.#refreshAfterGlossaryChange(existingCampaign.id).catch((refreshError) => {
+                this.#setGlobalBanner(ErrorText.of(refreshError), WorldsApp.#BannerLevel.Danger);
+              });
+            }
           },
           /**
            * @param {{id: string, title: string}} targetCampaign

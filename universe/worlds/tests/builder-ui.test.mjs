@@ -6389,3 +6389,91 @@ describe(ExplicitNsfwBuilderSuite.SuiteName, () => {
     }
   });
 });
+
+describe('Task 3: World direction in BuilderDraftState and BuilderScenarioSection', () => {
+  it('renders World direction with live counter, validates control chars and length while allowing < and >, persists in draft, and forwards in buildScenarioContext and launch payload', () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      OverLimitCount: 2001,
+      FillChar: 'd',
+      MaxCounterSuffix: '/2000',
+      Title: 'Direction Builder Test',
+      ValidDirection: 'Everyone initiates casually; use <style>explicit</style> without euphemism.',
+      ControlDirection: 'Invalid\u0007control character',
+      NonStringDirection: 42,
+      HostTag: 'div',
+      Selector: Object.freeze({
+        WorldDirection: '#builder-scenario-world-direction',
+        WorldDirectionCounter: '#builder-world-direction-counter',
+      }),
+    });
+
+    const normalizedMissing = BuilderDraftState.normalizeDraft({
+      scenario: { title: suite.Title, worldDirection: suite.NonStringDirection },
+    });
+    assert.equal(normalizedMissing.scenario.worldDirection, Fixtures.Empty);
+
+    const normalizedValid = BuilderDraftState.normalizeDraft({
+      scenario: { title: suite.Title, worldDirection: suite.ValidDirection },
+    });
+    assert.equal(normalizedValid.scenario.worldDirection, suite.ValidDirection);
+
+    const validResult = BuilderDraftState.validateFullDraft(normalizedValid);
+    assert.equal(
+      validResult.errors.some((err) => err.fieldId === BuilderDraftState.FieldIds.ScenarioWorldDirection),
+      false,
+    );
+
+    const controlDraft = BuilderDraftState.normalizeDraft({
+      scenario: { title: suite.Title, worldDirection: suite.ControlDirection },
+    });
+    const controlResult = BuilderDraftState.validateFullDraft(controlDraft);
+    assert.equal(
+      controlResult.errors.some((err) => err.fieldId === BuilderDraftState.FieldIds.ScenarioWorldDirection),
+      true,
+    );
+
+    const overLenDraft = BuilderDraftState.normalizeDraft({
+      scenario: { title: suite.Title, worldDirection: suite.FillChar.repeat(suite.OverLimitCount) },
+    });
+    const overLenResult = BuilderDraftState.validateFullDraft(overLenDraft);
+    assert.equal(
+      overLenResult.errors.some((err) => err.fieldId === BuilderDraftState.FieldIds.ScenarioWorldDirection),
+      true,
+    );
+
+    const scenarioContext = BuilderDraftState.buildScenarioContext(normalizedValid);
+    assert.equal(scenarioContext.worldDirection, suite.ValidDirection);
+
+    const wizardPayload = BuilderDraftState.toWizardPayload(normalizedValid);
+    assert.equal(wizardPayload.worldDirection, suite.ValidDirection);
+
+    const { documentRef } = createFakeDom();
+    const container = documentRef.createElement(suite.HostTag);
+    const draft = BuilderDraftState.createEmptyDraft();
+    let mutatedCount = suite.Zero;
+    const section = new BuilderScenarioSection({
+      documentRef,
+      api: {},
+      onDraftMutated: () => {
+        mutatedCount += suite.One;
+      },
+    });
+    section.render(container, draft);
+
+    const directionInput = container.querySelector(suite.Selector.WorldDirection);
+    const directionCounter = container.querySelector(suite.Selector.WorldDirectionCounter);
+    assert.notEqual(directionInput, null);
+    assert.equal(directionCounter.textContent, `${suite.Zero}${suite.MaxCounterSuffix}`);
+
+    directionInput.value = suite.ValidDirection;
+    directionInput.dispatchEvent({ type: Fixtures.InputEvent, target: directionInput });
+    assert.equal(draft.scenario.worldDirection, suite.ValidDirection);
+    assert.equal(
+      directionCounter.textContent,
+      `${Array.from(suite.ValidDirection).length}${suite.MaxCounterSuffix}`,
+    );
+    assert.equal(mutatedCount, suite.One);
+  });
+});

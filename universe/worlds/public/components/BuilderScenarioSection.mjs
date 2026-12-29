@@ -16,6 +16,7 @@ export class BuilderScenarioSection {
     AbortErrorName: 'AbortError',
     RequiredStar: '*',
     SlashSep: ' / ',
+    CounterSlash: '/',
     DigitsPattern: /^\d+$/,
     AiPanelKey: 'scenario_ai',
     ModelsCadenceKey: 'models_cadence',
@@ -68,6 +69,8 @@ export class BuilderScenarioSection {
       Premise: 'builder-scenario-premise',
       SecretPremise: 'builder-scenario-secret-premise',
       StyleNotes: 'builder-scenario-style',
+      WorldDirection: BuilderDraftState.FieldIds.ScenarioWorldDirection,
+      WorldDirectionCounter: 'builder-world-direction-counter',
       VisualStylePreset: BuilderDraftState.FieldIds.VisualStylePreset,
       VisualStyleAspect: BuilderDraftState.FieldIds.VisualStyleAspect,
       VisualStyleCustom: BuilderDraftState.FieldIds.VisualStyleCustom,
@@ -134,6 +137,8 @@ export class BuilderScenarioSection {
       SecretPremisePlaceholder: 'Private setup, hidden backstory, or GM secrets NPCs do not know yet',
       StyleNotesLabel: 'Style notes',
       StyleNotesPlaceholder: 'Tone, prose pacing, and style instructions',
+      WorldDirectionLabel: 'World direction (optional)',
+      WorldDirectionPlaceholder: 'Standing world-building norms for the AI, e.g. "Everyone initiates casually; keep everyday conversation natural during intimacy; beastkin speak haughtily"',
       VisualStyleHeading: 'Visual Style (Scenes & Avatars)',
       VisualStylePresetLabel: 'Style preset',
       VisualStyleAspectLabel: 'Default aspect ratio',
@@ -491,10 +496,34 @@ export class BuilderScenarioSection {
         this.#onDraftMutated();
       },
     });
+    const initialWorldDirection = typeof draft.scenario.worldDirection === cfg.ValueType.String
+      ? draft.scenario.worldDirection
+      : cfg.Empty;
+    const worldDirectionGroup = this.#createCountedTextareaField({
+      inputId: cfg.Ids.WorldDirection,
+      counterId: cfg.Ids.WorldDirectionCounter,
+      labelText: cfg.Text.WorldDirectionLabel,
+      value: initialWorldDirection,
+      disabled: isBusy,
+      rows: cfg.TextareaRows,
+      maxLength: limits.MaxWorldDirectionLength,
+      placeholder: cfg.Text.WorldDirectionPlaceholder,
+      counterSeparator: cfg.CounterSlash,
+      /**
+       * @param {string} nextVal
+       * @returns {void}
+       */
+      onInput: (nextVal) => {
+        draft.scenario.worldDirection = nextVal;
+        this.#onDraftMutated();
+      },
+    });
+
     coreCard.append(
       this.#createField(cfg.Text.PremiseLabel, premiseInput),
       this.#createField(cfg.Text.SecretPremiseLabel, secretInput),
       this.#createField(cfg.Text.StyleNotesLabel, styleInput),
+      worldDirectionGroup,
     );
     stack.append(coreCard);
 
@@ -673,35 +702,25 @@ export class BuilderScenarioSection {
     proseGrid.append(directorInitiativeField);
     proseCard.append(proseGrid);
 
-    const proseGroup = this.#documentRef.createElement(cfg.Tag.Div);
-    proseGroup.className = cfg.Css.FieldGroup;
-    const proseLabelRow = this.#documentRef.createElement(cfg.Tag.Div);
-    proseLabelRow.className = cfg.Css.FieldLabelRow;
-    const proseLabel = this.#documentRef.createElement(cfg.Tag.Label);
-    proseLabel.className = cfg.Css.FieldLabel;
-    proseLabel.setAttribute(cfg.Attr.For, cfg.Ids.ProseSample);
-    proseLabel.textContent = cfg.Text.ProseSampleLabel;
-    const proseCounter = this.#documentRef.createElement(cfg.Tag.Span);
-    proseCounter.id = cfg.Ids.ProseCounter;
-    proseCounter.className = cfg.Css.Counter;
-    proseCounter.textContent = `${Array.from(draft.scenario.proseSample).length}${cfg.SlashSep}${limits.MaxProseSampleLength}`;
-    proseLabelRow.append(proseLabel, proseCounter);
-
-    const proseSampleInput = this.#createTextControl({
-      id: cfg.Ids.ProseSample,
+    const proseGroup = this.#createCountedTextareaField({
+      inputId: cfg.Ids.ProseSample,
+      counterId: cfg.Ids.ProseCounter,
+      labelText: cfg.Text.ProseSampleLabel,
       value: draft.scenario.proseSample,
       disabled: isBusy,
-      multiline: true,
       rows: cfg.ProseRows,
       maxLength: limits.MaxProseSampleLength,
       placeholder: cfg.Text.ProseSamplePlaceholder,
+      counterSeparator: cfg.SlashSep,
+      /**
+       * @param {string} nextVal
+       * @returns {void}
+       */
       onInput: (nextVal) => {
         draft.scenario.proseSample = nextVal;
-        proseCounter.textContent = `${Array.from(nextVal).length}${cfg.SlashSep}${limits.MaxProseSampleLength}`;
         this.#onDraftMutated();
       },
     });
-    proseGroup.append(proseLabelRow, proseSampleInput);
     proseCard.append(proseGroup);
     stack.append(proseCard);
 
@@ -1100,6 +1119,58 @@ export class BuilderScenarioSection {
       onInput(control.value);
     });
     return control;
+  }
+
+  /**
+   * @param {{inputId: string, counterId: string, labelText: string, value: string, disabled: boolean, rows: number, maxLength: number, placeholder: string, counterSeparator: string, onInput: (value: string) => void}} options
+   * @returns {HTMLDivElement}
+   */
+  #createCountedTextareaField({
+    inputId,
+    counterId,
+    labelText,
+    value,
+    disabled,
+    rows,
+    maxLength,
+    placeholder,
+    counterSeparator,
+    onInput,
+  }) {
+    const cfg = BuilderScenarioSection.Settings;
+    const group = this.#documentRef.createElement(cfg.Tag.Div);
+    group.className = cfg.Css.FieldGroup;
+    const labelRow = this.#documentRef.createElement(cfg.Tag.Div);
+    labelRow.className = cfg.Css.FieldLabelRow;
+    const label = this.#documentRef.createElement(cfg.Tag.Label);
+    label.className = cfg.Css.FieldLabel;
+    label.setAttribute(cfg.Attr.For, inputId);
+    label.textContent = labelText;
+    const counter = this.#documentRef.createElement(cfg.Tag.Span);
+    counter.id = counterId;
+    counter.className = cfg.Css.Counter;
+    counter.textContent = `${Array.from(value).length}${counterSeparator}${maxLength}`;
+    labelRow.append(label, counter);
+
+    const textarea = this.#createTextControl({
+      id: inputId,
+      value,
+      disabled,
+      multiline: true,
+      rows,
+      maxLength,
+      placeholder,
+      /**
+       * @param {string} nextVal
+       * @returns {void}
+       */
+      onInput: (nextVal) => {
+        counter.textContent = `${Array.from(nextVal).length}${counterSeparator}${maxLength}`;
+        onInput(nextVal);
+      },
+    });
+    group.append(labelRow, textarea);
+    return group;
   }
 
   /**

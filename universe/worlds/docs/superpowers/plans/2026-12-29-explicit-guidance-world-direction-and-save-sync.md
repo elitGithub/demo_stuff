@@ -198,7 +198,7 @@ Baseline HEAD: `8f8e1b7`.
   - **M1 & CL2:** `SqliteStore.updateCampaign` (`src/store/SqliteStore.mjs:2335-2355`) omitted `poolsChanged` from the 3rd arg of `#clearMismatchedCampaignSceneState`, leaving deleted/vanilla strokes cached when `streetLifePools` changes without a `worldDefault`/`worldDefaultExplicit` toggle. Fix: pass `poolsChanged || worldDefaultChanged || worldDefaultExplicitChanged`, and update `tests/store.test.mjs:15938` (`keptOnLineEdit` -> verify `placeType` stays intact while `ambienceDeck` clears on line edits and stays intact on no-op pool saves).
   - **CL1:** Remove defensive `??` on guaranteed columns `row.world_direction`, `row.prose_content_guidance`, `row.director_content_guidance` in `SqliteStore.#mapCampaign` (`src/store/SqliteStore.mjs:11605-11607`).
   - **Nits 1–2 (fold into Fix Round 1):** query `strangers` instead of `money` in `tests/world-defaults.test.mjs:789-795`; add direct `eyes`/`day` explicit-definition assertions in `tests/store.test.mjs` and `duplicateBuilderDraft` `worldDirection` check in `tests/builder-drafts-store.test.mjs`.
-- **Task 2 Commit-ready (2026-12-29):** Fix Round 1 closed M1/CL2 (`poolsChanged` in `clearAllDecks`), CL1 (direct property reads in `#mapCampaign`), and N1/N2 test assertions. `audit-js-diff.mjs` `0` hits across 18 files; `538/538` tests pass across 14 suites; scoped re-review clean (`0H / 0M / 0L / 0N / 0 CL`).
+- **Task 2 Done (`fb3e5e2`, 2026-12-29).** **Task 3 In Progress (2026-12-29).**
 
 ---
 
@@ -256,3 +256,13 @@ Baseline HEAD: `8f8e1b7`.
 - If Save is clicked while `protocolPhase !== Loaded`, are existing custom guidance overrides preserved (omitted from payload)?
 - Does `directorContentGuidance` containing `<style>explicit</style>` pass client validation without triggering `<`/`>` rejection?
 - Does `WorldsApp` `onSave` still close the editor cleanly if `#refreshAfterGlossaryChange` throws?
+
+### Task 3 Review Status (2026-12-29)
+- **Built & audited:** `709/709` UI/Builder tests passing (`0` code-law audit hits across 6 files; pre-review orchestrator check caught and cleaned a stray `payload.worldDirection` multi-match edit in `Section.Encounters`).
+- **Adversarial review (`0H / 0M / 2L / 2N / 2 CL`):**
+  - **CL1:** Remove unused `Method.Patch` and `Status.Ok` in `tests/ui.test.mjs:58058, 58064`.
+  - **CL2:** Extract shared `#createCountedTextareaField(...)` in `public/components/BuilderScenarioSection.mjs` to eliminate the duplicated 30-line counted-textarea DOM block (`:499-530` vs `:717-748`).
+  - **L1 (operator-visible):** Compute rendered guidance status hint in `CampaignEditorView.mjs:2540-2544` from `CampaignEditorView.#effectiveContentGuidance(state, fieldDef.kind) !== null` so switching `Content ceiling` onto a ceiling whose stock default matches the saved text displays `"Using default for <Ceiling>"` accurately.
+  - **L2 (operator-visible):** Pass `WorldsApp.#BannerLevel.Danger` to `this.#setGlobalBanner(...)` in `public/app.mjs:958-960` and test `/characters` `500` so the `.catch` danger alert path is genuinely exercised.
+  - **Nits 1–2 (fold into Fix Round 1):** Add `contentGuidance?: object` to `CampaignEditorView.open()` JSDoc, plus astral code-point boundary, whitespace-clear, and missing-`contentGuidance` reset assertions in `tests/ui.test.mjs`.
+- **Task 3 Commit-ready (2026-12-29):** Fix Round 1 closed CL1/CL2 (`#createCountedTextareaField` reuse, removed unused test constants), L1 (effective guidance status hint), L2 (`WorldsApp.#BannerLevel.Danger` + `/characters` `500` test), and N1/N2. `audit-js-diff.mjs` `0` hits across 6 files; `709/709` UI/Builder tests pass; scoped re-review clean (`0H / 0M / 0L / 0N / 0 CL`). **All 3 tasks complete.**

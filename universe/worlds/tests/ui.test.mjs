@@ -19826,7 +19826,12 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
         StylePrefix: '#campaign-scene-style-',
         ResetRulesBtn: '#campaign-reset-rules-btn',
         ResetStylesBtn: '#campaign-reset-styles-btn',
+        ResetContentGuidanceBtn: '#campaign-reset-content-guidance-btn',
         AutoAdvanceClockInput: '#campaign-auto-advance-clock',
+      }),
+      Count: Object.freeze({
+        Two: 2,
+        Three: 3,
       }),
       Key: Object.freeze({
         Rules: 'rules',
@@ -19847,12 +19852,16 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
       Text: Object.freeze({
         RulesHeading: 'Rules',
         StylesHeading: 'Scene styles',
+        GuidanceHeading: 'Content guidance',
         RulesLoading: 'Loading rules...',
         StylesLoading: 'Loading scene styles...',
+        GuidanceLoading: 'Loading content guidance...',
         RulesFailed: 'Rules could not be loaded: ',
         StylesFailed: 'Scene styles could not be loaded: ',
+        GuidanceFailed: 'Content guidance could not be loaded: ',
         ResetRules: 'Reset rules to defaults',
         ResetStyles: 'Reset scene styles to defaults',
+        ResetGuidance: 'Reset content guidance to defaults',
         LoadingDefaults: 'Loading defaults...',
         BackToPlay: 'Back to Play',
         ResetRulesFailed: 'Could not load default rules: ',
@@ -20065,6 +20074,7 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
 
       assert.ok(modalRoot.textContent.includes(RulesSuite.Text.RulesLoading));
       assert.ok(modalRoot.textContent.includes(RulesSuite.Text.StylesLoading));
+      assert.ok(modalRoot.textContent.includes(RulesSuite.Text.GuidanceLoading));
       await submitModal(modalRoot);
       const pendingPayload = savedPayloads[SoloUiSuite.Sample.Zero];
       assert.equal(pendingPayload.title, editCampaign.title);
@@ -20082,10 +20092,11 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
         },
       });
       await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Protocol);
-      await waitUntil(() => readAlertTexts(modalRoot).length === SoloUiSuite.Sample.Two);
+      await waitUntil(() => readAlertTexts(modalRoot).length === RulesSuite.Count.Three);
       assert.deepEqual(readAlertTexts(modalRoot), [
         `${RulesSuite.Text.RulesFailed}${RulesSuite.Text.RejectedLoad}`,
         `${RulesSuite.Text.StylesFailed}${RulesSuite.Text.RejectedLoad}`,
+        `${RulesSuite.Text.GuidanceFailed}${RulesSuite.Text.RejectedLoad}`,
       ]);
       await submitModal(modalRoot);
       const rejectedPayload = savedPayloads[SoloUiSuite.Sample.One];
@@ -20104,10 +20115,11 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
         },
       });
       await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Protocol);
-      await waitUntil(() => readAlertTexts(modalRoot).length === SoloUiSuite.Sample.Two);
+      await waitUntil(() => readAlertTexts(modalRoot).length === RulesSuite.Count.Three);
       assert.deepEqual(readAlertTexts(modalRoot), [
         `${RulesSuite.Text.RulesFailed}${RulesSuite.Text.ThrownLoad}`,
         `${RulesSuite.Text.StylesFailed}${RulesSuite.Text.ThrownLoad}`,
+        `${RulesSuite.Text.GuidanceFailed}${RulesSuite.Text.ThrownLoad}`,
       ]);
     });
 
@@ -20302,6 +20314,7 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
       await waitForRules(modalRoot);
       assert.equal(modalRoot.querySelector(RulesSuite.Id.ResetRulesBtn), null);
       assert.equal(modalRoot.querySelector(RulesSuite.Id.ResetStylesBtn), null);
+      assert.equal(modalRoot.querySelector(RulesSuite.Id.ResetContentGuidanceBtn), null);
 
       modal.open({
         campaign: buildEditCampaign(),
@@ -20313,14 +20326,21 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
       await waitForRules(modalRoot);
       const resetRulesBtn = modalRoot.querySelector(RulesSuite.Id.ResetRulesBtn);
       const resetStylesBtn = modalRoot.querySelector(RulesSuite.Id.ResetStylesBtn);
+      const resetGuidanceBtn = modalRoot.querySelector(RulesSuite.Id.ResetContentGuidanceBtn);
       assert.notEqual(resetRulesBtn, null);
       assert.notEqual(resetStylesBtn, null);
+      assert.notEqual(resetGuidanceBtn, null);
       assert.equal(resetRulesBtn.textContent, RulesSuite.Text.ResetRules);
       assert.equal(resetStylesBtn.textContent, RulesSuite.Text.ResetStyles);
+      assert.equal(resetGuidanceBtn.textContent, RulesSuite.Text.ResetGuidance);
       const sections = modalRoot.querySelectorAll(RulesSuite.Css.ProtocolSection);
-      assert.equal(sections.length, SoloUiSuite.Sample.Two);
+      assert.equal(sections.length, RulesSuite.Count.Three);
       assert.notEqual(sections[SoloUiSuite.Sample.Zero].querySelector(RulesSuite.Css.ProtocolSectionHeader), null);
       assert.notEqual(sections[SoloUiSuite.Sample.One].querySelector(RulesSuite.Css.ProtocolSectionHeader), null);
+      assert.notEqual(sections[RulesSuite.Count.Two].querySelector(RulesSuite.Css.ProtocolSectionHeader), null);
+      assert.ok(sections[SoloUiSuite.Sample.Zero].textContent.includes(RulesSuite.Text.RulesHeading));
+      assert.ok(sections[SoloUiSuite.Sample.One].textContent.includes(RulesSuite.Text.StylesHeading));
+      assert.ok(sections[RulesSuite.Count.Two].textContent.includes(RulesSuite.Text.GuidanceHeading));
     });
 
     it('resets rules to defaults with busy guards, preserves persisted custom rules, clears rule errors, and keeps styles/autoAdvanceClock', async () => {
@@ -57999,5 +58019,562 @@ describe(ExplicitNsfwUiSuite.SuiteName, () => {
     });
     assert.equal(renderCount, rendersBeforeToggle + suite.One);
     assert.notEqual(host.querySelector(suite.Selector.ResetIntimacy), null);
+  });
+});
+
+const GuidanceDirectionUiSuite = Object.freeze({
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  Five: 5,
+  MaxLimitCount: 2000,
+  OverLimitCount: 2001,
+  MaxCounterSuffix: '/2000',
+  Empty: '',
+  WhitespaceOnly: '   ',
+  AstralLetter: '\u{1D400}',
+  ControlChar: '\u0007',
+  HostTag: 'div',
+  CampaignId: 'camp-1',
+  CampaignTitle: 'Direction & Guidance Test',
+  WorldDefaultModern: 'modern_day',
+  WorldDefaultNone: '',
+  Ceiling: Object.freeze({
+    Sensual: 'sensual',
+    ExplicitNsfw: 'explicit_nsfw',
+    FadeToBlack: 'fade_to_black',
+  }),
+  Prop: Object.freeze({
+    WorldDirection: 'worldDirection',
+    ProseContentGuidance: 'proseContentGuidance',
+    DirectorContentGuidance: 'directorContentGuidance',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Change: 'change',
+    Submit: 'submit',
+  }),
+  Method: Object.freeze({
+    Get: 'GET',
+  }),
+  Route: Object.freeze({
+    CampOneGlossary: '/api/campaigns/camp-1/glossary',
+    CampOneCharacters: '/api/campaigns/camp-1/characters',
+  }),
+  Status: Object.freeze({
+    ServerError: 500,
+  }),
+  Css: Object.freeze({
+    IsDanger: 'is-danger',
+  }),
+  Attribute: Object.freeze({
+    Invalid: 'aria-invalid',
+    True: 'true',
+  }),
+  Selector: Object.freeze({
+    Form: 'form',
+    WorldDirectionInput: '#campaign-world-direction-input',
+    WorldDirectionCounter: '#campaign-world-direction-counter',
+    AutoAdvanceClockInput: '#campaign-auto-advance-clock',
+    ContentCeilingSelect: '#campaign-content-ceiling-select',
+    WorldDefaultSelect: '#campaign-world-default-select',
+    WorldDefaultExplicitInput: '#campaign-world-default-explicit-input',
+    ProseGuidanceInput: '#campaign-prose-content-guidance-input',
+    ProseGuidanceStatus: '#campaign-prose-content-guidance-status',
+    DirectorGuidanceInput: '#campaign-director-content-guidance-input',
+    DirectorGuidanceStatus: '#campaign-director-content-guidance-status',
+    ResetGuidanceBtn: '#campaign-reset-content-guidance-btn',
+    EditCampaignBtn: '#edit-campaign-btn',
+    GlobalBanner: '#global-status-banner',
+  }),
+  Sample: Object.freeze({
+    WorldDirectionAngles: 'Everyone initiates casually; prefer <style>explicit</style> when heated.',
+    WorldDirectionControl: 'Bad\u0007control text',
+    CustomProse: 'Custom prose guidance with <style>explicit</style> tag allowed.',
+    CustomDirector: 'Custom director guidance with <direction>plain acts</direction>.',
+    StoredProse: 'Stored custom prose rule.',
+    StoredDirector: 'Stored custom director rule.',
+    GlossaryFailureError: 'Glossary refresh offline',
+    CastRefreshFailureError: 'Cast refresh failed',
+    DefaultGuidance: Object.freeze({
+      prose: Object.freeze({
+        fade_to_black: 'Default fade_to_black prose guidance.',
+        sensual: 'Default sensual prose guidance.',
+        explicit: 'Default explicit prose guidance.',
+        explicit_open: 'Default explicit_open prose guidance.',
+        explicit_nsfw: 'Default explicit_nsfw prose guidance.',
+      }),
+      director: Object.freeze({
+        fade_to_black: 'Default fade_to_black director guidance.',
+        sensual: 'Default sensual director guidance.',
+        explicit: 'Default explicit director guidance.',
+        explicit_open: 'Default explicit_open director guidance.',
+        explicit_nsfw: 'Default explicit_nsfw director guidance.',
+      }),
+    }),
+    RefreshedGuidance: Object.freeze({
+      prose: Object.freeze({
+        fade_to_black: 'Refreshed fade_to_black prose guidance.',
+        sensual: 'Refreshed sensual prose guidance.',
+        explicit: 'Refreshed explicit prose guidance.',
+        explicit_open: 'Refreshed explicit_open prose guidance.',
+        explicit_nsfw: 'Refreshed explicit_nsfw prose guidance.',
+      }),
+      director: Object.freeze({
+        fade_to_black: 'Refreshed fade_to_black director guidance.',
+        sensual: 'Refreshed sensual director guidance.',
+        explicit: 'Refreshed explicit director guidance.',
+        explicit_open: 'Refreshed explicit_open director guidance.',
+        explicit_nsfw: 'Refreshed explicit_nsfw director guidance.',
+      }),
+    }),
+  }),
+  Text: Object.freeze({
+    UsingSensual: 'Using default for Sensual (non-graphic)',
+    UsingExplicitNsfw: 'Using default for Explicit / NSFW',
+    UsingFadeToBlack: 'Using default for Fade to black',
+    CustomOverride: 'Custom override',
+    LoadingDefaults: 'Loading defaults...',
+  }),
+});
+
+describe('Task 3: World direction, Content guidance editor, and WorldsApp Save glossary sync', () => {
+  it('edits, counts, validates (< and > allowed; control chars and >2000 rejected), and conditionally emits worldDirection in CampaignEditorView', async () => {
+    const suite = GuidanceDirectionUiSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const editorRoot = documentRef.createElement(suite.HostTag);
+    const savedPayloads = [];
+    const editor = new CampaignEditorView({
+      container: editorRoot,
+      documentRef,
+      onSave: async (payload) => {
+        savedPayloads.push(payload);
+      },
+    });
+    const baseCampaign = {
+      id: suite.CampaignId,
+      title: suite.CampaignTitle,
+      premise: suite.Empty,
+      secretPremise: suite.Empty,
+      styleNotes: suite.Empty,
+      worldDirection: suite.Empty,
+      contentCeiling: suite.Ceiling.Sensual,
+    };
+
+    editor.open({
+      campaign: baseCampaign,
+      loadProtocol: async () => ({ ...HarnessDefaults.Protocol, contentGuidance: suite.Sample.DefaultGuidance }),
+    });
+    await settleApp();
+
+    const directionInput = editorRoot.querySelector(suite.Selector.WorldDirectionInput);
+    const directionCounter = editorRoot.querySelector(suite.Selector.WorldDirectionCounter);
+    assert.notEqual(directionInput, null);
+    assert.equal(directionCounter.textContent, `${suite.Zero}${suite.MaxCounterSuffix}`);
+    assert.equal(editor.hasUnsavedChanges(), false);
+
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedPayloads.length, suite.One);
+    assert.equal(Object.hasOwn(savedPayloads[suite.Zero], suite.Prop.WorldDirection), false);
+
+    editor.open({
+      campaign: baseCampaign,
+      loadProtocol: async () => ({ ...HarnessDefaults.Protocol, contentGuidance: suite.Sample.DefaultGuidance }),
+    });
+    await settleApp();
+
+    const controlInput = editorRoot.querySelector(suite.Selector.WorldDirectionInput);
+    controlInput.value = suite.Sample.WorldDirectionControl;
+    await controlInput.dispatchEvent(suite.Event.Input);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedPayloads.length, suite.One);
+    assert.equal(
+      editorRoot.querySelector(suite.Selector.WorldDirectionInput).getAttribute(suite.Attribute.Invalid),
+      suite.Attribute.True,
+    );
+
+    const overLenInput = editorRoot.querySelector(suite.Selector.WorldDirectionInput);
+    overLenInput.value = suite.AstralLetter.repeat(suite.OverLimitCount);
+    await overLenInput.dispatchEvent(suite.Event.Input);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedPayloads.length, suite.One);
+    assert.equal(
+      editorRoot.querySelector(suite.Selector.WorldDirectionInput).getAttribute(suite.Attribute.Invalid),
+      suite.Attribute.True,
+    );
+
+    const exactAstralValue = suite.AstralLetter.repeat(suite.MaxLimitCount);
+    const exactAstralInput = editorRoot.querySelector(suite.Selector.WorldDirectionInput);
+    exactAstralInput.value = exactAstralValue;
+    await exactAstralInput.dispatchEvent(suite.Event.Input);
+    assert.equal(
+      editorRoot.querySelector(suite.Selector.WorldDirectionCounter).textContent,
+      `${suite.MaxLimitCount}${suite.MaxCounterSuffix}`,
+    );
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedPayloads.length, suite.Two);
+    assert.equal(savedPayloads[suite.One].worldDirection, exactAstralValue);
+
+    editor.open({
+      campaign: baseCampaign,
+      loadProtocol: async () => ({ ...HarnessDefaults.Protocol, contentGuidance: suite.Sample.DefaultGuidance }),
+    });
+    await settleApp();
+
+    const validInput = editorRoot.querySelector(suite.Selector.WorldDirectionInput);
+    validInput.value = suite.Sample.WorldDirectionAngles;
+    await validInput.dispatchEvent(suite.Event.Input);
+    assert.equal(
+      editorRoot.querySelector(suite.Selector.WorldDirectionCounter).textContent,
+      `${Array.from(suite.Sample.WorldDirectionAngles).length}${suite.MaxCounterSuffix}`,
+    );
+    assert.equal(editor.hasUnsavedChanges(), true);
+
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Encounters);
+    assert.notEqual(editorRoot.querySelector(suite.Selector.AutoAdvanceClockInput), null);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Basics);
+    assert.equal(
+      editorRoot.querySelector(suite.Selector.WorldDirectionInput).value,
+      suite.Sample.WorldDirectionAngles,
+    );
+
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedPayloads.length, suite.Three);
+    assert.equal(savedPayloads[suite.Two].worldDirection, suite.Sample.WorldDirectionAngles);
+    editor.close();
+  });
+
+  it('keeps loadDefaultProtocol lazy, syncs uncustomized content guidance across pre-load and post-load ceiling switches, preserves custom overrides, resets lazily, validates, and guards pre-load Save', async () => {
+    const suite = GuidanceDirectionUiSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const editorRoot = documentRef.createElement(suite.HostTag);
+    const savedPayloads = [];
+    const editor = new CampaignEditorView({
+      container: editorRoot,
+      documentRef,
+      onSave: async (payload) => {
+        savedPayloads.push(payload);
+      },
+    });
+
+    let defaultLoadCalls = suite.Zero;
+    const protocolGate = createDeferred();
+    const baseCampaign = {
+      id: suite.CampaignId,
+      title: suite.CampaignTitle,
+      premise: suite.Empty,
+      secretPremise: suite.Empty,
+      styleNotes: suite.Empty,
+      contentCeiling: suite.Ceiling.Sensual,
+      proseContentGuidance: null,
+      directorContentGuidance: null,
+    };
+
+    editor.open({
+      campaign: baseCampaign,
+      loadProtocol: () => protocolGate.promise,
+      loadDefaultProtocol: async () => {
+        defaultLoadCalls += suite.One;
+        return { ...HarnessDefaults.Protocol, contentGuidance: suite.Sample.RefreshedGuidance };
+      },
+    });
+    assert.equal(defaultLoadCalls, suite.Zero);
+
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Prose);
+    const preLoadCeiling = editorRoot.querySelector(suite.Selector.ContentCeilingSelect);
+    preLoadCeiling.value = suite.Ceiling.ExplicitNsfw;
+    await preLoadCeiling.dispatchEvent(suite.Event.Change);
+
+    protocolGate.resolve({ ...HarnessDefaults.Protocol, contentGuidance: suite.Sample.DefaultGuidance });
+    await settleApp();
+    assert.equal(defaultLoadCalls, suite.Zero);
+
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Protocol);
+    assert.equal(
+      editorRoot.querySelector(suite.Selector.ProseGuidanceInput).value,
+      suite.Sample.DefaultGuidance.prose.explicit_nsfw,
+    );
+    assert.equal(
+      editorRoot.querySelector(suite.Selector.DirectorGuidanceInput).value,
+      suite.Sample.DefaultGuidance.director.explicit_nsfw,
+    );
+    assert.equal(
+      editorRoot.querySelector(suite.Selector.ProseGuidanceStatus).textContent,
+      suite.Text.UsingExplicitNsfw,
+    );
+    assert.equal(
+      editorRoot.querySelector(suite.Selector.DirectorGuidanceStatus).textContent,
+      suite.Text.UsingExplicitNsfw,
+    );
+
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedPayloads.length, suite.One);
+    assert.equal(Object.hasOwn(savedPayloads[suite.Zero], suite.Prop.ProseContentGuidance), false);
+    assert.equal(Object.hasOwn(savedPayloads[suite.Zero], suite.Prop.DirectorContentGuidance), false);
+
+    editor.open({
+      campaign: {
+        ...baseCampaign,
+        proseContentGuidance: suite.Sample.StoredProse,
+        directorContentGuidance: suite.Sample.StoredDirector,
+      },
+      loadProtocol: () => createDeferred().promise,
+      loadDefaultProtocol: async () => {
+        defaultLoadCalls += suite.One;
+        return { ...HarnessDefaults.Protocol, contentGuidance: suite.Sample.RefreshedGuidance };
+      },
+    });
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedPayloads.length, suite.Two);
+    assert.equal(Object.hasOwn(savedPayloads[suite.One], suite.Prop.ProseContentGuidance), false);
+    assert.equal(Object.hasOwn(savedPayloads[suite.One], suite.Prop.DirectorContentGuidance), false);
+
+    const resetGate = createDeferred();
+    editor.open({
+      campaign: {
+        ...baseCampaign,
+        proseContentGuidance: suite.Sample.StoredProse,
+        directorContentGuidance: suite.Sample.StoredDirector,
+      },
+      loadProtocol: async () => ({ ...HarnessDefaults.Protocol, contentGuidance: suite.Sample.DefaultGuidance }),
+      loadDefaultProtocol: () => {
+        defaultLoadCalls += suite.One;
+        return resetGate.promise;
+      },
+    });
+    await settleApp();
+    assert.equal(defaultLoadCalls, suite.Zero);
+
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Protocol);
+    assert.equal(editorRoot.querySelector(suite.Selector.ProseGuidanceStatus).textContent, suite.Text.CustomOverride);
+    assert.equal(editorRoot.querySelector(suite.Selector.DirectorGuidanceStatus).textContent, suite.Text.CustomOverride);
+
+    const proseInput = editorRoot.querySelector(suite.Selector.ProseGuidanceInput);
+    proseInput.value = suite.Sample.CustomProse;
+    await proseInput.dispatchEvent(suite.Event.Input);
+    const directorInput = editorRoot.querySelector(suite.Selector.DirectorGuidanceInput);
+    directorInput.value = suite.Sample.CustomDirector;
+    await directorInput.dispatchEvent(suite.Event.Input);
+
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Prose);
+    const ceilingSelect = editorRoot.querySelector(suite.Selector.ContentCeilingSelect);
+    ceilingSelect.value = suite.Ceiling.FadeToBlack;
+    await ceilingSelect.dispatchEvent(suite.Event.Change);
+
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Protocol);
+    assert.equal(editorRoot.querySelector(suite.Selector.ProseGuidanceInput).value, suite.Sample.CustomProse);
+    assert.equal(editorRoot.querySelector(suite.Selector.DirectorGuidanceInput).value, suite.Sample.CustomDirector);
+
+    const badProseInput = editorRoot.querySelector(suite.Selector.ProseGuidanceInput);
+    badProseInput.value = `${suite.Sample.CustomProse}${suite.ControlChar}`;
+    await badProseInput.dispatchEvent(suite.Event.Input);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedPayloads.length, suite.Two);
+    assert.equal(
+      editorRoot.querySelector(suite.Selector.ProseGuidanceInput).getAttribute(suite.Attribute.Invalid),
+      suite.Attribute.True,
+    );
+
+    const restoredProse = editorRoot.querySelector(suite.Selector.ProseGuidanceInput);
+    restoredProse.value = suite.Sample.CustomProse;
+    await restoredProse.dispatchEvent(suite.Event.Input);
+
+    const resetClickPromise = editorRoot.querySelector(suite.Selector.ResetGuidanceBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(defaultLoadCalls, suite.One);
+    const pendingResetBtn = editorRoot.querySelector(suite.Selector.ResetGuidanceBtn);
+    assert.equal(pendingResetBtn.textContent, suite.Text.LoadingDefaults);
+    assert.equal(pendingResetBtn.disabled, true);
+
+    resetGate.resolve({ ...HarnessDefaults.Protocol, contentGuidance: suite.Sample.RefreshedGuidance });
+    await resetClickPromise;
+    assert.equal(
+      editorRoot.querySelector(suite.Selector.ProseGuidanceInput).value,
+      suite.Sample.RefreshedGuidance.prose.fade_to_black,
+    );
+    assert.equal(
+      editorRoot.querySelector(suite.Selector.DirectorGuidanceInput).value,
+      suite.Sample.RefreshedGuidance.director.fade_to_black,
+    );
+    assert.equal(
+      editorRoot.querySelector(suite.Selector.ProseGuidanceStatus).textContent,
+      suite.Text.UsingFadeToBlack,
+    );
+
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedPayloads.length, suite.Three);
+    assert.equal(savedPayloads[suite.Two].proseContentGuidance, null);
+    assert.equal(savedPayloads[suite.Two].directorContentGuidance, null);
+
+    editor.open({
+      campaign: {
+        ...baseCampaign,
+        contentCeiling: suite.Ceiling.Sensual,
+        proseContentGuidance: suite.Sample.DefaultGuidance.prose.explicit_nsfw,
+      },
+      loadProtocol: async () => ({ ...HarnessDefaults.Protocol, contentGuidance: suite.Sample.DefaultGuidance }),
+    });
+    await settleApp();
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Prose);
+    const l1CeilingSelect = editorRoot.querySelector(suite.Selector.ContentCeilingSelect);
+    l1CeilingSelect.value = suite.Ceiling.ExplicitNsfw;
+    await l1CeilingSelect.dispatchEvent(suite.Event.Change);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Protocol);
+    assert.equal(
+      editorRoot.querySelector(suite.Selector.ProseGuidanceStatus).textContent,
+      suite.Text.UsingExplicitNsfw,
+    );
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Prose);
+    const thirdCeilingSelect = editorRoot.querySelector(suite.Selector.ContentCeilingSelect);
+    thirdCeilingSelect.value = suite.Ceiling.FadeToBlack;
+    await thirdCeilingSelect.dispatchEvent(suite.Event.Change);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Protocol);
+    assert.equal(
+      editorRoot.querySelector(suite.Selector.ProseGuidanceInput).value,
+      suite.Sample.DefaultGuidance.prose.explicit_nsfw,
+    );
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Prose);
+    const backToExplicitSelect = editorRoot.querySelector(suite.Selector.ContentCeilingSelect);
+    backToExplicitSelect.value = suite.Ceiling.ExplicitNsfw;
+    await backToExplicitSelect.dispatchEvent(suite.Event.Change);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedPayloads.length, suite.Four);
+    assert.equal(savedPayloads[suite.Three].proseContentGuidance, null);
+
+    editor.open({
+      campaign: {
+        ...baseCampaign,
+        proseContentGuidance: suite.Sample.StoredProse,
+      },
+      loadProtocol: async () => ({ ...HarnessDefaults.Protocol, contentGuidance: suite.Sample.DefaultGuidance }),
+      loadDefaultProtocol: async () => HarnessDefaults.Protocol,
+    });
+    await settleApp();
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Protocol);
+    const blankableProse = editorRoot.querySelector(suite.Selector.ProseGuidanceInput);
+    blankableProse.value = suite.WhitespaceOnly;
+    await blankableProse.dispatchEvent(suite.Event.Input);
+    assert.equal(editor.hasUnsavedChanges(), true);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedPayloads.length, suite.Five);
+    assert.equal(savedPayloads[suite.Four].proseContentGuidance, null);
+
+    editor.open({
+      campaign: {
+        ...baseCampaign,
+        proseContentGuidance: suite.Sample.StoredProse,
+      },
+      loadProtocol: async () => ({ ...HarnessDefaults.Protocol, contentGuidance: suite.Sample.DefaultGuidance }),
+      loadDefaultProtocol: async () => HarnessDefaults.Protocol,
+    });
+    await settleApp();
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Protocol);
+    await editorRoot.querySelector(suite.Selector.ResetGuidanceBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(
+      editorRoot.querySelector(suite.Selector.ProseGuidanceInput).value,
+      suite.Sample.DefaultGuidance.prose.sensual,
+    );
+    assert.equal(
+      editorRoot.querySelector(suite.Selector.ProseGuidanceStatus).textContent,
+      suite.Text.UsingSensual,
+    );
+
+    editor.open({
+      campaign: baseCampaign,
+      loadProtocol: async () => HarnessDefaults.Protocol,
+    });
+    await settleApp();
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Protocol);
+    assert.equal(editorRoot.querySelector(suite.Selector.ProseGuidanceInput).value, suite.Empty);
+    assert.equal(editorRoot.querySelector(suite.Selector.ProseGuidanceStatus).textContent, suite.Text.UsingSensual);
+    editor.close();
+  });
+
+  it('closes editor and refreshes glossary on WorldsApp Save when worldDefault or worldDefaultExplicit changes, skips refresh on null, and shows danger banner on refresh error', async () => {
+    const suite = GuidanceDirectionUiSuite;
+    let failGlossaryRefresh = false;
+    let failCharactersRefresh = false;
+    const harness = createBrowserHarness({
+      /**
+       * @param {object} request
+       * @returns {{status: number, body: object} | null}
+       */
+      routeOverride: (request) => {
+        if (request.method === suite.Method.Get && request.path === suite.Route.CampOneGlossary && failGlossaryRefresh) {
+          return { status: suite.Status.ServerError, body: { error: suite.Sample.GlossaryFailureError } };
+        }
+        if (request.method === suite.Method.Get && request.path === suite.Route.CampOneCharacters && failCharactersRefresh) {
+          return { status: suite.Status.ServerError, body: { error: suite.Sample.CastRefreshFailureError } };
+        }
+        return null;
+      },
+    });
+    await harness.app.init();
+
+    const editorRoot = harness.shell.querySelector(CampaignEditorSelectors.View);
+    const countGlossaryGets = () => harness.requests.filter(
+      (request) => request.method === suite.Method.Get && request.path === suite.Route.CampOneGlossary,
+    ).length;
+
+    await harness.shell.querySelector(suite.Selector.EditCampaignBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => editorRoot.querySelector(suite.Selector.WorldDefaultSelect) !== null);
+    const glossaryBeforeSet = countGlossaryGets();
+    const worldSelect = editorRoot.querySelector(suite.Selector.WorldDefaultSelect);
+    worldSelect.value = suite.WorldDefaultModern;
+    await worldSelect.dispatchEvent(suite.Event.Change);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    await settleApp();
+    assert.equal(editorRoot.querySelector(suite.Selector.Form), null);
+    assert.equal(countGlossaryGets(), glossaryBeforeSet + suite.Two);
+
+    await harness.shell.querySelector(suite.Selector.EditCampaignBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => editorRoot.querySelector(suite.Selector.WorldDefaultExplicitInput) !== null);
+    const glossaryBeforeExplicit = countGlossaryGets();
+    const explicitBox = editorRoot.querySelector(suite.Selector.WorldDefaultExplicitInput);
+    explicitBox.checked = !explicitBox.checked;
+    await explicitBox.dispatchEvent(suite.Event.Change);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    await settleApp();
+    assert.equal(editorRoot.querySelector(suite.Selector.Form), null);
+    assert.equal(countGlossaryGets(), glossaryBeforeExplicit + suite.Two);
+
+    await harness.shell.querySelector(suite.Selector.EditCampaignBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => editorRoot.querySelector(suite.Selector.WorldDefaultSelect) !== null);
+    const glossaryBeforeClear = countGlossaryGets();
+    const clearSelect = editorRoot.querySelector(suite.Selector.WorldDefaultSelect);
+    clearSelect.value = suite.WorldDefaultNone;
+    await clearSelect.dispatchEvent(suite.Event.Change);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    await settleApp();
+    assert.equal(editorRoot.querySelector(suite.Selector.Form), null);
+    assert.equal(countGlossaryGets(), glossaryBeforeClear);
+
+    failGlossaryRefresh = true;
+    await harness.shell.querySelector(suite.Selector.EditCampaignBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => editorRoot.querySelector(suite.Selector.WorldDefaultSelect) !== null);
+    const errorSelect = editorRoot.querySelector(suite.Selector.WorldDefaultSelect);
+    errorSelect.value = suite.WorldDefaultModern;
+    await errorSelect.dispatchEvent(suite.Event.Change);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    await settleApp();
+    assert.equal(editorRoot.querySelector(suite.Selector.Form), null);
+    assert.ok(harness.shell.querySelector(suite.Selector.GlobalBanner).textContent.includes(suite.Sample.GlossaryFailureError));
+
+    failGlossaryRefresh = false;
+    failCharactersRefresh = true;
+    await harness.shell.querySelector(suite.Selector.EditCampaignBtn).dispatchEvent(suite.Event.Click);
+    await waitUntil(() => editorRoot.querySelector(suite.Selector.WorldDefaultExplicitInput) !== null);
+    const castFailExplicitBox = editorRoot.querySelector(suite.Selector.WorldDefaultExplicitInput);
+    castFailExplicitBox.checked = !castFailExplicitBox.checked;
+    await castFailExplicitBox.dispatchEvent(suite.Event.Change);
+    await editorRoot.querySelector(suite.Selector.Form).dispatchEvent(suite.Event.Submit);
+    await settleApp();
+    assert.equal(editorRoot.querySelector(suite.Selector.Form), null);
+    const globalBanner = harness.shell.querySelector(suite.Selector.GlobalBanner);
+    assert.ok(globalBanner.textContent.includes(suite.Sample.CastRefreshFailureError));
+    assert.equal(globalBanner.classList.contains(suite.Css.IsDanger), true);
+    assert.deepEqual(harness.unexpected, []);
   });
 });

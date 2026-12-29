@@ -416,6 +416,7 @@ export class BuilderDraftState {
   static FieldIds = Object.freeze({
     CampaignType: 'builder-campaign-type',
     ScenarioTitle: 'builder-scenario-title',
+    ScenarioWorldDirection: 'builder-scenario-world-direction',
     ScenarioProseSample: 'builder-scenario-prose-sample',
     VisualStylePreset: 'builder-visual-style-preset',
     VisualStyleAspect: 'builder-visual-aspect-ratio',
@@ -457,6 +458,7 @@ export class BuilderDraftState {
     Two: 2,
     DecimalRadix: 10,
     MaxTitleLength: 120,
+    MaxWorldDirectionLength: 2000,
     MaxProseSampleLength: 2000,
     MaxCustomStyleLength: VisualStylePresets.MaxCustomStyleChars,
     MaxHooksPerCampaign: 50,
@@ -574,6 +576,7 @@ export class BuilderDraftState {
       SingleLineForbiddenGlobal: /[\p{Cc}\p{Zl}\p{Zp}<>]+/gu,
       ForbiddenText: /[\p{Cc}<>]/u,
       ProseSampleForbidden: /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f<>]/,
+      WorldDirectionForbidden: /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/,
       NulChar: /\0/,
       SceneFactKeyForbidden: /[\p{Cc}<>:]/u,
       NameChar: CharacterCardSchema.AboutNameCharPattern,
@@ -594,6 +597,8 @@ export class BuilderDraftState {
       TitleInvalid: `Title must be at most ${BuilderDraftState.Limits.MaxTitleLength} characters without <, >, or control characters.`,
       ProseSampleLength: `Prose sample must be at most ${BuilderDraftState.Limits.MaxProseSampleLength} characters.`,
       ProseSampleChars: 'Prose sample must not contain <, >, NUL, or control characters.',
+      WorldDirectionLength: `World direction must be at most ${BuilderDraftState.Limits.MaxWorldDirectionLength} characters.`,
+      WorldDirectionChars: 'World direction must not contain NUL or control characters.',
       VisualStylePresetInvalid: 'Visual style preset is invalid.',
       VisualStyleAspectInvalid: 'Default scene aspect ratio is invalid.',
       VisualStyleCustomLength: `Custom visual style notes must be at most ${VisualStylePresets.MaxCustomStyleChars} characters.`,
@@ -717,6 +722,7 @@ export class BuilderDraftState {
         premise: cfg.Empty,
         secretPremise: cfg.Empty,
         styleNotes: cfg.Empty,
+        worldDirection: cfg.Empty,
         visualStyle: {
           stylePreset: VisualStylePresets.DefaultStylePreset,
           customStyle: cfg.Empty,
@@ -880,6 +886,7 @@ export class BuilderDraftState {
         premise: typeof src.premise === cfg.ValueType.String ? src.premise : cfg.Empty,
         secretPremise: typeof src.secretPremise === cfg.ValueType.String ? src.secretPremise : cfg.Empty,
         styleNotes: typeof src.styleNotes === cfg.ValueType.String ? src.styleNotes : cfg.Empty,
+        worldDirection: typeof src.worldDirection === cfg.ValueType.String ? src.worldDirection : cfg.Empty,
         visualStyle: { ...VisualStylePresets.normalizeVisualStyle(src.visualStyle) },
         replyLength: sets.ReplyLength.has(src.replyLength) ? src.replyLength : BuilderDraftState.ReplyLength.Detailed,
         prosePov: sets.ProsePov.has(src.prosePov) ? src.prosePov : BuilderDraftState.ProsePov.ThirdPerson,
@@ -1268,6 +1275,7 @@ export class BuilderDraftState {
       title: scenario.title.trim(),
       premise: scenario.premise,
       styleNotes: scenario.styleNotes,
+      worldDirection: scenario.worldDirection,
       hooks: scenario.hooks.map((hookItem) => hookItem.trim()).filter((hookItem) => hookItem.length > limits.Zero),
     };
     if (includeSecretPremise === true) {
@@ -1480,6 +1488,20 @@ export class BuilderDraftState {
         section: sec.Scenario,
         fieldId: ids.VisualStyleCustom,
         message: cfg.Errors.VisualStyleCustomLength,
+      });
+    }
+
+    if (cfg.Patterns.WorldDirectionForbidden.test(draft.scenario.worldDirection)) {
+      errors.push({
+        section: sec.Scenario,
+        fieldId: ids.ScenarioWorldDirection,
+        message: cfg.Errors.WorldDirectionChars,
+      });
+    } else if (Array.from(draft.scenario.worldDirection).length > limits.MaxWorldDirectionLength) {
+      errors.push({
+        section: sec.Scenario,
+        fieldId: ids.ScenarioWorldDirection,
+        message: cfg.Errors.WorldDirectionLength,
       });
     }
 
@@ -2066,6 +2088,7 @@ export class BuilderDraftState {
       premise: draft.scenario.premise,
       secretPremise: draft.scenario.secretPremise,
       styleNotes: draft.scenario.styleNotes,
+      worldDirection: draft.scenario.worldDirection,
       visualStyle: {
         stylePreset: normalizedVisualStyle.stylePreset,
         customStyle: normalizedVisualStyle.customStyle,

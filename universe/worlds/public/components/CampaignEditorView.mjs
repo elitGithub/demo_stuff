@@ -127,6 +127,38 @@ export class CampaignEditorView {
     new Set(CampaignEditorView.#ContentCeilingOptions.map((optionDef) => optionDef.value)),
   );
 
+  static #ContentCeilingLabels = Object.freeze(
+    Object.fromEntries(CampaignEditorView.#ContentCeilingOptions.map((optionDef) => [optionDef.value, optionDef.label])),
+  );
+
+  static #GuidanceKind = Object.freeze({
+    Prose: 'prose',
+    Director: 'director',
+  });
+
+  static #GuidanceFields = Object.freeze([
+    Object.freeze({
+      kind: CampaignEditorView.#GuidanceKind.Prose,
+      valueKey: 'proseContentGuidance',
+      customizedKey: 'proseGuidanceCustomized',
+      inputId: 'campaign-prose-content-guidance-input',
+      statusId: 'campaign-prose-content-guidance-status',
+      labelKey: 'ProseContentGuidanceLabel',
+      charsErrorKey: 'ProseContentGuidanceChars',
+      lengthErrorKey: 'ProseContentGuidanceLength',
+    }),
+    Object.freeze({
+      kind: CampaignEditorView.#GuidanceKind.Director,
+      valueKey: 'directorContentGuidance',
+      customizedKey: 'directorGuidanceCustomized',
+      inputId: 'campaign-director-content-guidance-input',
+      statusId: 'campaign-director-content-guidance-status',
+      labelKey: 'DirectorContentGuidanceLabel',
+      charsErrorKey: 'DirectorContentGuidanceChars',
+      lengthErrorKey: 'DirectorContentGuidanceLength',
+    }),
+  ]);
+
   static #AmbienceCadence = Object.freeze({
     Off: 'off',
     Occasional: 'occasional',
@@ -270,6 +302,7 @@ export class CampaignEditorView {
     'premise',
     'secretPremise',
     'styleNotes',
+    'worldDirection',
     'visualStylePreset',
     'visualStyleAspectRatio',
     'visualStyleCustom',
@@ -298,6 +331,8 @@ export class CampaignEditorView {
     ScribeInterval: 10,
     MaxForcedRelationLength: 200,
     MaxProseSampleLength: 2000,
+    MaxWorldDirectionLength: 2000,
+    MaxContentGuidanceLength: 2000,
     MaxVisualCustomStyleLength: VisualStylePresets.MaxCustomStyleChars,
     MaxPoolsPerCampaign: 32,
     MaxPoolLabelLength: 60,
@@ -321,6 +356,8 @@ export class CampaignEditorView {
     PremiseInput: 'campaign-premise-input',
     SecretPremiseInput: 'campaign-secret-premise-input',
     StyleInput: 'campaign-style-input',
+    WorldDirectionInput: 'campaign-world-direction-input',
+    WorldDirectionCounter: 'campaign-world-direction-counter',
     VisualStylePresetSelect: 'campaign-visual-style-preset-select',
     VisualStyleAspectSelect: 'campaign-visual-aspect-ratio-select',
     VisualStyleCustomInput: 'campaign-visual-custom-style-input',
@@ -342,6 +379,7 @@ export class CampaignEditorView {
     PlayerSelect: 'campaign-player-select',
     ResetRulesButton: 'campaign-reset-rules-btn',
     ResetStylesButton: 'campaign-reset-styles-btn',
+    ResetContentGuidanceButton: 'campaign-reset-content-guidance-btn',
     RuleGroupPrefix: 'campaign-rule-group-',
     RuleEnabledPrefix: 'campaign-rule-enabled-',
     RuleTextPrefix: 'campaign-rule-text-',
@@ -395,8 +433,10 @@ export class CampaignEditorView {
     FooterDanger: 'campaign-editor-footer-danger',
     FooterPrimary: 'campaign-editor-footer-primary',
     FieldGroup: 'field-group',
+    FieldLabelRow: 'template-field-label-row',
     FieldLabel: 'field-label',
     FieldControl: 'field-control',
+    CharCounter: 'template-char-counter',
     RequiredMarker: 'required-marker',
     FieldPair: 'campaign-field-pair',
     AlertDanger: 'inline-alert is-danger',
@@ -447,6 +487,9 @@ export class CampaignEditorView {
     SecretPremisePlaceholder: 'Private player setup, hidden backstory, or GM secrets NPCs do not know yet',
     StyleLabel: 'Style notes',
     StylePlaceholder: 'Tone, prose pacing, and style instructions',
+    WorldDirectionLabel: 'World direction (optional)',
+    WorldDirectionPlaceholder: 'Standing world-building norms for the AI, e.g. "Everyone initiates casually; keep everyday conversation natural during intimacy; beastkin speak haughtily"',
+    CounterSeparator: '/',
     VisualStylePresetLabel: 'Visual style preset',
     VisualStyleAspectLabel: 'Default scene aspect ratio',
     VisualStyleCustomLabel: 'Custom visual style notes',
@@ -480,11 +523,20 @@ export class CampaignEditorView {
     SceneStylesHeading: 'Scene styles',
     SceneStylesLoading: 'Loading scene styles...',
     SceneStylesLoadFailed: 'Scene styles could not be loaded: ',
+    ContentGuidanceHeading: 'Content guidance',
+    ContentGuidanceLoading: 'Loading content guidance...',
+    ContentGuidanceLoadFailed: 'Content guidance could not be loaded: ',
+    ProseContentGuidanceLabel: 'Prose content guidance',
+    DirectorContentGuidanceLabel: 'Director content guidance',
+    GuidanceDefaultPrefix: 'Using default for ',
+    GuidanceCustomOverride: 'Custom override',
     ResetRules: 'Reset rules to defaults',
     ResetStyles: 'Reset scene styles to defaults',
+    ResetContentGuidance: 'Reset content guidance to defaults',
     LoadingDefaults: 'Loading defaults...',
     ResetRulesFailed: 'Could not load default rules: ',
     ResetStylesFailed: 'Could not load default scene styles: ',
+    ResetContentGuidanceFailed: 'Could not load default content guidance: ',
     WorldDefaultLabel: 'World default',
     WorldDefaultExplicitLabel: 'Include explicit world defaults (consenting adults only)',
     WorldDefaultsLoading: 'Loading world defaults...',
@@ -544,6 +596,12 @@ export class CampaignEditorView {
     ForcedRelationChars: 'Forced encounter relation must not contain <, >, or control characters.',
     ProseSampleLength: `Prose sample must be at most ${CampaignEditorView.#Defaults.MaxProseSampleLength} characters.`,
     ProseSampleChars: 'Prose sample must not contain NUL or control characters.',
+    WorldDirectionLength: `World direction must be at most ${CampaignEditorView.#Defaults.MaxWorldDirectionLength} characters.`,
+    WorldDirectionChars: 'World direction must not contain NUL or control characters.',
+    ProseContentGuidanceLength: `Prose content guidance must be at most ${CampaignEditorView.#Defaults.MaxContentGuidanceLength} characters.`,
+    ProseContentGuidanceChars: 'Prose content guidance must not contain NUL or control characters.',
+    DirectorContentGuidanceLength: `Director content guidance must be at most ${CampaignEditorView.#Defaults.MaxContentGuidanceLength} characters.`,
+    DirectorContentGuidanceChars: 'Director content guidance must not contain NUL or control characters.',
     VisualStyleCustomLength: `Custom visual style notes must be at most ${VisualStylePresets.MaxCustomStyleChars} characters.`,
     VisualStyleCustomNul: 'Custom visual style notes must not contain NUL characters.',
     PoolsTooMany: `At most ${CampaignEditorView.#Defaults.MaxPoolsPerCampaign} street life place types are allowed.`,
@@ -578,6 +636,8 @@ export class CampaignEditorView {
     ResetRulesError: 'resetRulesError',
     ResettingStyles: 'resettingStyles',
     ResetStylesError: 'resetStylesError',
+    ResettingContentGuidance: 'resettingContentGuidance',
+    ResetContentGuidanceError: 'resetContentGuidanceError',
   });
   static #Tag = Object.freeze({
     Form: 'form',
@@ -770,6 +830,14 @@ export class CampaignEditorView {
           return true;
         }
       }
+      if (
+        CampaignEditorView.#effectiveContentGuidance(state, CampaignEditorView.#GuidanceKind.Prose)
+          !== state.storedProseContentGuidance ||
+        CampaignEditorView.#effectiveContentGuidance(state, CampaignEditorView.#GuidanceKind.Director)
+          !== state.storedDirectorContentGuidance
+      ) {
+        return true;
+      }
     }
     if (state.hooks !== null) {
       if (state.hooks.addOpen && state.hooks.addText.trim().length > CampaignEditorView.#ZeroLength) {
@@ -833,7 +901,7 @@ export class CampaignEditorView {
   }
 
   /**
-   * @param {{campaign: object, settings?: object | null, characters?: Array<object>, loadProtocol: () => Promise<{groups: Array<object>, sceneStyles: Record<string, string>, timeRollOdds?: number}>, loadDefaultProtocol?: (() => Promise<{groups: Array<object>, sceneStyles: Record<string, string>, timeRollOdds?: number}>) | null, loadWorldDefaults?: (() => Promise<{sets: Array<object>}>) | null}} [options]
+   * @param {{campaign: object, settings?: object | null, characters?: Array<object>, loadProtocol: () => Promise<{groups: Array<object>, sceneStyles: Record<string, string>, contentGuidance?: object, timeRollOdds?: number}>, loadDefaultProtocol?: (() => Promise<{groups: Array<object>, sceneStyles: Record<string, string>, contentGuidance?: object, timeRollOdds?: number}>) | null, loadWorldDefaults?: (() => Promise<{sets: Array<object>}>) | null}} [options]
    * @returns {void}
    * @throws {TypeError}
    */
@@ -879,6 +947,14 @@ export class CampaignEditorView {
     const storedWorldDefault = campaign.worldDefault ?? CampaignEditorView.#Empty;
     const storedWorldDefaultExplicit = storedWorldDefault !== CampaignEditorView.#Empty
       && Boolean(campaign.worldDefaultExplicit);
+    const storedProseContentGuidance = typeof campaign.proseContentGuidance === CampaignEditorView.#ValueType.String
+      && campaign.proseContentGuidance.trim().length > CampaignEditorView.#ZeroLength
+      ? campaign.proseContentGuidance
+      : null;
+    const storedDirectorContentGuidance = typeof campaign.directorContentGuidance === CampaignEditorView.#ValueType.String
+      && campaign.directorContentGuidance.trim().length > CampaignEditorView.#ZeroLength
+      ? campaign.directorContentGuidance
+      : null;
     const initialPools = CampaignEditorView.#poolsToDraft(campaign.streetLifePools);
     const initialValues = {
       campaignType,
@@ -886,6 +962,11 @@ export class CampaignEditorView {
       premise: String(campaign.premise ?? CampaignEditorView.#Empty),
       secretPremise: String(campaign.secretPremise ?? CampaignEditorView.#Empty),
       styleNotes: String(campaign.styleNotes ?? CampaignEditorView.#Empty),
+      worldDirection: typeof campaign.worldDirection === CampaignEditorView.#ValueType.String
+        ? campaign.worldDirection
+        : CampaignEditorView.#Empty,
+      proseContentGuidance: storedProseContentGuidance ?? CampaignEditorView.#Empty,
+      directorContentGuidance: storedDirectorContentGuidance ?? CampaignEditorView.#Empty,
       visualStylePreset: initialVisualStyle.stylePreset,
       visualStyleAspectRatio: initialVisualStyle.aspectRatio,
       visualStyleCustom: initialVisualStyle.customStyle,
@@ -960,6 +1041,11 @@ export class CampaignEditorView {
       loadedRulesById: new Map(),
       groups: [],
       styleEntries: [],
+      defaultContentGuidance: null,
+      storedProseContentGuidance,
+      storedDirectorContentGuidance,
+      proseGuidanceCustomized: storedProseContentGuidance !== null,
+      directorGuidanceCustomized: storedDirectorContentGuidance !== null,
       openGroups: new Set(),
       ruleErrors: new Set(),
       busy: false,
@@ -967,6 +1053,8 @@ export class CampaignEditorView {
       resetRulesError: CampaignEditorView.#Empty,
       resettingStyles: false,
       resetStylesError: CampaignEditorView.#Empty,
+      resettingContentGuidance: false,
+      resetContentGuidanceError: CampaignEditorView.#Empty,
       hooks: this.#loadHooks !== null
         ? GlossaryTab.createEmptyHooksState({ loading: true })
         : null,
@@ -1063,6 +1151,21 @@ export class CampaignEditorView {
           loaded: protocol.sceneStyles[option.value],
           text: protocol.sceneStyles[option.value],
         }));
+        state.defaultContentGuidance = protocol.contentGuidance !== undefined && protocol.contentGuidance !== null
+          ? protocol.contentGuidance
+          : null;
+        for (const fieldDef of CampaignEditorView.#GuidanceFields) {
+          if (!state[fieldDef.customizedKey]) {
+            const seededDefault = CampaignEditorView.#defaultGuidanceFor(
+              state.defaultContentGuidance,
+              fieldDef.kind,
+              state.values.contentCeiling,
+            );
+            if (seededDefault !== null) {
+              state.values[fieldDef.valueKey] = seededDefault;
+            }
+          }
+        }
         state.protocolPhase = CampaignEditorView.#ProtocolPhase.Loaded;
         this.#renderKeepingFocus();
       },
@@ -1170,7 +1273,12 @@ export class CampaignEditorView {
       state.hooks.editSaving ||
       state.hooks.busyHookId !== null
     );
-    return state.busy || state.resettingRules || state.resettingStyles || state.copyingDefaults || hooksBusy;
+    return state.busy
+      || state.resettingRules
+      || state.resettingStyles
+      || state.resettingContentGuidance
+      || state.copyingDefaults
+      || hooksBusy;
   }
 
   /**
@@ -1390,6 +1498,36 @@ export class CampaignEditorView {
         this.#syncDirtyIndicator();
       });
       sectionHost.append(this.#createField(CampaignEditorView.#Text.StyleLabel, styleInput));
+
+      const worldDirectionGroup = this.#documentRef.createElement(CampaignEditorView.#Tag.Div);
+      worldDirectionGroup.className = CampaignEditorView.#Css.FieldGroup;
+      const worldDirectionLabelRow = this.#documentRef.createElement(CampaignEditorView.#Tag.Div);
+      worldDirectionLabelRow.className = CampaignEditorView.#Css.FieldLabelRow;
+      const worldDirectionLabel = this.#documentRef.createElement(CampaignEditorView.#Tag.Label);
+      worldDirectionLabel.className = CampaignEditorView.#Css.FieldLabel;
+      worldDirectionLabel.setAttribute(CampaignEditorView.#Aria.For, CampaignEditorView.#Ids.WorldDirectionInput);
+      worldDirectionLabel.textContent = CampaignEditorView.#Text.WorldDirectionLabel;
+      const worldDirectionCounter = this.#documentRef.createElement(CampaignEditorView.#Tag.Span);
+      worldDirectionCounter.id = CampaignEditorView.#Ids.WorldDirectionCounter;
+      worldDirectionCounter.className = CampaignEditorView.#Css.CharCounter;
+      worldDirectionCounter.textContent = `${Array.from(state.values.worldDirection).length}${CampaignEditorView.#Text.CounterSeparator}${CampaignEditorView.#Defaults.MaxWorldDirectionLength}`;
+      worldDirectionLabelRow.append(worldDirectionLabel, worldDirectionCounter);
+
+      const worldDirectionInput = this.#documentRef.createElement(CampaignEditorView.#Tag.Textarea);
+      worldDirectionInput.id = CampaignEditorView.#Ids.WorldDirectionInput;
+      worldDirectionInput.className = CampaignEditorView.#Css.FieldControl;
+      worldDirectionInput.rows = CampaignEditorView.#Defaults.TitleRows;
+      worldDirectionInput.maxLength = CampaignEditorView.#Defaults.MaxWorldDirectionLength;
+      worldDirectionInput.value = state.values.worldDirection;
+      worldDirectionInput.disabled = isBusy;
+      worldDirectionInput.placeholder = CampaignEditorView.#Text.WorldDirectionPlaceholder;
+      worldDirectionInput.addEventListener(CampaignEditorView.#Event.Input, () => {
+        state.values.worldDirection = worldDirectionInput.value;
+        worldDirectionCounter.textContent = `${Array.from(worldDirectionInput.value).length}${CampaignEditorView.#Text.CounterSeparator}${CampaignEditorView.#Defaults.MaxWorldDirectionLength}`;
+        this.#syncDirtyIndicator();
+      });
+      worldDirectionGroup.append(worldDirectionLabelRow, worldDirectionInput);
+      sectionHost.append(worldDirectionGroup);
 
       if (state.loadWorldDefaults !== null) {
         if (state.worldDefaultPhase !== CampaignEditorView.#ProtocolPhase.Loaded) {
@@ -1631,6 +1769,18 @@ export class CampaignEditorView {
              */
             onChange: (nextValue) => {
               state.values.contentCeiling = nextValue;
+              for (const fieldDef of CampaignEditorView.#GuidanceFields) {
+                if (!state[fieldDef.customizedKey]) {
+                  const nextDefault = CampaignEditorView.#defaultGuidanceFor(
+                    state.defaultContentGuidance,
+                    fieldDef.kind,
+                    nextValue,
+                  );
+                  if (nextDefault !== null) {
+                    state.values[fieldDef.valueKey] = nextDefault;
+                  }
+                }
+              }
               let didSwapPools = false;
               if (!state.worldDefaultExplicitManual && state.values.worldDefault !== CampaignEditorView.#Empty) {
                 const previousExplicit = state.values.worldDefaultExplicit;
@@ -2322,6 +2472,98 @@ export class CampaignEditorView {
           }
         },
       }));
+
+      sectionHost.append(this.#createProtocolSection(state, {
+        headingText: CampaignEditorView.#Text.ContentGuidanceHeading,
+        loadingText: CampaignEditorView.#Text.ContentGuidanceLoading,
+        failedText: CampaignEditorView.#Text.ContentGuidanceLoadFailed,
+        headerAction: canResetProtocol
+          ? this.#createResetButton({
+            id: CampaignEditorView.#Ids.ResetContentGuidanceButton,
+            label: CampaignEditorView.#Text.ResetContentGuidance,
+            loading: state.resettingContentGuidance,
+            disabled: isBusy,
+            /**
+             * @returns {void}
+             */
+            onClick: () => {
+              void this.#runProtocolReset(state, {
+                flagKey: CampaignEditorView.#StateKey.ResettingContentGuidance,
+                errorKey: CampaignEditorView.#StateKey.ResetContentGuidanceError,
+                returnFocusId: CampaignEditorView.#Ids.ResetContentGuidanceButton,
+                /**
+                 * @param {{contentGuidance?: object}} defaults
+                 * @returns {void}
+                 */
+                onLoaded: (defaults) => {
+                  if (defaults.contentGuidance !== undefined && defaults.contentGuidance !== null) {
+                    state.defaultContentGuidance = defaults.contentGuidance;
+                  }
+                  for (const fieldDef of CampaignEditorView.#GuidanceFields) {
+                    state.values[fieldDef.valueKey] = CampaignEditorView.#defaultGuidanceFor(
+                      state.defaultContentGuidance,
+                      fieldDef.kind,
+                      state.values.contentCeiling,
+                    ) ?? CampaignEditorView.#Empty;
+                    state[fieldDef.customizedKey] = false;
+                  }
+                },
+              });
+            },
+          })
+          : null,
+        resetErrorText: state.resetContentGuidanceError.length > CampaignEditorView.#ZeroLength
+          ? `${CampaignEditorView.#Text.ResetContentGuidanceFailed}${state.resetContentGuidanceError}`
+          : CampaignEditorView.#Empty,
+        /**
+         * @returns {void}
+         */
+        onDismissResetError: () => {
+          state.resetContentGuidanceError = CampaignEditorView.#Empty;
+          this.#renderKeepingFocus();
+        },
+        /**
+         * @param {HTMLElement} section
+         * @returns {void}
+         */
+        appendLoaded: (section) => {
+          const ceilingLabel = CampaignEditorView.#ContentCeilingLabels[state.values.contentCeiling];
+          const defaultStatusText = `${CampaignEditorView.#Text.GuidanceDefaultPrefix}${ceilingLabel}`;
+          for (const fieldDef of CampaignEditorView.#GuidanceFields) {
+            const guidanceTextarea = this.#documentRef.createElement(CampaignEditorView.#Tag.Textarea);
+            guidanceTextarea.id = fieldDef.inputId;
+            guidanceTextarea.className = CampaignEditorView.#Css.FieldControl;
+            guidanceTextarea.rows = CampaignEditorView.#Defaults.RuleTextRows;
+            guidanceTextarea.maxLength = CampaignEditorView.#Defaults.MaxContentGuidanceLength;
+            guidanceTextarea.value = state.values[fieldDef.valueKey];
+            guidanceTextarea.disabled = isBusy;
+            const statusHint = this.#createHintLine(
+              CampaignEditorView.#effectiveContentGuidance(state, fieldDef.kind) !== null
+                ? CampaignEditorView.#Text.GuidanceCustomOverride
+                : defaultStatusText,
+            );
+            statusHint.id = fieldDef.statusId;
+            guidanceTextarea.addEventListener(CampaignEditorView.#Event.Input, () => {
+              state.values[fieldDef.valueKey] = guidanceTextarea.value;
+              const trimmed = guidanceTextarea.value.trim();
+              const currentDefault = CampaignEditorView.#defaultGuidanceFor(
+                state.defaultContentGuidance,
+                fieldDef.kind,
+                state.values.contentCeiling,
+              );
+              const isCustomized = trimmed.length > CampaignEditorView.#ZeroLength && trimmed !== currentDefault;
+              state[fieldDef.customizedKey] = isCustomized;
+              statusHint.textContent = isCustomized
+                ? CampaignEditorView.#Text.GuidanceCustomOverride
+                : defaultStatusText;
+              this.#syncDirtyIndicator();
+            });
+            const fieldGroup = this.#createField(CampaignEditorView.#Text[fieldDef.labelKey], guidanceTextarea);
+            fieldGroup.append(statusHint);
+            section.append(fieldGroup);
+          }
+        },
+      }));
     } else if (state.activeSection === CampaignEditorView.Section.Hooks && state.hooks !== null) {
       const campaignId = state.campaign.id;
       const hooksSection = GlossaryTab.buildStoryHooksSection({
@@ -2438,6 +2680,25 @@ export class CampaignEditorView {
           CampaignEditorView.Section.Basics,
           CampaignEditorView.#Ids.TitleInput,
           CampaignEditorView.#Errors.TitleRequired,
+        );
+        return;
+      }
+
+      if (CampaignEditorView.#ProseSampleForbiddenPattern.test(state.values.worldDirection)) {
+        this.#failValidation(
+          state,
+          CampaignEditorView.Section.Basics,
+          CampaignEditorView.#Ids.WorldDirectionInput,
+          CampaignEditorView.#Errors.WorldDirectionChars,
+        );
+        return;
+      }
+      if (Array.from(state.values.worldDirection).length > CampaignEditorView.#Defaults.MaxWorldDirectionLength) {
+        this.#failValidation(
+          state,
+          CampaignEditorView.Section.Basics,
+          CampaignEditorView.#Ids.WorldDirectionInput,
+          CampaignEditorView.#Errors.WorldDirectionLength,
         );
         return;
       }
@@ -2697,6 +2958,30 @@ export class CampaignEditorView {
         return;
       }
 
+      if (state.protocolPhase === CampaignEditorView.#ProtocolPhase.Loaded) {
+        for (const fieldDef of CampaignEditorView.#GuidanceFields) {
+          const guidanceText = state.values[fieldDef.valueKey];
+          if (CampaignEditorView.#ProseSampleForbiddenPattern.test(guidanceText)) {
+            this.#failValidation(
+              state,
+              CampaignEditorView.Section.Protocol,
+              fieldDef.inputId,
+              CampaignEditorView.#Errors[fieldDef.charsErrorKey],
+            );
+            return;
+          }
+          if (Array.from(guidanceText).length > CampaignEditorView.#Defaults.MaxContentGuidanceLength) {
+            this.#failValidation(
+              state,
+              CampaignEditorView.Section.Protocol,
+              fieldDef.inputId,
+              CampaignEditorView.#Errors[fieldDef.lengthErrorKey],
+            );
+            return;
+          }
+        }
+      }
+
       const payload = {
         title: trimmedTitle,
         premise: state.values.premise,
@@ -2721,6 +3006,9 @@ export class CampaignEditorView {
         scribeInterval,
         streetLifePools: parsedPools,
       };
+      if (state.values.worldDirection !== state.baseline.values.worldDirection) {
+        payload.worldDirection = state.values.worldDirection;
+      }
       if (!isSolo) {
         if (state.values.brainAutoApply === CampaignEditorView.#BrainAutoApplyMode.Auto) {
           payload.brainAutoApply = true;
@@ -2784,6 +3072,20 @@ export class CampaignEditorView {
         if (changedStyles.length > CampaignEditorView.#ZeroLength) {
           payload.sceneStyles = Object.fromEntries(changedStyles);
         }
+        const nextProseGuidance = CampaignEditorView.#effectiveContentGuidance(
+          state,
+          CampaignEditorView.#GuidanceKind.Prose,
+        );
+        if (nextProseGuidance !== state.storedProseContentGuidance) {
+          payload.proseContentGuidance = nextProseGuidance;
+        }
+        const nextDirectorGuidance = CampaignEditorView.#effectiveContentGuidance(
+          state,
+          CampaignEditorView.#GuidanceKind.Director,
+        );
+        if (nextDirectorGuidance !== state.storedDirectorContentGuidance) {
+          payload.directorContentGuidance = nextDirectorGuidance;
+        }
       }
 
       state.busy = true;
@@ -2809,6 +3111,55 @@ export class CampaignEditorView {
     if (initialFocus && !isBusy && titleInputRef !== null && typeof titleInputRef.focus === CampaignEditorView.#ValueType.Function) {
       titleInputRef.focus();
     }
+  }
+
+  /**
+   * @param {object | null} defaultContentGuidance
+   * @param {string} kind
+   * @param {string} ceiling
+   * @returns {string | null}
+   */
+  static #defaultGuidanceFor(defaultContentGuidance, kind, ceiling) {
+    if (defaultContentGuidance === null || typeof defaultContentGuidance !== CampaignEditorView.#ValueType.Object) {
+      return null;
+    }
+    const bucket = defaultContentGuidance[kind];
+    if (bucket === null || typeof bucket !== CampaignEditorView.#ValueType.Object) {
+      return null;
+    }
+    const text = bucket[ceiling];
+    return typeof text === CampaignEditorView.#ValueType.String ? text : null;
+  }
+
+  /**
+   * @param {object} state
+   * @param {string} kind
+   * @returns {string | null}
+   */
+  static #effectiveContentGuidance(state, kind) {
+    const isProse = kind === CampaignEditorView.#GuidanceKind.Prose;
+    const storedValue = isProse
+      ? state.storedProseContentGuidance
+      : state.storedDirectorContentGuidance;
+    if (state.protocolPhase !== CampaignEditorView.#ProtocolPhase.Loaded) {
+      return storedValue;
+    }
+    const rawValue = isProse
+      ? state.values.proseContentGuidance
+      : state.values.directorContentGuidance;
+    const trimmed = rawValue.trim();
+    if (trimmed.length === CampaignEditorView.#ZeroLength) {
+      return null;
+    }
+    const defaultText = CampaignEditorView.#defaultGuidanceFor(
+      state.defaultContentGuidance,
+      kind,
+      state.values.contentCeiling,
+    );
+    if (defaultText !== null && trimmed === defaultText) {
+      return null;
+    }
+    return trimmed;
   }
 
   /**

@@ -1,6 +1,7 @@
   import fs from 'node:fs';
 import { WorldsConfig } from '../config.mjs';
 import { CampaignTypeProfile } from '../engine/CampaignTypeProfile.mjs';
+import { ContentGuidance } from '../engine/ContentGuidance.mjs';
 import { FlashbackDraft } from '../engine/FlashbackDraft.mjs';
 import { PlayerMessageReader } from '../engine/PlayerMessageReader.mjs';
 import { PlayerBeatKind } from '../engine/enums/PlayerBeatKind.mjs';
@@ -315,6 +316,9 @@ export class Router {
       'premise',
       'secretPremise',
       'styleNotes',
+      SqliteStore.Settings.WorldDirectionKey,
+      SqliteStore.Settings.ProseContentGuidanceKey,
+      SqliteStore.Settings.DirectorContentGuidanceKey,
       'replyLength',
       'prosePov',
       'proseTense',
@@ -1956,6 +1960,7 @@ export class Router {
           groups: RuleGroups.group(this.#ruleDefaults.list()),
           sceneStyles: this.#store.getSettings().sceneStyles,
           timeRollOdds: this.#ruleDefaults.timeRollOdds(),
+          contentGuidance: ContentGuidance.defaultRulesMap(),
         });
         return;
       }
@@ -2409,7 +2414,9 @@ export class Router {
                 body[Router.#Solo.Field.EncounterConfig] !== undefined ||
                 body[Router.#Solo.Field.EncounterNpcPresence] !== undefined ||
                 body[SqliteStore.Settings.StreetLifePoolsKey] !== undefined ||
-                body[SqliteStore.Settings.AmbienceCadenceKey] !== undefined
+                body[SqliteStore.Settings.AmbienceCadenceKey] !== undefined ||
+                body[SqliteStore.Settings.WorldDefaultKey] !== undefined ||
+                body[SqliteStore.Settings.WorldDefaultExplicitKey] !== undefined
               ) {
                 this.#requireIdleCampaign(campaignId);
               }
@@ -4887,6 +4894,7 @@ export class Router {
             groups: RuleGroups.group(this.#store.listCampaignRules(campaignId)),
             sceneStyles: this.#store.getCampaignSceneStyles(campaignId),
             customizedStyles: this.#store.listCampaignCustomizedSceneStyles(campaignId),
+            contentGuidance: ContentGuidance.defaultRulesMap(),
           });
           return;
         }
@@ -6958,7 +6966,7 @@ export class Router {
 
   /**
    * @param {object} campaign
-   * @returns {{scenario: {title: string, premise: string, styleNotes: string}, player: object | null, cast: Array<object>}}
+   * @returns {{scenario: {title: string, premise: string, styleNotes: string, worldDirection: string}, player: object | null, cast: Array<object>}}
    */
   #loadCampaignGeneratorContext(campaign) {
     const activeCharacters = this.#scribeService
@@ -6978,6 +6986,7 @@ export class Router {
         title: campaign.title,
         premise: campaign.premise,
         styleNotes: campaign.styleNotes,
+        worldDirection: campaign.worldDirection,
       },
       player,
       cast,

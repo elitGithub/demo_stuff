@@ -22,7 +22,7 @@ const Fixture = Object.freeze({
   TempPrefix: 'worlds-builder-drafts-store-test-',
   FreshDbName: 'fresh-v16.sqlite',
   UpgradeDbName: 'upgrade-v15.sqlite',
-  ExpectedLatestVersion: 32,
+  ExpectedLatestVersion: 33,
   VersionSixteen: 16,
   Zero: 0,
   One: 1,
@@ -1645,5 +1645,89 @@ describe('createCampaignFromWizard ruleToggles, template avatar copy & atomic dr
         TypeError,
       );
     }
+  });
+
+  it('persists and validates scenario.worldDirection while allowing angle brackets and newlines', () => {
+    const directionFixture = Object.freeze({
+      Title: 'World Direction Draft',
+      DuplicateTitle: 'World Direction Draft Copy',
+      ValidDirection: 'Keep <style>explicit</style> beats blunt.\nNPCs initiate directly.',
+      UpdatedDirection: 'Rainy docks; <narrator> stays spare and unsentimental.',
+      AstralChar: '\u{10400}',
+      MaxLength: 2000,
+      OverflowLength: 2001,
+      ControlCharValue: 'Bad\u0007bell',
+      LoneSurrogateValue: 'Bad\uD800surrogate',
+      NotAStringValue: 123,
+    });
+    const empty = BuilderDraft.emptyDraft();
+    const maxDirection = directionFixture.AstralChar.repeat(directionFixture.MaxLength);
+    const validated = BuilderDraft.validateInput({
+      title: directionFixture.Title,
+      draft: {
+        ...empty,
+        scenario: { worldDirection: maxDirection },
+      },
+    });
+    assert.equal(validated.draft.scenario.worldDirection, maxDirection);
+
+    const store = new SqliteStore(Fixture.MemoryDb);
+    try {
+      const saved = store.createBuilderDraft({
+        title: directionFixture.Title,
+        draft: {
+          ...empty,
+          scenario: { worldDirection: directionFixture.ValidDirection },
+        },
+      });
+      assert.equal(saved.draft.scenario.worldDirection, directionFixture.ValidDirection);
+
+      const loaded = store.getBuilderDraft(saved.id);
+      assert.equal(loaded.draft.scenario.worldDirection, directionFixture.ValidDirection);
+
+      const updated = store.updateBuilderDraft(saved.id, {
+        draft: {
+          ...loaded.draft,
+          scenario: { worldDirection: directionFixture.UpdatedDirection },
+        },
+      });
+      assert.equal(updated.draft.scenario.worldDirection, directionFixture.UpdatedDirection);
+
+      const duplicated = store.duplicateBuilderDraft(saved.id, {
+        title: directionFixture.DuplicateTitle,
+      });
+      assert.equal(duplicated.draft.scenario.worldDirection, directionFixture.UpdatedDirection);
+    } finally {
+      store.close();
+    }
+
+    assert.throws(
+      () => BuilderDraft.validateInput({
+        draft: { scenario: { worldDirection: directionFixture.NotAStringValue } },
+      }, { partial: true }),
+      TypeError,
+    );
+    assert.throws(
+      () => BuilderDraft.validateInput({
+        draft: { scenario: { worldDirection: directionFixture.ControlCharValue } },
+      }, { partial: true }),
+      RangeError,
+    );
+    assert.throws(
+      () => BuilderDraft.validateInput({
+        draft: { scenario: { worldDirection: directionFixture.LoneSurrogateValue } },
+      }, { partial: true }),
+      RangeError,
+    );
+    assert.throws(
+      () => BuilderDraft.validateInput({
+        draft: {
+          scenario: {
+            worldDirection: directionFixture.AstralChar.repeat(directionFixture.OverflowLength),
+          },
+        },
+      }, { partial: true }),
+      RangeError,
+    );
   });
 });

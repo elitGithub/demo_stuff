@@ -20,7 +20,7 @@ import { SceneStyle } from './enums/SceneStyle.mjs';
 import { WorldStateVisibility } from './enums/WorldStateVisibility.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 32;
+  static Latest = 33;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
@@ -929,6 +929,15 @@ export class SchemaUpgrades {
       relationships_restructured_at, world_default, `,
     CampaignsV32SelectSuffixSql: `, ambience_cadence, street_life_pools_json, created_at, updated_at FROM campaigns`,
     RenameCampaignsV32Sql: 'ALTER TABLE campaigns_v32 RENAME TO campaigns',
+    WorldDirectionColumn: 'world_direction',
+    ProseContentGuidanceColumn: 'prose_content_guidance',
+    DirectorContentGuidanceColumn: 'director_content_guidance',
+    AddWorldDirectionSql: "ALTER TABLE campaigns ADD COLUMN world_direction TEXT NOT NULL DEFAULT ''",
+    AddProseContentGuidanceSql: 'ALTER TABLE campaigns ADD COLUMN prose_content_guidance TEXT',
+    AddDirectorContentGuidanceSql: 'ALTER TABLE campaigns ADD COLUMN director_content_guidance TEXT',
+    SelectAllCampaignStylesWithCustomizedSql: 'SELECT campaign_id, style, text, customized FROM campaign_scene_styles',
+    UpdateCampaignStyleWithTimestampSql:
+      'UPDATE campaign_scene_styles SET text = ?, customized = ?, updated_at = ? WHERE campaign_id = ? AND style = ?',
   });
 
   static steps = Object.freeze([
@@ -2609,6 +2618,56 @@ export class SchemaUpgrades {
         db.exec(settings.DropOldCampaignsSql);
         db.exec(settings.RenameCampaignsV32Sql);
         db.exec(settings.CreateCampaignsUpdatedAtIndexSql);
+      },
+    }),
+    Object.freeze({
+      version: 33,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
+        if (SchemaUpgrades.hasTable(db, settings.CampaignsTable)) {
+          if (!SchemaUpgrades.hasColumn(db, settings.CampaignsTable, settings.WorldDirectionColumn)) {
+            db.exec(settings.AddWorldDirectionSql);
+          }
+          if (!SchemaUpgrades.hasColumn(db, settings.CampaignsTable, settings.ProseContentGuidanceColumn)) {
+            db.exec(settings.AddProseContentGuidanceSql);
+          }
+          if (!SchemaUpgrades.hasColumn(db, settings.CampaignsTable, settings.DirectorContentGuidanceColumn)) {
+            db.exec(settings.AddDirectorContentGuidanceSql);
+          }
+        }
+        if (SchemaUpgrades.hasTable(db, settings.CampaignSceneStylesTable)) {
+          const rows = db.prepare(settings.SelectAllCampaignStylesWithCustomizedSql).all();
+          const updateStyleStmt = db.prepare(settings.UpdateCampaignStyleWithTimestampSql);
+          const now = new Date().toISOString();
+          for (const row of rows) {
+            if (!Object.hasOwn(SceneStyle.Defaults, row.style)) {
+              continue;
+            }
+            const customizedFlag = Number(row.customized);
+            const isUncustomizedOrStock =
+              customizedFlag === CampaignProtocolCopy.Settings.DisabledFlag ||
+              SceneStyle.isStockDefaultText(row.style, row.text);
+            if (!isUncustomizedOrStock) {
+              continue;
+            }
+            const targetText = SceneStyle.Defaults[row.style];
+            if (row.text !== targetText || customizedFlag !== CampaignProtocolCopy.Settings.DisabledFlag) {
+              updateStyleStmt.run(
+                targetText,
+                CampaignProtocolCopy.Settings.DisabledFlag,
+                now,
+                row.campaign_id,
+                row.style,
+              );
+            }
+          }
+        }
       },
     }),
   ]);

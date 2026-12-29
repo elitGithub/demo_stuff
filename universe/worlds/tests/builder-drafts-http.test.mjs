@@ -862,4 +862,56 @@ describe('WorldsApi builder draft URL encoding & query parameter helpers', () =>
       url: `${BuilderDraftsHttpSuite.BasePath}${BuilderDraftsHttpSuite.Slash}${BuilderDraftsHttpSuite.EncodedIdExpected}${BuilderDraftsHttpSuite.DuplicateSuffix}`,
     });
   });
+
+  it('round-trips draft.scenario.worldDirection over HTTP and rejects invalid values with 400', async (testContext) => {
+    const suite = Object.freeze({
+      Title: 'HTTP World Direction Draft',
+      DirectionInitial: 'NPCs are candid.\nUse <style>explicit</style> cues freely.',
+      DirectionUpdated: 'Spare rain-soaked tone with <direction> tags allowed.',
+      ControlCharValue: 'Bad\u0007bell',
+      OverflowChar: 'x',
+      OverflowLength: 2001,
+      NotAStringValue: 99,
+    });
+    const { started, api } = await createTestHarness(testContext);
+    const created = await api.createBuilderDraft({
+      title: suite.Title,
+      draft: {
+        ...BuilderDraft.emptyDraft(),
+        scenario: { worldDirection: suite.DirectionInitial },
+      },
+    });
+    assert.equal(created.draft.draft.scenario.worldDirection, suite.DirectionInitial);
+
+    const patched = await api.updateBuilderDraft(created.draft.id, {
+      draft: {
+        ...created.draft.draft,
+        scenario: { worldDirection: suite.DirectionUpdated },
+      },
+    });
+    assert.equal(patched.draft.draft.scenario.worldDirection, suite.DirectionUpdated);
+
+    const invalidDirections = [
+      suite.ControlCharValue,
+      suite.OverflowChar.repeat(suite.OverflowLength),
+      suite.NotAStringValue,
+    ];
+    for (const badDirection of invalidDirections) {
+      const badRes = await sendHttp(
+        started.port,
+        started.csrfToken,
+        `${BuilderDraftsHttpSuite.BasePath}${BuilderDraftsHttpSuite.Slash}${created.draft.id}`,
+        {
+          method: BuilderDraftsHttpSuite.MethodPatch,
+          body: {
+            draft: {
+              ...patched.draft.draft,
+              scenario: { worldDirection: badDirection },
+            },
+          },
+        },
+      );
+      assert.equal(badRes.status, BuilderDraftsHttpSuite.StatusBadRequest);
+    }
+  });
 });

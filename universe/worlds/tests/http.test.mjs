@@ -12,6 +12,7 @@ import { BrainRoundRequest } from '../src/brain/BrainRoundRequest.mjs';
 import { BrainRoundService } from '../src/brain/BrainRoundService.mjs';
 import { WorldsConfig } from '../src/config.mjs';
 import { CharacterBrain } from '../src/engine/CharacterBrain.mjs';
+import { ContentGuidance } from '../src/engine/ContentGuidance.mjs';
 import { Director } from '../src/engine/Director.mjs';
 import { PlayerBeatKind } from '../src/engine/enums/PlayerBeatKind.mjs';
 import { Narrator } from '../src/engine/Narrator.mjs';
@@ -37,6 +38,7 @@ import { WorldsServer } from '../src/server.mjs';
 import { AbortError } from '../src/store/AbortError.mjs';
 import { CampaignModelSettings } from '../src/store/CampaignModelSettings.mjs';
 import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
+import { WorldDefaults } from '../src/store/WorldDefaults.mjs';
 import { AmbienceCadence } from '../src/store/enums/AmbienceCadence.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
@@ -66,6 +68,7 @@ import { ReplyLength } from '../src/store/enums/ReplyLength.mjs';
 import { RoundCharacterState } from '../src/store/enums/RoundCharacterState.mjs';
 import { RoundState } from '../src/store/enums/RoundState.mjs';
 import { RuleStage } from '../src/store/enums/RuleStage.mjs';
+import { SceneSetting } from '../src/store/enums/SceneSetting.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
@@ -8462,8 +8465,10 @@ describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client'
   it('copy and reset routes', async () => {
     const context = await startSoloHttpServer();
     const { api } = createSoloApiClient(context);
-    const campaign = context.store.createCampaign({ title: SoloHttp.Values.SoloTitle });
-    context.store.updateCampaign(campaign.id, { worldDefault: SoloHttp.WorldDefaults.SetKey });
+    const campaign = context.store.createCampaign(
+      { title: SoloHttp.Values.SoloTitle, worldDefault: SoloHttp.WorldDefaults.SetKey },
+      { copyWorldDefaults: false },
+    );
     const copyRoute = campaignRoute(campaign.id, SoloHttp.Segments.WorldDefaults);
 
     const copied = await requestSoloJson(context, SoloHttp.Methods.Post, copyRoute, {});
@@ -23425,6 +23430,294 @@ describe(EXPLICIT_NSFW_HTTP_SUITE.SuiteName, () => {
       const scenarioUser = scenarioMessages.find((msg) => msg.role === suite.RoleUser).content;
       assert.equal(scenarioUser.includes(suite.ExpectedCeilingLine), true);
       assert.equal(scenarioSystem.includes(suite.ExpectedAdultGuidanceFragment), true);
+    } finally {
+      if (server !== null) {
+        await server.stop();
+      }
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('exposes contentGuidance on protocol routes, validates & persists worldDirection/guidance overrides, enforces 409 lock on worldDefault changes, and forwards worldDirection to campaign generators', async () => {
+    const suite = Object.freeze({
+      ApiKey: 'sk-test-guidance-http',
+      OriginHeader: 'Origin',
+      CsrfHeader: 'X-Worlds-CSRF',
+      ContentTypeHeader: 'Content-Type',
+      JsonMime: 'application/json',
+      MethodGet: 'GET',
+      MethodPost: 'POST',
+      MethodPatch: 'PATCH',
+      StatusOk: 200,
+      StatusCreated: 201,
+      StatusBadRequest: 400,
+      StatusConflict: 409,
+      ProtocolDefaultsPath: '/api/protocol/defaults',
+      CampaignsPath: '/api/campaigns',
+      FromWizardPath: '/api/campaigns/from-wizard',
+      ProtocolSuffix: '/protocol',
+      GeneratorGlossarySuffix: '/generator/glossary',
+      TurnsSuffix: '/turns',
+      Slash: '/',
+      ModelDirector: 'x-ai/grok-4.7',
+      ModelComposer: 'deepseek/deepseek-v4.1-flash-1214',
+      CampaignTitle: 'HTTP Guidance Campaign',
+      WizardTitle: 'HTTP Wizard Guidance Campaign',
+      WorldDirectionInitial: 'Candid adult world.\nUse <style>explicit</style> cues directly.',
+      WorldDirectionUpdated: 'Updated world direction with <narrator> focus.',
+      CustomProseGuidance: 'Custom prose guidance with <narrator> tag.',
+      CustomDirectorGuidance: 'Custom director guidance with <style>explicit</style> tag.',
+      ControlCharValue: 'Bad\u0007control',
+      OverflowChar: 'a',
+      OverflowLength: 2001,
+      NotAStringValue: 7,
+      ModernSetKey: 'modern_day',
+      FantasySetKey: 'fantasy',
+      LocationSuburb: 'Oak Lane',
+      PlaceSuburb: 'Suburb',
+      StaleStroke: 'Kids play hopscotch on the curb',
+      IntimacyKey: 'intimacy',
+      GlossaryCount: 1,
+      GlossaryGuidance: 'Add one neighborhood venue.',
+      GlossaryXmlReply: '<entry term="Velvet Lounge" aliases="" always_active="no">A late-night club.</entry>',
+      BusyTurnPrompt: 'Walk down the street.',
+      TurnAbortError: 'Simulated stop.',
+      RoleUser: 'user',
+      WorldDirectionPrefix: 'World direction: ',
+      Zero: 0,
+      One: 1,
+    });
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    store.updateSettings({
+      models: {
+        director: suite.ModelDirector,
+        composer: suite.ModelComposer,
+        main: suite.ModelComposer,
+        recurring: suite.ModelComposer,
+        scribe: suite.ModelComposer,
+        brainRound: suite.ModelComposer,
+      },
+      pedantEnabled: false,
+    });
+    const directorStarted = createGate();
+    const releaseTurn = createGate();
+    const { client, calls: generatorCalls } = createScriptedOpenRouterClient(
+      [
+        { text: suite.GlossaryXmlReply },
+        async () => {
+          directorStarted.open();
+          await releaseTurn.promise;
+          return new Response(
+            JSON.stringify({ error: { message: suite.TurnAbortError } }),
+            { status: suite.StatusBadRequest },
+          );
+        },
+      ],
+      { store },
+    );
+    const fakeCatalog = createFakeModelCatalog({
+      modelIds: [suite.ModelDirector, suite.ModelComposer],
+    });
+    let server = null;
+    try {
+      server = await WorldsServer.create({
+        config: env.config,
+        store,
+        client,
+        publicDir: env.publicDir,
+        modelCatalog: fakeCatalog.catalog,
+      });
+      const started = await server.start();
+      const headers = {
+        [suite.OriginHeader]: started.url,
+        [suite.CsrfHeader]: started.csrfToken,
+        [suite.ContentTypeHeader]: suite.JsonMime,
+      };
+
+      const defaultsRes = await fetch(`${started.url}${suite.ProtocolDefaultsPath}`, {
+        method: suite.MethodGet,
+      });
+      assert.equal(defaultsRes.status, suite.StatusOk);
+      const defaultsJson = await defaultsRes.json();
+      assert.deepEqual(defaultsJson.contentGuidance, ContentGuidance.defaultRulesMap());
+
+      const createRes = await fetch(`${started.url}${suite.CampaignsPath}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          title: suite.CampaignTitle,
+          campaignType: CampaignType.Solo,
+          contentCeiling: ContentCeiling.ExplicitNsfw,
+          worldDirection: suite.WorldDirectionInitial,
+          proseContentGuidance: suite.CustomProseGuidance,
+          directorContentGuidance: suite.CustomDirectorGuidance,
+          worldDefault: suite.ModernSetKey,
+          worldDefaultExplicit: false,
+          sceneState: {
+            location: suite.LocationSuburb,
+            setting: SceneSetting.Outdoors,
+            placeType: suite.PlaceSuburb,
+            dealtStreetLife: [suite.StaleStroke],
+            ambienceDeck: [suite.StaleStroke],
+            lastTurnAmbience: [suite.StaleStroke],
+          },
+          models: { director: suite.ModelDirector },
+        }),
+      });
+      assert.equal(createRes.status, suite.StatusCreated);
+      const created = await createRes.json();
+      assert.equal(created.worldDirection, suite.WorldDirectionInitial);
+      assert.equal(created.proseContentGuidance, suite.CustomProseGuidance);
+      assert.equal(created.directorContentGuidance, suite.CustomDirectorGuidance);
+
+      const protocolRes = await fetch(
+        `${started.url}${suite.CampaignsPath}${suite.Slash}${created.id}${suite.ProtocolSuffix}`,
+        { method: suite.MethodGet },
+      );
+      assert.equal(protocolRes.status, suite.StatusOk);
+      const protocolJson = await protocolRes.json();
+      assert.deepEqual(protocolJson.contentGuidance, ContentGuidance.defaultRulesMap());
+
+      const modernExplicitPools = new WorldDefaults()
+        .setByKey(suite.ModernSetKey)
+        .poolsFor(true)
+        .map((pool) => ({ label: pool.label, setting: pool.setting, lines: [...pool.lines] }));
+      const patchRes = await fetch(
+        `${started.url}${suite.CampaignsPath}${suite.Slash}${created.id}`,
+        {
+          method: suite.MethodPatch,
+          headers,
+          body: JSON.stringify({
+            worldDirection: suite.WorldDirectionUpdated,
+            proseContentGuidance: ContentGuidance.defaultProseText(ContentCeiling.ExplicitNsfw),
+            worldDefaultExplicit: true,
+            streetLifePools: modernExplicitPools,
+          }),
+        },
+      );
+      assert.equal(patchRes.status, suite.StatusOk);
+      const patched = await patchRes.json();
+      assert.equal(patched.worldDirection, suite.WorldDirectionUpdated);
+      assert.equal(patched.proseContentGuidance, null);
+      assert.equal(patched.directorContentGuidance, suite.CustomDirectorGuidance);
+      assert.equal(patched.worldDefaultExplicit, true);
+      assert.deepEqual(patched.sceneState.dealtStreetLife, []);
+      assert.deepEqual(patched.sceneState.ambienceDeck, []);
+      assert.deepEqual(patched.sceneState.lastTurnAmbience, []);
+      assert.equal(
+        store.listAllGlossaryEntries(created.id).some((entry) => entry.worldDefaultHeading === suite.IntimacyKey),
+        true,
+      );
+
+      const wizardRes = await fetch(`${started.url}${suite.FromWizardPath}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          title: suite.WizardTitle,
+          contentCeiling: ContentCeiling.ExplicitNsfw,
+          worldDirection: suite.WorldDirectionInitial,
+          proseContentGuidance: suite.CustomProseGuidance,
+          directorContentGuidance: ContentGuidance.defaultDirectorText(ContentCeiling.ExplicitNsfw),
+        }),
+      });
+      assert.equal(wizardRes.status, suite.StatusCreated);
+      const wizardJson = await wizardRes.json();
+      assert.equal(wizardJson.campaign.worldDirection, suite.WorldDirectionInitial);
+      assert.equal(wizardJson.campaign.proseContentGuidance, suite.CustomProseGuidance);
+      assert.equal(wizardJson.campaign.directorContentGuidance, null);
+
+      const invalidPayloads = [
+        { title: suite.CampaignTitle, worldDirection: suite.ControlCharValue },
+        { title: suite.CampaignTitle, worldDirection: suite.OverflowChar.repeat(suite.OverflowLength) },
+        { title: suite.CampaignTitle, worldDirection: suite.NotAStringValue },
+        { title: suite.CampaignTitle, proseContentGuidance: suite.ControlCharValue },
+        { title: suite.CampaignTitle, directorContentGuidance: suite.OverflowChar.repeat(suite.OverflowLength) },
+      ];
+      for (const badBody of invalidPayloads) {
+        const badCreate = await fetch(`${started.url}${suite.CampaignsPath}`, {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify(badBody),
+        });
+        assert.equal(badCreate.status, suite.StatusBadRequest);
+
+        const badWizard = await fetch(`${started.url}${suite.FromWizardPath}`, {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify(badBody),
+        });
+        assert.equal(badWizard.status, suite.StatusBadRequest);
+
+        const badPatch = await fetch(
+          `${started.url}${suite.CampaignsPath}${suite.Slash}${created.id}`,
+          {
+            method: suite.MethodPatch,
+            headers,
+            body: JSON.stringify({
+              ...(badBody.worldDirection !== undefined ? { worldDirection: badBody.worldDirection } : {}),
+              ...(badBody.proseContentGuidance !== undefined
+                ? { proseContentGuidance: badBody.proseContentGuidance }
+                : {}),
+              ...(badBody.directorContentGuidance !== undefined
+                ? { directorContentGuidance: badBody.directorContentGuidance }
+                : {}),
+            }),
+          },
+        );
+        assert.equal(badPatch.status, suite.StatusBadRequest);
+      }
+
+      const glossaryGenRes = await fetch(
+        `${started.url}${suite.CampaignsPath}${suite.Slash}${created.id}${suite.GeneratorGlossarySuffix}`,
+        {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify({
+            guidance: suite.GlossaryGuidance,
+            count: suite.GlossaryCount,
+          }),
+        },
+      );
+      assert.equal(glossaryGenRes.status, suite.StatusOk);
+      assert.equal(generatorCalls.length, suite.One);
+      const userPrompt = generatorCalls[suite.Zero].payload.messages.find((msg) => msg.role === suite.RoleUser).content;
+      assert.equal(
+        userPrompt.includes(`${suite.WorldDirectionPrefix}${suite.WorldDirectionUpdated}`),
+        true,
+      );
+
+      const inFlightTurn = fetch(`${started.url}${suite.CampaignsPath}${suite.Slash}${created.id}${suite.TurnsSuffix}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({ text: suite.BusyTurnPrompt }),
+      });
+      await directorStarted.promise;
+
+      const lockedWorldDefault = await fetch(
+        `${started.url}${suite.CampaignsPath}${suite.Slash}${created.id}`,
+        {
+          method: suite.MethodPatch,
+          headers,
+          body: JSON.stringify({ worldDefault: suite.FantasySetKey }),
+        },
+      );
+      assert.equal(lockedWorldDefault.status, suite.StatusConflict);
+
+      const lockedExplicit = await fetch(
+        `${started.url}${suite.CampaignsPath}${suite.Slash}${created.id}`,
+        {
+          method: suite.MethodPatch,
+          headers,
+          body: JSON.stringify({ worldDefaultExplicit: false }),
+        },
+      );
+      assert.equal(lockedExplicit.status, suite.StatusConflict);
+
+      releaseTurn.open();
+      const finishedTurn = await inFlightTurn;
+      await finishedTurn.text();
     } finally {
       if (server !== null) {
         await server.stop();

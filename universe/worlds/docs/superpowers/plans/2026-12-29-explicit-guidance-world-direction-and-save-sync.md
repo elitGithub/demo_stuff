@@ -112,7 +112,7 @@ Baseline HEAD: `8f8e1b7`.
   - **CL2:** Verbatim plain-object + `Reflect.ownKeys` validator duplicated in `ContentGuidance.mjs:86-97` and `ToneBlock.mjs:29-40` -> extract `ArgumentCheck.requirePlainOptions`.
   - **CL3:** Nullable-string guard duplicated across `Narrator.mjs:281-290`, `CharacterBrain.mjs:333-342`, and `Director.mjs:854-863` -> extract `ArgumentCheck.requireNullableString`.
   - **Nits 1–3 (fold into Fix Round 1):** tighten `>= 0` / upper-bound `indexOf` checks in `tests/engine.test.mjs:37466-37495` & `tests/solo-engine.test.mjs:9488-9490`, add `ToneBlock` worldDirection-only and `ContentGuidance` `nonExplicitRetry: 'true'` / `null` assertions.
-- **Task 1 Commit-ready (2026-12-29):** Fix Round 1 closed M1 (`CampaignGeneratorService.generateEncounterNpcs` `worldDirection`), CL1–CL3 (`ArgumentCheck.requirePlainOptions` / `requireNullableString`, `guidanceSuite.Three`), and Nits 1–3. `audit-js-diff.mjs` `0` hits across 15 files; `1,027/1,027` tests pass; scoped re-review clean (`0H / 0M / 0L / 0N / 0 CL`).
+- **Task 1 Done (`1333bd9`, 2026-12-29).** **Task 2 In Progress (2026-12-29).**
 
 ---
 
@@ -191,6 +191,14 @@ Baseline HEAD: `8f8e1b7`.
 - Does `PATCH /api/campaigns/:id` with `{ worldDefaultExplicit: true, streetLifePools: modernDayExplicitPools }` clear cached vanilla `dealtStreetLife` / `ambienceDeck` / `lastTurnAmbience` / `flashback.suspendedScene` AND update `World default: Strangers` / `What draws eyes` / `The day` + insert `World default: Intimacy`?
 - Does `PATCH /api/campaigns/:id` with `{ worldDefaultExplicit: true }` return `409` while a turn is running?
 - Does `PATCH /api/campaigns/:id` with `{ contentCeiling: 'explicit_nsfw', proseContentGuidance: <stock explicit_nsfw text> }` normalize `proseContentGuidance` to `null`?
+
+### Task 2 Review Status (2026-12-29)
+- **Built & audited:** `538/538` tests passing (`0` code-law audit hits across 18 files).
+- **Adversarial review (`0H / 1M / 0L / 2N / 2 CL`):**
+  - **M1 & CL2:** `SqliteStore.updateCampaign` (`src/store/SqliteStore.mjs:2335-2355`) omitted `poolsChanged` from the 3rd arg of `#clearMismatchedCampaignSceneState`, leaving deleted/vanilla strokes cached when `streetLifePools` changes without a `worldDefault`/`worldDefaultExplicit` toggle. Fix: pass `poolsChanged || worldDefaultChanged || worldDefaultExplicitChanged`, and update `tests/store.test.mjs:15938` (`keptOnLineEdit` -> verify `placeType` stays intact while `ambienceDeck` clears on line edits and stays intact on no-op pool saves).
+  - **CL1:** Remove defensive `??` on guaranteed columns `row.world_direction`, `row.prose_content_guidance`, `row.director_content_guidance` in `SqliteStore.#mapCampaign` (`src/store/SqliteStore.mjs:11605-11607`).
+  - **Nits 1–2 (fold into Fix Round 1):** query `strangers` instead of `money` in `tests/world-defaults.test.mjs:789-795`; add direct `eyes`/`day` explicit-definition assertions in `tests/store.test.mjs` and `duplicateBuilderDraft` `worldDirection` check in `tests/builder-drafts-store.test.mjs`.
+- **Task 2 Commit-ready (2026-12-29):** Fix Round 1 closed M1/CL2 (`poolsChanged` in `clearAllDecks`), CL1 (direct property reads in `#mapCampaign`), and N1/N2 test assertions. `audit-js-diff.mjs` `0` hits across 18 files; `538/538` tests pass across 14 suites; scoped re-review clean (`0H / 0M / 0L / 0N / 0 CL`).
 
 ---
 

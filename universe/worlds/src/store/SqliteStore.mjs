@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Clock } from '../engine/Clock.mjs';
+import { ContentGuidance } from '../engine/ContentGuidance.mjs';
 import { AvatarImage } from './AvatarImage.mjs';
 import { BuilderDraftStore } from './BuilderDraftStore.mjs';
 import { CampaignModelSettings } from './CampaignModelSettings.mjs';
@@ -205,6 +206,20 @@ export class SqliteStore {
     SecretPremiseKey: 'secretPremise',
     SecretPremiseStringError: 'secretPremise must be a string.',
     MaxProseSampleLength: 2000,
+    MaxWorldDirectionLength: 2000,
+    MaxContentGuidanceLength: 2000,
+    WorldDirectionKey: 'worldDirection',
+    ProseContentGuidanceKey: 'proseContentGuidance',
+    DirectorContentGuidanceKey: 'directorContentGuidance',
+    GuidanceMessages: Object.freeze({
+      WorldDirectionString: 'worldDirection must be a string.',
+      WorldDirectionLength: 'worldDirection must be at most 2000 characters.',
+      WorldDirectionChars: 'worldDirection must not contain NUL or control characters.',
+      MustBeNullOrStringSuffix: ' must be null or a string.',
+      MaxLengthPrefix: ' must be at most ',
+      MaxLengthSuffix: ' characters.',
+      ControlCharsSuffix: ' must not contain NUL or control characters.',
+    }),
     ProseSampleForbiddenPattern: /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/,
     ProseKeys: Object.freeze({
       ReplyLength: 'replyLength',
@@ -301,6 +316,9 @@ export class SqliteStore {
       'premise',
       'secretPremise',
       'styleNotes',
+      'worldDirection',
+      'proseContentGuidance',
+      'directorContentGuidance',
       'replyLength',
       'prosePov',
       'proseTense',
@@ -465,6 +483,9 @@ export class SqliteStore {
       'premise',
       'secretPremise',
       'styleNotes',
+      'worldDirection',
+      'proseContentGuidance',
+      'directorContentGuidance',
       'replyLength',
       'prosePov',
       'proseTense',
@@ -951,13 +972,14 @@ export class SqliteStore {
       LIMIT ?`,
     SelectAllCampaignModelsSql: 'SELECT models_json FROM campaigns',
     InsertCampaignSql: `INSERT INTO campaigns (
-      id, title, premise, secret_premise, style_notes, reply_length, prose_pov, prose_tense,
+      id, title, premise, secret_premise, style_notes, world_direction, prose_content_guidance,
+      director_content_guidance, reply_length, prose_pov, prose_tense,
       prose_sample, content_ceiling, refusal_policy, director_initiative, player_character_id, scene_state_json,
       encounter_public_odds, encounter_private_odds, scribe_interval, brain_auto_apply, time_roll_odds,
       campaign_type, encounter_config_json, models_json, sampling_json, visual_style_json,
       world_state_migrated_at, relationships_restructured_at, world_default, world_default_explicit,
       ambience_cadence, street_life_pools_json, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     UpdateCampaignWorldStateMigratedAtSql:
       'UPDATE campaigns SET world_state_migrated_at = ?, updated_at = ? WHERE id = ?',
     UpdateCampaignRelationshipsRestructuredAtSql:
@@ -987,7 +1009,8 @@ export class SqliteStore {
     FindingSpeakerLabelField: 'speakerLabel',
     FindingSpeakerKindTypeError: 'speakerKind must be a string or null.',
     UpdateCampaignSql: `UPDATE campaigns
-      SET title = ?, premise = ?, secret_premise = ?, style_notes = ?, reply_length = ?,
+      SET title = ?, premise = ?, secret_premise = ?, style_notes = ?, world_direction = ?,
+          prose_content_guidance = ?, director_content_guidance = ?, reply_length = ?,
           prose_pov = ?, prose_tense = ?, prose_sample = ?, content_ceiling = ?,
           refusal_policy = ?, director_initiative = ?, player_character_id = ?, scene_state_json = ?,
           encounter_config_json = ?, encounter_public_odds = ?, encounter_private_odds = ?,
@@ -1791,6 +1814,10 @@ export class SqliteStore {
     if (typeof styleNotes !== 'string') {
       throw new TypeError('styleNotes must be a string.');
     }
+    const worldDirection = this.#validateWorldDirection(
+      dto[SqliteStore.Settings.WorldDirectionKey],
+      SqliteStore.Settings.EmptyText,
+    );
     const {
       replyLength,
       prosePov,
@@ -1800,6 +1827,18 @@ export class SqliteStore {
       refusalPolicy,
       directorInitiative,
     } = this.#validateProseSettings(dto, SqliteStore.Settings.ProseDefaults);
+    const proseContentGuidance = this.#validateContentGuidanceOverride(
+      dto[SqliteStore.Settings.ProseContentGuidanceKey],
+      null,
+      ContentGuidance.defaultProseText(contentCeiling),
+      SqliteStore.Settings.ProseContentGuidanceKey,
+    );
+    const directorContentGuidance = this.#validateContentGuidanceOverride(
+      dto[SqliteStore.Settings.DirectorContentGuidanceKey],
+      null,
+      ContentGuidance.defaultDirectorText(contentCeiling),
+      SqliteStore.Settings.DirectorContentGuidanceKey,
+    );
 
     const campaignType = dto.campaignType === undefined ? CampaignType.Ensemble : dto.campaignType;
     CampaignType.label(campaignType);
@@ -1914,6 +1953,9 @@ export class SqliteStore {
         premise,
         secretPremise,
         styleNotes,
+        worldDirection,
+        proseContentGuidance,
+        directorContentGuidance,
         replyLength,
         prosePov,
         proseTense,
@@ -2083,6 +2125,9 @@ export class SqliteStore {
       'premise',
       SqliteStore.Settings.SecretPremiseKey,
       'styleNotes',
+      SqliteStore.Settings.WorldDirectionKey,
+      SqliteStore.Settings.ProseContentGuidanceKey,
+      SqliteStore.Settings.DirectorContentGuidanceKey,
       SqliteStore.Settings.ProseKeys.ReplyLength,
       SqliteStore.Settings.ProseKeys.ProsePov,
       SqliteStore.Settings.ProseKeys.ProseTense,
@@ -2150,6 +2195,10 @@ export class SqliteStore {
         }
         styleNotes = patch.styleNotes;
       }
+      const worldDirection = this.#validateWorldDirection(
+        patch[SqliteStore.Settings.WorldDirectionKey],
+        existing.worldDirection,
+      );
       const {
         replyLength,
         prosePov,
@@ -2159,6 +2208,18 @@ export class SqliteStore {
         refusalPolicy,
         directorInitiative,
       } = this.#validateProseSettings(patch, existing);
+      const proseContentGuidance = this.#validateContentGuidanceOverride(
+        patch[SqliteStore.Settings.ProseContentGuidanceKey],
+        existing.proseContentGuidance,
+        ContentGuidance.defaultProseText(contentCeiling),
+        SqliteStore.Settings.ProseContentGuidanceKey,
+      );
+      const directorContentGuidance = this.#validateContentGuidanceOverride(
+        patch[SqliteStore.Settings.DirectorContentGuidanceKey],
+        existing.directorContentGuidance,
+        ContentGuidance.defaultDirectorText(contentCeiling),
+        SqliteStore.Settings.DirectorContentGuidanceKey,
+      );
       let playerCharacterId = existing.playerCharacterId;
       if (patch.playerCharacterId !== undefined) {
         if (patch.playerCharacterId !== null) {
@@ -2255,11 +2316,22 @@ export class SqliteStore {
         worldDefault,
         contentCeiling,
       );
+      const worldDefaultChanged = worldDefault !== existing.worldDefault;
+      const worldDefaultExplicitChanged = worldDefaultExplicit !== existing.worldDefaultExplicit;
       const ambienceCadence = this.#validateAmbienceCadence(patch.ambienceCadence, existing.ambienceCadence);
       let streetLifePools = existing.streetLifePools;
       if (patch.streetLifePools !== undefined) {
         streetLifePools = WorldDefaults.normalizePools(patch.streetLifePools);
+      } else if ((worldDefaultChanged || worldDefaultExplicitChanged) && worldDefault !== null) {
+        const targetPools = this.#worldDefaults.setByKey(worldDefault).poolsFor(worldDefaultExplicit);
+        if (
+          targetPools.length > SqliteStore.Settings.ZeroValue &&
+          this.#shouldReplaceStockPools(existing.streetLifePools, targetPools)
+        ) {
+          streetLifePools = targetPools;
+        }
       }
+      const poolsChanged = !WorldDefaults.poolsEqual(existing.streetLifePools, streetLifePools);
       if (clearSceneAmbience) {
         sceneState = {
           ...sceneState,
@@ -2269,8 +2341,17 @@ export class SqliteStore {
           lastTurnAmbience: SqliteStore.Settings.EmptyFrozenArray,
         };
       }
-      if (patch.streetLifePools !== undefined) {
-        sceneState = this.#clearMismatchedCampaignSceneState(sceneState, streetLifePools);
+      if (
+        patch.streetLifePools !== undefined ||
+        poolsChanged ||
+        worldDefaultChanged ||
+        worldDefaultExplicitChanged
+      ) {
+        sceneState = this.#clearMismatchedCampaignSceneState(
+          sceneState,
+          streetLifePools,
+          poolsChanged || worldDefaultChanged || worldDefaultExplicitChanged,
+        );
       }
 
       const now = new Date().toISOString();
@@ -2279,6 +2360,9 @@ export class SqliteStore {
         premise,
         secretPremise,
         styleNotes,
+        worldDirection,
+        proseContentGuidance,
+        directorContentGuidance,
         replyLength,
         prosePov,
         proseTense,
@@ -2304,6 +2388,15 @@ export class SqliteStore {
         now,
         campaignId,
       );
+      if ((worldDefaultChanged || worldDefaultExplicitChanged) && worldDefault !== null) {
+        this.#copyWorldDefaultHeadings(
+          campaignId,
+          worldDefault,
+          this.#worldDefaults.requireVariants(worldDefault, undefined),
+          worldDefaultExplicit,
+          true,
+        );
+      }
       const messages = SqliteStore.Settings.ProtocolMessages;
       if (patch.rules !== undefined) {
         if (!Array.isArray(patch.rules)) {
@@ -8613,27 +8706,20 @@ export class SqliteStore {
       let poolsCopied = settings.ZeroValue;
       const targetSet = this.#worldDefaults.setByKey(setKey);
       const targetPools = targetSet.poolsFor(useExplicit);
-      if (targetPools.length > settings.ZeroValue) {
-        const matchesAnyStockPools = this.#worldDefaults.list().some(
-          (candidateSet) =>
-            WorldDefaults.poolsEqual(campaign.streetLifePools, candidateSet.poolsFor(false)) ||
-            WorldDefaults.poolsEqual(campaign.streetLifePools, candidateSet.poolsFor(true)),
+      if (
+        targetPools.length > settings.ZeroValue &&
+        this.#shouldReplaceStockPools(campaign.streetLifePools, targetPools)
+      ) {
+        const nextSceneState = this.#clearMismatchedCampaignSceneState(campaign.sceneState, targetPools, true);
+        this.#db.prepare(settings.UpdateCampaignStreetLifePoolsSql).run(
+          JSON.stringify(targetPools),
+          JSON.stringify(nextSceneState),
+          now,
+          campaignId,
         );
-        const shouldReplacePools =
-          campaign.streetLifePools.length === settings.ZeroValue ||
-          matchesAnyStockPools;
-        if (shouldReplacePools && !WorldDefaults.poolsEqual(campaign.streetLifePools, targetPools)) {
-          const nextSceneState = this.#clearMismatchedCampaignSceneState(campaign.sceneState, targetPools, true);
-          this.#db.prepare(settings.UpdateCampaignStreetLifePoolsSql).run(
-            JSON.stringify(targetPools),
-            JSON.stringify(nextSceneState),
-            now,
-            campaignId,
-          );
-          this.#bumpChangeSeq();
-          didBumpChangeSeq = true;
-          poolsCopied = targetPools.length;
-        }
+        this.#bumpChangeSeq();
+        didBumpChangeSeq = true;
+        poolsCopied = targetPools.length;
       }
       if (updated > settings.ZeroValue && !didBumpChangeSeq) {
         this.#bumpChangeSeq();
@@ -11357,6 +11443,87 @@ export class SqliteStore {
   }
 
   /**
+   * @param {ReadonlyArray<WorldDefaultPool>} existingPools
+   * @param {ReadonlyArray<WorldDefaultPool>} targetPools
+   * @returns {boolean}
+   */
+  #shouldReplaceStockPools(existingPools, targetPools) {
+    const settings = SqliteStore.Settings;
+    if (WorldDefaults.poolsEqual(existingPools, targetPools)) {
+      return false;
+    }
+    if (existingPools.length === settings.ZeroValue) {
+      return true;
+    }
+    return this.#worldDefaults.list().some(
+      (candidateSet) =>
+        WorldDefaults.poolsEqual(existingPools, candidateSet.poolsFor(false)) ||
+        WorldDefaults.poolsEqual(existingPools, candidateSet.poolsFor(true)),
+    );
+  }
+
+  /**
+   * @param {unknown} value
+   * @param {string} fallback
+   * @returns {string}
+   * @throws {TypeError | RangeError}
+   */
+  #validateWorldDirection(value, fallback) {
+    const settings = SqliteStore.Settings;
+    if (value === undefined) {
+      return fallback;
+    }
+    if (typeof value !== settings.StringType) {
+      throw new TypeError(settings.GuidanceMessages.WorldDirectionString);
+    }
+    if (settings.ProseSampleForbiddenPattern.test(value)) {
+      throw new RangeError(settings.GuidanceMessages.WorldDirectionChars);
+    }
+    if (Array.from(value).length > settings.MaxWorldDirectionLength) {
+      throw new RangeError(settings.GuidanceMessages.WorldDirectionLength);
+    }
+    return value;
+  }
+
+  /**
+   * @param {unknown} value
+   * @param {string | null} fallback
+   * @param {string} defaultText
+   * @param {string} fieldLabel
+   * @returns {string | null}
+   * @throws {TypeError | RangeError}
+   */
+  #validateContentGuidanceOverride(value, fallback, defaultText, fieldLabel) {
+    const settings = SqliteStore.Settings;
+    const messages = settings.GuidanceMessages;
+    if (value === undefined) {
+      if (fallback !== null && fallback.trim() === defaultText) {
+        return null;
+      }
+      return fallback;
+    }
+    if (value === null) {
+      return null;
+    }
+    if (typeof value !== settings.StringType) {
+      throw new TypeError(`${fieldLabel}${messages.MustBeNullOrStringSuffix}`);
+    }
+    if (settings.ProseSampleForbiddenPattern.test(value)) {
+      throw new RangeError(`${fieldLabel}${messages.ControlCharsSuffix}`);
+    }
+    if (Array.from(value).length > settings.MaxContentGuidanceLength) {
+      throw new RangeError(
+        `${fieldLabel}${messages.MaxLengthPrefix}${settings.MaxContentGuidanceLength}${messages.MaxLengthSuffix}`,
+      );
+    }
+    const trimmed = value.trim();
+    if (trimmed.length === settings.ZeroValue || trimmed === defaultText) {
+      return null;
+    }
+    return trimmed;
+  }
+
+  /**
    * @param {Record<string, unknown>} input
    * @param {{replyLength: string, prosePov: string, proseTense: string, proseSample: string, contentCeiling: string, refusalPolicy: string, directorInitiative: string}} fallback
    * @returns {{replyLength: string, prosePov: string, proseTense: string, proseSample: string, contentCeiling: string, refusalPolicy: string, directorInitiative: string}}
@@ -11435,6 +11602,9 @@ export class SqliteStore {
       premise: row.premise,
       secretPremise: row.secret_premise,
       styleNotes: row.style_notes,
+      worldDirection: row.world_direction,
+      proseContentGuidance: row.prose_content_guidance,
+      directorContentGuidance: row.director_content_guidance,
       replyLength: row.reply_length,
       prosePov: row.prose_pov,
       proseTense: row.prose_tense,

@@ -35,7 +35,7 @@ const Suite = Object.freeze({
   DbFileName: 'v22-upgrade.sqlite',
   StandaloneDbFileName: 'v22-standalone.sqlite',
   ExitCommitDbFileName: 'flashback-exit.sqlite',
-  ExpectedLatestVersion: 32,
+  ExpectedLatestVersion: 33,
   Zero: 0,
   One: 1,
   Two: 2,

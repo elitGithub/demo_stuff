@@ -33,6 +33,7 @@ const Suite = Object.freeze({
   ModernHeadingKeys: Object.freeze(['world', 'money', 'day', 'order', 'word', 'mending', 'strangers', 'eyes']),
   MagicVariantKeys: Object.freeze(['with', 'without']),
   MoneyKey: 'money',
+  StrangersKey: 'strangers',
   MagicKey: 'magic',
   MachinesKey: 'machines',
   WithVariantKey: 'with',
@@ -69,7 +70,7 @@ const Suite = Object.freeze({
     PRAGMA user_version = 27;
   `,
   ReadUserVersionSql: 'PRAGMA user_version',
-  UpgradedVersion: 32,
+  UpgradedVersion: 33,
   FantasyHeadingKeys: Object.freeze(['world', 'money', 'day', 'order', 'word', 'mending', 'strangers', 'eyes', 'magic']),
   EntryTermStart: 'World default: ',
   SkippedKey: 'skippedWorldDefaultHeadings',
@@ -774,18 +775,32 @@ describe('World default entries in the glossary matcher', () => {
 });
 
 describe('World default stored fields', () => {
-  it('stores, patches and clears a campaign\'s world default without copying anything', () => {
+  it('stores, patches with world-default Save sync, and clears a campaign\'s world default without deleting glossary entries', () => {
     const store = new SqliteStore(Suite.MemoryDb);
     try {
+      const defaults = new WorldDefaults();
+      const fantasySet = defaults.setByKey(Suite.FantasySetKey);
       const made = store.createCampaign({ title: Suite.CampaignTitle, worldDefault: Suite.FantasySetKey });
       assert.equal(made.worldDefault, Suite.FantasySetKey);
       const campaign = store.createCampaign({ title: Suite.CampaignTitle });
       const patched = store.updateCampaign(campaign.id, { worldDefault: Suite.FantasySetKey });
       assert.equal(patched.worldDefault, Suite.FantasySetKey);
-      assert.equal(store.listAllGlossaryEntries(campaign.id).length, Suite.NoEntries);
+      assert.equal(store.listAllGlossaryEntries(campaign.id).length, fantasySet.headingsFor(false).length);
+      assert.equal(WorldDefaults.poolsEqual(patched.streetLifePools, fantasySet.poolsFor(false)), true);
+      const strangersEntry = store.listAllGlossaryEntries(campaign.id)
+        .find((entry) => entry.worldDefaultHeading === Suite.StrangersKey);
+      assert.ok(strangersEntry !== undefined);
+      store.updateGlossaryEntry(campaign.id, strangersEntry.id, { definition: Suite.EditedDefinition });
+      const switched = store.updateCampaign(campaign.id, { worldDefaultExplicit: true });
+      assert.equal(switched.worldDefaultExplicit, true);
+      assert.equal(store.getGlossaryEntry(campaign.id, strangersEntry.id).definition, Suite.EditedDefinition);
       const renamed = store.updateCampaign(campaign.id, { title: Suite.RenamedTitle });
       assert.equal(renamed.worldDefault, Suite.FantasySetKey);
-      assert.equal(store.updateCampaign(campaign.id, { worldDefault: null }).worldDefault, null);
+      const countBeforeClear = store.listAllGlossaryEntries(campaign.id).length;
+      const cleared = store.updateCampaign(campaign.id, { worldDefault: null });
+      assert.equal(cleared.worldDefault, null);
+      assert.equal(cleared.worldDefaultExplicit, false);
+      assert.equal(store.listAllGlossaryEntries(campaign.id).length, countBeforeClear);
       assert.throws(() => store.updateCampaign(campaign.id, { worldDefault: Suite.UnknownSetKey }), RangeError);
       assert.throws(
         () => store.createCampaign({ title: Suite.CampaignTitle, worldDefault: Suite.NotAString }),

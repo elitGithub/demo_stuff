@@ -9,6 +9,7 @@ import { CampaignType } from './enums/CampaignType.mjs';
 export class BuilderDraft {
   static Settings = Object.freeze({
     MaxTitleLength: 120,
+    MaxWorldDirectionLength: 2000,
     MaxDraftJsonBytes: 900 * 1024,
     Zero: 0,
     EmptyText: '',
@@ -19,6 +20,7 @@ export class BuilderDraft {
     Utf8Encoding: 'utf8',
     SingleLineForbiddenPattern: WorldTemplate.Settings.GlossaryForbiddenPattern,
     SingleLineForbiddenGlobalPattern: WorldTemplate.Settings.GlossaryForbiddenGlobalPattern,
+    MultilineControlForbiddenPattern: /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/,
     AllowedCreatePatchKeys: Object.freeze(['title', 'campaignType', 'activeSection', 'draft']),
     AllowedDuplicateKeys: Object.freeze(['title']),
     AllowedValidateOptionsKeys: Object.freeze(['partial']),
@@ -61,6 +63,7 @@ export class BuilderDraft {
       Draft: 'draft',
       Scenario: 'scenario',
       AmbienceCadence: 'ambienceCadence',
+      WorldDirection: 'worldDirection',
     }),
     Messages: Object.freeze({
       PartialNotBoolean: 'partial must be a boolean.',
@@ -69,6 +72,7 @@ export class BuilderDraft {
       MustBeBoolean: ' must be a boolean.',
       MustBeArray: ' must be an array.',
       ForbiddenSingleLine: ' must not contain <, >, or control characters.',
+      ForbiddenMultilineControl: ' must not contain NUL or control characters.',
       MaxLengthPrefix: ' must be at most ',
       MaxLengthSuffix: ' characters.',
       MaxDraftBytesPrefix: 'draft JSON exceeds maximum size of ',
@@ -226,6 +230,28 @@ export class BuilderDraft {
           throw new TypeError(`${ambienceField}${messages.MustBeString}`);
         }
         AmbienceCadence.label(raw.draft.scenario.ambienceCadence);
+      }
+
+      if (
+        raw.draft.scenario !== undefined &&
+        raw.draft.scenario.worldDirection !== undefined
+      ) {
+        const worldDirectionField = `${fields.Draft}${settings.Dot}${fields.Scenario}${settings.Dot}${fields.WorldDirection}`;
+        const rawWorldDirection = raw.draft.scenario.worldDirection;
+        if (typeof rawWorldDirection !== settings.StringType) {
+          throw new TypeError(`${worldDirectionField}${messages.MustBeString}`);
+        }
+        if (!rawWorldDirection.isWellFormed()) {
+          throw new RangeError(`${worldDirectionField}${messages.MustBeWellFormed}`);
+        }
+        if (settings.MultilineControlForbiddenPattern.test(rawWorldDirection)) {
+          throw new RangeError(`${worldDirectionField}${messages.ForbiddenMultilineControl}`);
+        }
+        if (Array.from(rawWorldDirection).length > settings.MaxWorldDirectionLength) {
+          throw new RangeError(
+            `${worldDirectionField}${messages.MaxLengthPrefix}${settings.MaxWorldDirectionLength}${messages.MaxLengthSuffix}`,
+          );
+        }
       }
 
       for (const arrayKey of settings.ArrayDraftKeys) {

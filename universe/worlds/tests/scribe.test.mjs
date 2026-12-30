@@ -23408,6 +23408,260 @@ describe(RP41_BRIDGE_TREE_SUITE.SuiteTitle, () => {
   });
 });
 
+const GF55_BRIDGE_EXCLUDE_SUITE = Object.freeze({
+  SuiteTitle: 'GF-55: ScribeWorldStateBridge excludeMainCastRelationships option validation and filtering',
+  TestValidation: 'rejects removed markMainCastReadOnly key and non-boolean excludeMainCastRelationships with TypeError',
+  TestFiltering: 'omits active non-player Main Cast outgoing R#/RF#/RM# when excludeMainCastRelationships is true while preserving player, recurring, archived, NPC, incoming, items, and pacts',
+  TestOnlyMainCastEmpty: 'returns empty string when only active non-player Main Cast outgoing relationships exist and excludeMainCastRelationships is true',
+  StringTrue: 'true',
+  NumberOne: 1,
+  ArchivedSlug: 'brenna',
+  ArchivedName: 'Brenna',
+  NpcHandle: 'dockhand-tomas',
+  NpcName: 'Tomas',
+  NpcRole: 'Dockhand',
+  MainBond: 'Guards her ledgers against Rowan.',
+  MainFacetText: 'Wary of Rowan asking about the vault.',
+  MainMilestoneSummary: 'Burned the harbor manifest before dawn.',
+  PlayerBond: 'Watches Mara across the watchtower table.',
+  RecurringBond: 'Respects Mara for holding the south gate.',
+  ArchivedBond: 'Owes Rowan an old watch debt.',
+  NpcBond: 'Brings Mara fresh harbor dispatches.',
+  MainItemName: 'Cipher Keyring',
+  MainPactSummary: 'Meet at midnight by the south quay.',
+  LegacyReadOnlyTag: '[BrainRound-owned - read-only]',
+  Newline: '\n',
+});
+
+describe(GF55_BRIDGE_EXCLUDE_SUITE.SuiteTitle, () => {
+  it(GF55_BRIDGE_EXCLUDE_SUITE.TestValidation, () => {
+    const suite = GF55_BRIDGE_EXCLUDE_SUITE;
+    const { store, campaign } = createBudgetCampaign();
+    try {
+      assert.throws(
+        () => ScribeWorldStateBridge.buildScopedWorldStateText({
+          store,
+          campaignId: campaign.id,
+          markMainCastReadOnly: true,
+        }),
+        TypeError,
+      );
+      for (const invalidFlag of [suite.StringTrue, null, suite.NumberOne]) {
+        assert.throws(
+          () => ScribeWorldStateBridge.buildScopedWorldStateText({
+            store,
+            campaignId: campaign.id,
+            excludeMainCastRelationships: invalidFlag,
+          }),
+          {
+            name: TypeError.name,
+            message: ScribeWorldStateBridge.Settings.Messages.InvalidExcludeMainCastRelationships,
+          },
+        );
+      }
+    } finally {
+      store.close();
+    }
+  });
+
+  it(GF55_BRIDGE_EXCLUDE_SUITE.TestFiltering, () => {
+    const suite = GF55_BRIDGE_EXCLUDE_SUITE;
+    const { store, campaign, rowan, mara, vesper } = createBudgetCampaign();
+    try {
+      const archivedMain = store.createCharacter(campaign.id, {
+        slug: suite.ArchivedSlug,
+        name: suite.ArchivedName,
+        isPlayer: false,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Amber,
+      });
+      store.updateCharacter(campaign.id, archivedMain.id, { archived: true });
+      const refreshedArchived = store.getCharacter(campaign.id, archivedMain.id);
+      const npc = store.createEncounterNpc(campaign.id, {
+        handle: suite.NpcHandle,
+        name: suite.NpcName,
+        role: suite.NpcRole,
+        presence: EncounterNpcPresence.Active,
+      });
+
+      const mainRel = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: mara.id,
+        fromLabel: mara.name,
+        toKind: EntityRefKind.Character,
+        toRef: rowan.id,
+        toLabel: rowan.name,
+        bond: suite.MainBond,
+        visibility: WorldStateVisibility.Public,
+      });
+      const mainFacet = store.worldState.createFacet(campaign.id, mainRel.id, {
+        kind: RelationshipFacetKind.Distrusts,
+        strength: RelationshipFacetStrength.Steady,
+        text: suite.MainFacetText,
+        visibility: WorldStateVisibility.Public,
+      });
+      const mainMilestone = store.worldState.createMilestone(campaign.id, mainRel.id, {
+        summary: suite.MainMilestoneSummary,
+        weight: RelationshipMilestoneWeight.Core,
+        visibility: WorldStateVisibility.Public,
+      });
+
+      const playerRel = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: rowan.id,
+        fromLabel: rowan.name,
+        toKind: EntityRefKind.Character,
+        toRef: mara.id,
+        toLabel: mara.name,
+        bond: suite.PlayerBond,
+        visibility: WorldStateVisibility.Public,
+      });
+      const recurringRel = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: vesper.id,
+        fromLabel: vesper.name,
+        toKind: EntityRefKind.Character,
+        toRef: mara.id,
+        toLabel: mara.name,
+        bond: suite.RecurringBond,
+        visibility: WorldStateVisibility.Public,
+      });
+      const archivedRel = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: refreshedArchived.id,
+        fromLabel: refreshedArchived.name,
+        toKind: EntityRefKind.Character,
+        toRef: rowan.id,
+        toLabel: rowan.name,
+        bond: suite.ArchivedBond,
+        visibility: WorldStateVisibility.Public,
+      });
+      const npcRel = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Npc,
+        fromRef: npc.handle,
+        fromLabel: npc.name,
+        toKind: EntityRefKind.Character,
+        toRef: mara.id,
+        toLabel: mara.name,
+        bond: suite.NpcBond,
+        visibility: WorldStateVisibility.Public,
+      });
+
+      const mainItem = store.worldState.createItem(campaign.id, {
+        name: suite.MainItemName,
+        holderKind: ItemHolderKind.Character,
+        holderRef: mara.id,
+        holderLabel: mara.name,
+        visibility: WorldStateVisibility.Public,
+      });
+      const mainPact = store.worldState.createPact(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: mara.id,
+        fromLabel: mara.name,
+        toKind: EntityRefKind.Character,
+        toRef: rowan.id,
+        toLabel: rowan.name,
+        summary: suite.MainPactSummary,
+        visibility: WorldStateVisibility.Public,
+      });
+
+      const baseOptions = {
+        store,
+        campaignId: campaign.id,
+        characters: [rowan, mara, vesper, refreshedArchived],
+        encounterNpcs: [npc],
+        transcriptText: [rowan.name, mara.name, vesper.name, refreshedArchived.name, npc.name].join(suite.Newline),
+      };
+
+      const defaultText = ScribeWorldStateBridge.buildScopedWorldStateText(baseOptions);
+      const falseText = ScribeWorldStateBridge.buildScopedWorldStateText({
+        ...baseOptions,
+        excludeMainCastRelationships: false,
+      });
+      for (const includedText of [defaultText, falseText]) {
+        assert.equal(includedText.includes(suite.LegacyReadOnlyTag), false);
+        assert.equal(includedText.includes(mainRel.code), true);
+        assert.equal(includedText.includes(suite.MainBond), true);
+        assert.equal(includedText.includes(mainFacet.code), true);
+        assert.equal(includedText.includes(suite.MainFacetText), true);
+        assert.equal(includedText.includes(mainMilestone.code), true);
+        assert.equal(includedText.includes(suite.MainMilestoneSummary), true);
+        assert.equal(includedText.includes(playerRel.code), true);
+        assert.equal(includedText.includes(recurringRel.code), true);
+        assert.equal(includedText.includes(archivedRel.code), true);
+        assert.equal(includedText.includes(npcRel.code), true);
+        assert.equal(includedText.includes(mainItem.code), true);
+        assert.equal(includedText.includes(mainPact.code), true);
+      }
+
+      const excludedText = ScribeWorldStateBridge.buildScopedWorldStateText({
+        ...baseOptions,
+        excludeMainCastRelationships: true,
+      });
+      assert.equal(excludedText.includes(suite.LegacyReadOnlyTag), false);
+      assert.equal(excludedText.includes(mainRel.code), false);
+      assert.equal(excludedText.includes(suite.MainBond), false);
+      assert.equal(excludedText.includes(mainFacet.code), false);
+      assert.equal(excludedText.includes(suite.MainFacetText), false);
+      assert.equal(excludedText.includes(mainMilestone.code), false);
+      assert.equal(excludedText.includes(suite.MainMilestoneSummary), false);
+      assert.equal(excludedText.includes(playerRel.code), true);
+      assert.equal(excludedText.includes(suite.PlayerBond), true);
+      assert.equal(excludedText.includes(recurringRel.code), true);
+      assert.equal(excludedText.includes(suite.RecurringBond), true);
+      assert.equal(excludedText.includes(archivedRel.code), true);
+      assert.equal(excludedText.includes(suite.ArchivedBond), true);
+      assert.equal(excludedText.includes(npcRel.code), true);
+      assert.equal(excludedText.includes(suite.NpcBond), true);
+      assert.equal(excludedText.includes(mainItem.code), true);
+      assert.equal(excludedText.includes(suite.MainItemName), true);
+      assert.equal(excludedText.includes(mainPact.code), true);
+      assert.equal(excludedText.includes(suite.MainPactSummary), true);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(GF55_BRIDGE_EXCLUDE_SUITE.TestOnlyMainCastEmpty, () => {
+    const suite = GF55_BRIDGE_EXCLUDE_SUITE;
+    const { store, campaign, rowan, mara } = createBudgetCampaign();
+    try {
+      const mainRel = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: mara.id,
+        fromLabel: mara.name,
+        toKind: EntityRefKind.Character,
+        toRef: rowan.id,
+        toLabel: rowan.name,
+        bond: suite.MainBond,
+        visibility: WorldStateVisibility.Public,
+      });
+      store.worldState.createFacet(campaign.id, mainRel.id, {
+        kind: RelationshipFacetKind.Distrusts,
+        strength: RelationshipFacetStrength.Steady,
+        text: suite.MainFacetText,
+        visibility: WorldStateVisibility.Public,
+      });
+      store.worldState.createMilestone(campaign.id, mainRel.id, {
+        summary: suite.MainMilestoneSummary,
+        weight: RelationshipMilestoneWeight.Core,
+        visibility: WorldStateVisibility.Public,
+      });
+
+      const excludedText = ScribeWorldStateBridge.buildScopedWorldStateText({
+        store,
+        campaignId: campaign.id,
+        characters: [rowan, mara],
+        transcriptText: [rowan.name, mara.name].join(suite.Newline),
+        excludeMainCastRelationships: true,
+      });
+      assert.equal(excludedText, ScribeWorldStateBridge.Settings.EmptyText);
+    } finally {
+      store.close();
+    }
+  });
+});
+
 const RP41_TASK4_PEDANT_SUITE = Object.freeze({
   SuiteTitle: 'RP #41 Task 4: PedantService RF#/RM# parsing, SecretLeak, Told, and Ruled',
   TestParseRfRm: 'parses RF# and RM# codes in CONTRADICTIONS and LEAKS blocks',

@@ -46,7 +46,6 @@ export class ScribeWorldStateBridge {
     HiddenKnownByPrefix: 'hidden (known by: ',
     HiddenKnownBySuffix: ')',
     PinnedTag: 'pinned',
-    MainCastReadOnlySuffix: ' [BrainRound-owned - read-only]',
     MigratedForbiddenCategories: Object.freeze(['belonging', 'relation']),
     EmptyList: Object.freeze([]),
     Headings: Object.freeze({
@@ -76,7 +75,7 @@ export class ScribeWorldStateBridge {
       'turns',
       'sceneLocations',
       'transcriptText',
-      'markMainCastReadOnly',
+      'excludeMainCastRelationships',
     ]),
     OptionLabels: Object.freeze({
       CollectSceneAttendees: 'collectSceneAttendees options',
@@ -87,7 +86,7 @@ export class ScribeWorldStateBridge {
       SymbolKeysSuffix: ' must not have symbol keys.',
       UnknownOptionKeyPrefix: 'Unsupported ',
       UnknownOptionKeyJoin: ' key: ',
-      InvalidMarkMainCastReadOnly: 'markMainCastReadOnly must be a boolean.',
+      InvalidExcludeMainCastRelationships: 'excludeMainCastRelationships must be a boolean.',
     }),
   });
 
@@ -285,7 +284,7 @@ export class ScribeWorldStateBridge {
   }
 
   /**
-   * @param {{store: object | null | undefined, campaignId: string, characters?: ReadonlyArray<object>, encounterNpcs?: ReadonlyArray<object>, subjects?: ReadonlyArray<object>, chosenSubjectIds?: ReadonlyArray<string>, turns?: ReadonlyArray<object>, sceneLocations?: ReadonlyArray<string>, transcriptText?: string, markMainCastReadOnly?: boolean}} [options]
+   * @param {{store: object | null | undefined, campaignId: string, characters?: ReadonlyArray<object>, encounterNpcs?: ReadonlyArray<object>, subjects?: ReadonlyArray<object>, chosenSubjectIds?: ReadonlyArray<string>, turns?: ReadonlyArray<object>, sceneLocations?: ReadonlyArray<string>, transcriptText?: string, excludeMainCastRelationships?: boolean}} [options]
    * @returns {string}
    * @throws {TypeError}
    */
@@ -306,11 +305,11 @@ export class ScribeWorldStateBridge {
       turns = [],
       sceneLocations = [],
       transcriptText = settings.EmptyText,
-      markMainCastReadOnly = false,
+      excludeMainCastRelationships = false,
     } = options;
     const types = settings.Types;
-    if (typeof markMainCastReadOnly !== types.Boolean) {
-      throw new TypeError(settings.Messages.InvalidMarkMainCastReadOnly);
+    if (typeof excludeMainCastRelationships !== types.Boolean) {
+      throw new TypeError(settings.Messages.InvalidExcludeMainCastRelationships);
     }
     const worldState = store !== null && store !== undefined ? store.worldState : null;
     if (
@@ -534,19 +533,21 @@ export class ScribeWorldStateBridge {
       ) {
         continue;
       }
-      const temperatureSuffix =
-        typeof relationship.temperature === settings.Types.String && relationship.temperature.trim().length > settings.Zero
-          ? `${settings.NowJoiner}${relationship.temperature.trim()}`
-          : settings.EmptyText;
-      const ownershipSuffix = markMainCastReadOnly &&
+      if (
+        excludeMainCastRelationships &&
         WorldStateEntityResolver.isMainCastOwner(
           { kind: relationship.fromKind, ref: relationship.fromRef },
           characters,
         )
-        ? settings.MainCastReadOnlySuffix
-        : settings.EmptyText;
+      ) {
+        continue;
+      }
+      const temperatureSuffix =
+        typeof relationship.temperature === settings.Types.String && relationship.temperature.trim().length > settings.Zero
+          ? `${settings.NowJoiner}${relationship.temperature.trim()}`
+          : settings.EmptyText;
       relationLines.push(
-        `${settings.ListPrefix}${relationship.code}${settings.Joiner}${relationship.fromLabel}${settings.RelationArrow}${relationship.toLabel}${settings.Joiner}${relationship.bond}${temperatureSuffix}${ScribeWorldStateBridge.#formatMarkers(relationship)}${ownershipSuffix}`,
+        `${settings.ListPrefix}${relationship.code}${settings.Joiner}${relationship.fromLabel}${settings.RelationArrow}${relationship.toLabel}${settings.Joiner}${relationship.bond}${temperatureSuffix}${ScribeWorldStateBridge.#formatMarkers(relationship)}`,
       );
       const rawFacets = Array.isArray(relationship.facets) ? relationship.facets : [];
       const facetCodeById = new Map();

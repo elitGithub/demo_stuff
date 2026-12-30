@@ -1435,7 +1435,7 @@ export class WorldStateExtractorService {
       turns: targetTurns,
       sceneLocations,
       transcriptText,
-      markMainCastReadOnly: true,
+      excludeMainCastRelationships: true,
     });
 
     const activeScopedCodes = Object.freeze({

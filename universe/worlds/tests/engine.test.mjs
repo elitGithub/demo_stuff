@@ -28,6 +28,7 @@ import { Narrator } from '../src/engine/Narrator.mjs';
 import { NarratorBeatSplitter } from '../src/engine/NarratorBeatSplitter.mjs';
 import { PlayerMessageReader } from '../src/engine/PlayerMessageReader.mjs';
 import { PlayerOverrules } from '../src/engine/PlayerOverrules.mjs';
+import { ProseDials } from '../src/engine/ProseDials.mjs';
 import { ProseGuidance } from '../src/engine/ProseGuidance.mjs';
 import { ReplyStream } from '../src/engine/ReplyStream.mjs';
 import { ReplyStreamSplitter } from '../src/engine/ReplyStreamSplitter.mjs';
@@ -67,6 +68,7 @@ import { CampaignRule } from '../src/store/CampaignRule.mjs';
 import { CharacterCard } from '../src/store/CharacterCard.mjs';
 import { ConflictError } from '../src/store/ConflictError.mjs';
 import { EncounterConfig } from '../src/store/EncounterConfig.mjs';
+import { SceneStyleProfile } from '../src/store/SceneStyleProfile.mjs';
 import { WorldStateEntityResolver } from '../src/store/WorldStateEntityResolver.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
 import { AmbienceCadence } from '../src/store/enums/AmbienceCadence.mjs';
@@ -85,6 +87,8 @@ import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
 import { ItemHolderKind } from '../src/store/enums/ItemHolderKind.mjs';
 import { ProposalAction } from '../src/store/enums/ProposalAction.mjs';
+import { PovTightness } from '../src/store/enums/PovTightness.mjs';
+import { ProseDensity } from '../src/store/enums/ProseDensity.mjs';
 import { ProsePov } from '../src/store/enums/ProsePov.mjs';
 import { ProseTense } from '../src/store/enums/ProseTense.mjs';
 import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
@@ -100,6 +104,7 @@ import { RuleStage } from '../src/store/enums/RuleStage.mjs';
 import { SceneSetting } from '../src/store/enums/SceneSetting.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
+import { ShowTell } from '../src/store/enums/ShowTell.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
 import { TimeCause } from '../src/store/enums/TimeCause.mjs';
@@ -108,6 +113,7 @@ import { TurnDuration } from '../src/store/enums/TurnDuration.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
 import { TurnSize } from '../src/store/enums/TurnSize.mjs';
+import { VocabularyRegister } from '../src/store/enums/VocabularyRegister.mjs';
 import { WorldStateVisibility } from '../src/store/enums/WorldStateVisibility.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { createFakeModelCatalog } from './support/createFakeModelCatalog.mjs';
@@ -12918,7 +12924,7 @@ describe('ReplyStream', () => {
 describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and failures', () => {
   const HTTP_UNAUTHORIZED = 401;
   const CONTEXT_128K = 131072;
-  const CONTEXT_TIGHT = 13500;
+  const CONTEXT_TIGHT = 14500;
   const CONTEXT_TINY = 3010;
   const CONTEXT_DIRECTOR_OVERFLOW = 4000;
   const MODEL_MINI = 'openai/gpt-4.1-mini';
@@ -13308,7 +13314,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
     store.importTurns(campaign.id, rows);
   }
 
-  it('bounds Hero-Gone-scale 300-turn history under ModelCatalog 131072 and trims actively under tight 13500', async () => {
+  it('bounds Hero-Gone-scale 300-turn history under ModelCatalog 131072 and trims actively under tight 14500', async () => {
     const largeFixture = createWorldFixture({ pedantEnabled: false });
     try {
       const { store, campaign, frost, lize, collette } = largeFixture;
@@ -13433,7 +13439,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
         [MODEL_MINI]: CONTEXT_TIGHT,
         [MODEL_MAIN]: CONTEXT_TIGHT,
       });
-      const tightUsage = { prompt_tokens: 10500, completion_tokens: 40, cost: 0.0011 };
+      const tightUsage = { prompt_tokens: CONTEXT_TIGHT - DEFAULT_REPLY_RESERVE, completion_tokens: 40, cost: 0.0011 };
       const { client: tightClient, calls: tightCalls } = createScriptedClient([
         {
           text: buildTaggedDirectorPlan({
@@ -14858,6 +14864,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             ToneBlock.Settings.LengthHierarchyLine,
             expectedLine(ToneBlock.Settings.Label.Tone, world.campaign.styleNotes),
             expectedLine(ToneBlock.Settings.Label.SceneStyle, SceneStyle.PlainText),
+            ...RuleLines.style(world.store.listCampaignRules(world.campaign.id), stage.stage, SceneStyle.None),
           ].join(stage.settings.LineSeparator);
           const nextPrefix = stage.stage === RuleStage.Narrator
             ? stage.settings.IntentPrefix
@@ -14892,6 +14899,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
             ToneBlock.Settings.FixedLine,
             ToneBlock.Settings.LengthHierarchyLine,
             expectedLine(ToneBlock.Settings.Label.SceneStyle, SceneStyle.PlainText),
+            ...RuleLines.style(world.store.listCampaignRules(world.campaign.id), stage.stage, SceneStyle.None),
             TurnEngine.Settings.SceneAnchorPrefix,
           ].join(stage.settings.LineSeparator);
           assert.equal(endText.includes(expectedNoteStart), true);
@@ -23561,10 +23569,10 @@ describe('Wave 3 Task 4: State & Intent Director', () => {
     UserIndex: 1,
     FirstIndex: 0,
     SecondIndex: 1,
-    ExpectedExplicitDesc: 'sex is happening in the scene now',
+    ExpectedExplicitDesc: 'sex is happening in the scene now — stage concrete physical acts and playful escalation one notch at a time across turns rather than rushing to finish',
     ForbiddenExplicitFragment: 'escalating tension',
-    ExpectedTensionDesc: 'something is at stake and could go wrong: a standoff, an argument, sneaking, a threat',
-    ExpectedBanterDesc: 'people are trading lines for the fun of it',
+    ExpectedTensionDesc: 'something is at stake and could go wrong: a standoff, argument, sneaking, or threat — stage concrete pressure, leverage, or a move that tightens the room',
+    ExpectedBanterDesc: 'people are trading lines for the fun of it — stage a snappy conversational riff, tease, or callback off the last line without inventing plot drama',
     EnsembleAgencyPrefix: '14. Player agency: Direct only the world, environment, and NPCs—leave Frost (the player character)\'s dialogue, choices, actions, and inner thoughts to the player. You may refer to Frost (the player character) naturally as the target of NPC attention, speech, or events, and always leave the next player move open.',
     EnsembleYesAndRule: '15. Collaborative "Yes, and": Accept the player\'s stated actions, tone, framing, and player narration immediately as established canon, and direct present cast, walk-ons, and the environment to build forward with concrete reactions, grounded follow-through, or fresh beats that fit the campaign premise and tone.',
     EnsembleDescribedCastRule: '5. Described cast: when CURRENT TURN INPUT describes a person who is there in the scene now (not one only asked about, remembered, or pictured, and not someone who is already a walk-on in <scene_roster>: for them see Merged walk-ons) and whose looks fit exactly one Cast member listed with looks: and presence absent, that person IS that Cast member and has been there all along—bring them in with <npc_return handle="{slug}" seen="{the player\'s exact words that describe them}"/>, give them a <direction>, and do NOT <npc_add> a walk-on for them. When the looks fit nobody, or more than one, use a walk-on.',
@@ -24544,6 +24552,11 @@ describe('Wave 3 Task 5: CharacterBrain native history, voice priming & clean st
         RuleStage.Character,
         { campaignType: CampaignType.Ensemble },
       );
+      const tightStyleRuleLines = RuleLines.style(
+        store.listCampaignRules(campaign.id),
+        RuleStage.Character,
+        SceneStyle.None,
+      );
       const expectedSceneAnchor = `${TurnEngine.Settings.SceneAnchorPrefix}${campaign.sceneState.location}${TurnEngine.Settings.SoloScenePipeSeparator}${TurnEngine.Settings.SceneAnchorDayPrefix}${campaign.sceneState.day}${TurnEngine.Settings.CommaSpace}${campaign.sceneState.timeLabel}`;
       const baseMessages = CharacterBrain.buildMessages({
         campaign,
@@ -24552,6 +24565,7 @@ describe('Wave 3 Task 5: CharacterBrain native history, voice priming & clean st
         playerName: frost.name,
         storyState: TASK5_SUITE.EmptyText,
         ruleLines: tightRuleLines,
+        styleRuleLines: tightStyleRuleLines,
         sceneAnchor: expectedSceneAnchor,
         styleText: SceneStyle.PlainText,
         thisTurn: TASK5_SUITE.EmptyText,
@@ -25224,8 +25238,9 @@ describe(WAVE_4_PROSE_ENGINE_SUITE.SuiteName, () => {
     }
   });
 
-  it('injects proseSample as a native user/assistant calibration pair before mergedHistory with strict alternation and omits blank samples', () => {
+  it('injects proseSample inside Stage note with KV-cache-stable history prefix and omits blank samples', () => {
     const suite = WAVE_4_PROSE_ENGINE_SUITE;
+    const narratorHeader = ToneBlock.Settings.ProseSampleHeader[ProseDials.Settings.StageNarrator];
     const historyCases = [
       [],
       [{ role: suite.RoleAssistant, content: suite.OpeningAssistant }],
@@ -25254,10 +25269,16 @@ describe(WAVE_4_PROSE_ENGINE_SUITE.SuiteName, () => {
         thisTurn: suite.ThisTurn,
       });
       assertStrictAlternation(messages);
-      assert.equal(messages[suite.One].role, suite.RoleUser);
-      assert.equal(messages[suite.One].content, ProseGuidance.Settings.NarratorCalibrationUserLine);
-      assert.equal(messages[suite.Two].role, suite.RoleAssistant);
-      assert.equal(messages[suite.Two].content, suite.ProseSampleTrimmed);
+      const finalUser = NarratorMessageShape.finalUserContent(messages);
+      const stageNote = NarratorMessageShape.stageNoteBody(finalUser);
+      assert.equal(stageNote.includes(ToneBlock.Settings.StyleAnchorPrecedenceLine), true);
+      assert.equal(stageNote.includes(narratorHeader), true);
+      assert.equal(stageNote.includes(suite.ProseSampleTrimmed), true);
+      const prefixMessages = messages.slice(suite.Zero, messages.length - suite.One);
+      assert.equal(
+        prefixMessages.some((msg) => msg.content.includes(suite.ProseSampleTrimmed)),
+        false,
+      );
     }
 
     for (const blankSample of suite.BlankSamples) {
@@ -25274,14 +25295,20 @@ describe(WAVE_4_PROSE_ENGINE_SUITE.SuiteName, () => {
       assertStrictAlternation(messages);
       assert.equal(messages.length, suite.Two);
       assert.equal(
-        messages.some((msg) => msg.content.includes(ProseGuidance.Settings.NarratorCalibrationUserLine)),
+        messages.some((msg) => msg.content.includes(narratorHeader)),
+        false,
+      );
+      assert.equal(
+        messages.some((msg) => msg.content.includes(ToneBlock.Settings.StyleAnchorPrecedenceLine)),
         false,
       );
     }
   });
 
-  it('budgets proseSample inside Ensemble TurnEngine under RequestBudget and isolates it from CharacterBrain', async () => {
+  it('budgets proseSample inside Ensemble TurnEngine under RequestBudget and delivers voice-preserving framing to CharacterBrain', async () => {
     const suite = WAVE_4_PROSE_ENGINE_SUITE;
+    const narratorHeader = ToneBlock.Settings.ProseSampleHeader[ProseDials.Settings.StageNarrator];
+    const characterHeader = ToneBlock.Settings.ProseSampleHeader[ProseDials.Settings.StageCharacter];
     const world = createWorldFixture({ pedantEnabled: false });
     try {
       const { store, campaign, frost, lize } = world;
@@ -25333,13 +25360,25 @@ describe(WAVE_4_PROSE_ENGINE_SUITE.SuiteName, () => {
 
       const narratorMessages = calls[suite.One].payload.messages;
       assertStrictAlternation(narratorMessages);
-      assert.equal(narratorMessages[suite.One].content, ProseGuidance.Settings.NarratorCalibrationUserLine);
-      assert.equal(narratorMessages[suite.Two].content, suite.ProseSampleWithToken);
+      const narratorStage = NarratorMessageShape.stageNoteBody(
+        NarratorMessageShape.finalUserContent(narratorMessages),
+      );
+      assert.equal(narratorStage.includes(narratorHeader), true);
+      assert.equal(narratorStage.includes(suite.ProseSampleWithToken), true);
+      assert.equal(
+        narratorMessages
+          .slice(suite.Zero, narratorMessages.length - suite.One)
+          .some((msg) => msg.content.includes(suite.ProseSampleUniqueToken)),
+        false,
+      );
 
       const brainMessages = calls[suite.Two].payload.messages;
-      const brainJoined = brainMessages.map((msg) => msg.content).join(CharacterBrain.Settings.LineSeparator);
-      assert.equal(brainJoined.includes(suite.ProseSampleUniqueToken), false);
-      assert.equal(brainJoined.includes(ProseGuidance.Settings.NarratorCalibrationUserLine), false);
+      const brainStage = NarratorMessageShape.stageNoteBody(
+        NarratorMessageShape.finalUserContent(brainMessages),
+      );
+      assert.equal(brainStage.includes(characterHeader), true);
+      assert.equal(brainStage.includes(suite.ProseSampleUniqueToken), true);
+      assert.equal(brainStage.includes(narratorHeader), false);
 
       const tightCatalog = createContextCatalog({
         [suite.ModelMini]: suite.Context128k,
@@ -25456,8 +25495,9 @@ describe(WAVE_4_PROSE_ENGINE_SUITE.SuiteName, () => {
     }
   });
 
-  it('applies ReplyLength, ProseTense, and SecondPerson POV in CharacterBrain.buildMessages without ever emitting campaign.proseSample', () => {
+  it('applies ReplyLength, ProseTense, SecondPerson POV, and voice-preserving proseSample in CharacterBrain.buildMessages', () => {
     const suite = WAVE_4_PROSE_ENGINE_SUITE;
+    const characterHeader = ToneBlock.Settings.ProseSampleHeader[ProseDials.Settings.StageCharacter];
     for (const replyLength of ReplyLength.AllValues) {
       const messages = CharacterBrain.buildMessages({
         campaign: {
@@ -25472,8 +25512,31 @@ describe(WAVE_4_PROSE_ENGINE_SUITE.SuiteName, () => {
         direction: { ...suite.Direction, size: TurnSize.Scene },
         thisTurn: suite.ThisTurn,
       });
-      const joined = messages.map((msg) => msg.content).join(CharacterBrain.Settings.LineSeparator);
-      assert.equal(joined.includes(suite.ProseSampleUniqueToken), false);
+      const stageNote = NarratorMessageShape.stageNoteBody(
+        NarratorMessageShape.finalUserContent(messages),
+      );
+      assert.equal(stageNote.includes(characterHeader), true);
+      assert.equal(stageNote.includes(suite.ProseSampleUniqueToken), true);
+      assert.equal(stageNote.includes(ToneBlock.Settings.StyleAnchorPrecedenceLine), true);
+      const retryMessages = CharacterBrain.buildMessages({
+        campaign: {
+          id: suite.CampaignId,
+          premise: suite.Premise,
+          replyLength,
+          proseSample: suite.ProseSampleWithToken,
+        },
+        character: suite.CharacterMeta,
+        card: suite.CharCardData,
+        playerName: suite.PlayerName,
+        direction: { ...suite.Direction, size: TurnSize.Scene },
+        nonExplicitRetry: true,
+        thisTurn: suite.ThisTurn,
+      });
+      const retryStage = NarratorMessageShape.stageNoteBody(
+        NarratorMessageShape.finalUserContent(retryMessages),
+      );
+      assert.equal(retryStage.includes(suite.ProseSampleUniqueToken), false);
+      assert.equal(retryStage.includes(characterHeader), false);
       const rules = readCharacterRuleLines(messages[suite.Zero].content);
       assert.equal(rules[suite.One].includes(ProseGuidance.characterBrainRuleParagraphTarget(replyLength)), true);
       assert.equal(
@@ -36925,8 +36988,8 @@ describe('Explicit / NSFW Ensemble engine, Director, Narrator, CharacterBrain, a
       'Content ceiling (Explicit / NSFW, active): Write vivid, candid, uninhibited adult erotica among consenting adult characters.',
     ExpectedStageContentGuidancePrefix: 'Content guidance: Content ceiling (Explicit / NSFW, active):',
     ExcludedMinorsTriggerPattern: /\b(?:minors|children)\b/i,
-    ExpectedExplicitStyleMarker: 'Write physical intimacy plainly and directly—naming bodies, arousal, fluids, and acts',
-    ExcludedPlainTextMarker: 'Plain, natural prose grounded in what was just said',
+    ExpectedExplicitStyleMarker: 'Write physical intimacy plainly and directly—naming bodies, arousal, fluids, touch, and acts',
+    ExcludedPlainTextMarker: 'Plain, grounded everyday prose that matches the scale of what was just said',
     ExcludedExplicitOpenMarker: 'Content ceiling (Explicit, world-driven):',
     ExcludedExplicitOpenStyleDescMarker:
       '- explicit: sex is happening in the scene now, or an active NPC or cast member is initiating or escalating into it',
@@ -36938,7 +37001,7 @@ describe('Explicit / NSFW Ensemble engine, Director, Narrator, CharacterBrain, a
     ExpectedFadeToBlackProseMarker: 'Content ceiling (Fade to black): Keep romance and intimacy non-explicit',
     ExpectedProseNonExplicitMarker: 'WITHOUT sexually explicit, graphic, or anatomical detail',
     ExcludedDoNotFadeMarker: 'Name sexual anatomy, arousal, bodily fluids',
-    ExpectedEmotionalStyleMarker: 'Plain, unhurried prose that lets moments breathe.',
+    ExpectedEmotionalStyleMarker: 'Unhurried, plain-spoken prose that gives weight and breathing room to what passes between people.',
     RelocatingHeaderInput: '*[Day 1, Night, Master Bedroom]*\nI close the bedroom door behind us.',
     DirectorMasterBedroomReply: [
       '<scene changed="yes">Master Bedroom | day 1 | Night | private</scene>',
@@ -38128,6 +38191,542 @@ describe('GF-69 Task 1: ReplyLength-scaled beat spans, explicit stage guidance m
         assert.equal(brainRetryStage.includes(GF69_SUITE.EmotionalRuleE1Line), true);
       } finally {
         fixture.store.close();
+      }
+    }
+  });
+});
+
+describe('RP #43 Task 2: Prose Dials, 8-Style Profiles, Recency proseSample, Director Session Focus, and Non-Explicit Retry', () => {
+  const RP43_SUITE = Object.freeze({
+    Zero: 0,
+    One: 1,
+    Two: 2,
+    Three: 3,
+    Four: 4,
+    ReplyReserve: 512,
+    CampaignId: 'camp-rp43-t2',
+    Premise: 'Rain-soaked harbor warehouse at dusk.',
+    StyleNotes: 'Grounded maritime realism.',
+    WorldDirection: 'Dockhands speak bluntly and mind their ledgers.',
+    ContentGuidanceLine: 'Write candid adult scenes directly.',
+    StyleText: 'Short brisk harbor sentences.',
+    StyleRuleLine: '- Keep dialogue rooted in the room.',
+    DialLineOne: 'Prose density: Sparse—lean sentences, one concrete sensory detail per beat, zero padding.',
+    DialLineTwo: 'Genre flavor: Maritime noir',
+    BlankLine: '   ',
+    EmptyText: '',
+    NoLines: Object.freeze([]),
+    CampaignSample: 'Salt crusted the brass cleats along Pier Four.',
+    SceneSample: 'Lantern oil hissed against cold iron bolts.',
+    CombatSample: 'Boots skidded on wet planks before steel rang.',
+    EmotionalSample: 'Neither spoke while the kettle cooled on the stove.',
+    ExplicitSample: 'Warm palms pressed flat against damp collarbones.',
+    CustomNoneText: 'Dry dockside matter-of-fact prose with zero theatrics.',
+    CustomExplicitText: 'Unfiltered intimate harbor prose with lingering physical heat.',
+    CustomEmotionalText: 'Quiet dockside honesty after the rain stops.',
+    StyleAnchor: 'Raymond Chandler',
+    GenreFlavor: 'Maritime noir',
+    AvoidWords: 'shivered, chuckled',
+    SessionFocus: 'Uncover who bribed the harbor master before dawn.',
+    PaddedSessionFocus: '  Uncover who bribed the harbor master before dawn.  ',
+    BlankSessionFocus: '   ',
+    InvalidSessionFocusNumber: 42,
+    InvalidDialLinesString: 'not-an-array',
+    InvalidDialLinesElement: Object.freeze([42]),
+    InvalidProseSampleNumber: 99,
+    InvalidStageNumber: 7,
+    InvalidStageValue: 'director',
+    PlayerName: 'Frost',
+    CharacterMeta: Object.freeze({ name: 'Lize' }),
+    CharCard: Object.freeze({
+      personalitySummary: 'Sharp-eyed quartermaster.',
+      speechExamples: Object.freeze(['"Check the manifest twice."']),
+    }),
+    Direction: Object.freeze({ reacting: 'Frost', beatGoal: 'Answer plainly.' }),
+    ThisTurn: 'Frost sets the ledger on the crate.',
+    HistoryMessages: Object.freeze([
+      Object.freeze({ role: 'user', content: 'Frost opens the warehouse door.' }),
+      Object.freeze({ role: 'assistant', content: 'Cold draft sweeps across the stacked timber.' }),
+    ]),
+    ModelId: 'openai/gpt-4.1-mini',
+    NarratorStreamReply: 'The rope creaks against the piling.',
+    BrainStreamReply: '<thoughts>Watch the manifest.</thoughts><reply>"Manifest is short two crates," she said.</reply><next>none</next>',
+    FinishStop: 'stop',
+    RefusalText: 'I cannot assist with that request.',
+    RefusalFinishReason: 'content_filter',
+    NarratorRetryReply: 'Quiet lantern light steadies across the wet floorboards.',
+    BrainRetryReply: 'Lize lets out a slow breath and sets the tally down.',
+    ExplicitCeilings: Object.freeze([
+      ContentCeiling.Explicit,
+      ContentCeiling.ExplicitOpen,
+      ContentCeiling.ExplicitNsfw,
+    ]),
+    RuleP1Marker: 'Match everyday moments with natural, proportional replies',
+    RuleP2Marker: 'Show people engaged in their own ordinary tasks',
+    RuleX1Marker: 'Once an intimate beat reaches its natural finish, transition smoothly',
+    ExplicitDirectorXml: [
+      '<scene changed="no">Oak Bedroom | day 1 | Evening | private</scene>',
+      '<duration>short</duration>',
+      '<busy>empty</busy>',
+      '<setting>indoors</setting>',
+      '<situation>Lize closes the bedroom latch behind them.</situation>',
+      '<input>player</input>',
+      '<encounter accepted="no"></encounter>',
+      '<pacing>focused_one</pacing>',
+      '<narrator size="beat">Warm rain streaks the bedroom window as the lamp dips low.</narrator>',
+      '<direction to="lize" reacting="player" size="beat">Draw Frost closer by the collar.</direction>',
+      '<style>explicit</style>',
+    ].join('\n'),
+    NormalDirectorXml: [
+      '<scene changed="no">Oak Bedroom | day 1 | Evening | private</scene>',
+      '<duration>short</duration>',
+      '<busy>sparse</busy>',
+      '<setting>indoors</setting>',
+      '<situation>Lize tallies the timber crates beside Frost.</situation>',
+      '<input>player</input>',
+      '<encounter accepted="no"></encounter>',
+      '<pacing>focused_one</pacing>',
+      '<narrator size="beat">Harbor bells toll once beyond the shuttered window.</narrator>',
+      '<direction to="lize" reacting="player" size="beat">Answer Frost about the missing crate.</direction>',
+      '<style>none</style>',
+    ].join('\n'),
+  });
+
+  it('ToneBlock.lines supports standalone dialLines/proseSample, deterministic order, narrator vs character framing, and strict validation', () => {
+    const suite = RP43_SUITE;
+    const narratorHeader = ToneBlock.Settings.ProseSampleHeader[ProseDials.Settings.StageNarrator];
+    const characterHeader = ToneBlock.Settings.ProseSampleHeader[ProseDials.Settings.StageCharacter];
+    const fence = ToneBlock.Settings.ProseSampleFence;
+
+    const dialOnly = ToneBlock.lines({
+      styleText: suite.EmptyText,
+      dialLines: [suite.DialLineOne, suite.BlankLine],
+      styleRuleLines: suite.NoLines,
+    });
+    assert.deepEqual(dialOnly, [
+      ToneBlock.Settings.FixedLine,
+      ToneBlock.Settings.LengthHierarchyLine,
+      suite.DialLineOne,
+      ToneBlock.Settings.StyleAnchorPrecedenceLine,
+    ]);
+
+    const narratorSampleOnly = ToneBlock.lines({
+      styleText: suite.EmptyText,
+      proseSample: suite.CampaignSample,
+      proseSampleStage: ProseDials.Settings.StageNarrator,
+      styleRuleLines: suite.NoLines,
+    });
+    assert.deepEqual(narratorSampleOnly, [
+      ToneBlock.Settings.FixedLine,
+      ToneBlock.Settings.LengthHierarchyLine,
+      ToneBlock.Settings.StyleAnchorPrecedenceLine,
+      [narratorHeader, fence, suite.CampaignSample, fence].join(ToneBlock.Settings.LineSeparator),
+    ]);
+
+    const characterFull = ToneBlock.lines({
+      styleNotes: suite.StyleNotes,
+      worldDirection: suite.WorldDirection,
+      styleText: suite.StyleText,
+      contentGuidanceLine: suite.ContentGuidanceLine,
+      dialLines: [suite.DialLineOne, suite.DialLineTwo],
+      proseSample: suite.SceneSample,
+      proseSampleStage: ProseDials.Settings.StageCharacter,
+      styleRuleLines: [suite.StyleRuleLine],
+    });
+    assert.deepEqual(characterFull, [
+      ToneBlock.Settings.FixedLine,
+      ToneBlock.Settings.LengthHierarchyLine,
+      `${ToneBlock.Settings.Label.Tone}: ${suite.StyleNotes}`,
+      `${ToneBlock.Settings.Label.WorldDirection}: ${suite.WorldDirection}`,
+      `${ToneBlock.Settings.Label.SceneStyle}: ${suite.StyleText}`,
+      `${ToneBlock.Settings.Label.ContentGuidance}: ${suite.ContentGuidanceLine}`,
+      suite.DialLineOne,
+      suite.DialLineTwo,
+      ToneBlock.Settings.StyleAnchorPrecedenceLine,
+      [characterHeader, fence, suite.SceneSample, fence].join(ToneBlock.Settings.LineSeparator),
+      suite.StyleRuleLine,
+    ]);
+
+    const noDialsNoSample = ToneBlock.lines({
+      styleText: suite.StyleText,
+      dialLines: [suite.BlankLine],
+      proseSample: suite.BlankLine,
+      styleRuleLines: suite.NoLines,
+    });
+    assert.equal(noDialsNoSample.includes(ToneBlock.Settings.StyleAnchorPrecedenceLine), false);
+
+    assert.throws(
+      () => ToneBlock.lines({ dialLines: suite.InvalidDialLinesString, styleRuleLines: suite.NoLines }),
+      TypeError,
+    );
+    assert.throws(
+      () => ToneBlock.lines({ dialLines: suite.InvalidDialLinesElement, styleRuleLines: suite.NoLines }),
+      TypeError,
+    );
+    assert.throws(
+      () => ToneBlock.lines({ proseSample: suite.InvalidProseSampleNumber, styleRuleLines: suite.NoLines }),
+      TypeError,
+    );
+    assert.throws(
+      () => ToneBlock.lines({ proseSampleStage: suite.InvalidStageNumber, styleRuleLines: suite.NoLines }),
+      TypeError,
+    );
+    assert.throws(
+      () => ToneBlock.lines({ proseSampleStage: suite.InvalidStageValue, styleRuleLines: suite.NoLines }),
+      RangeError,
+    );
+  });
+
+  it('keeps unset campaigns clean, applies per-scene overrides and sample forwarding in Narrator.narrate and CharacterBrain.reply, and keeps KV history prefix stable', async () => {
+    const suite = RP43_SUITE;
+    const unsetCampaign = { id: suite.CampaignId, premise: suite.Premise };
+    const unsetNarratorStage = NarratorMessageShape.stageNoteBody(
+      NarratorMessageShape.finalUserContent(
+        Narrator.buildMessages({
+          campaign: unsetCampaign,
+          styleText: suite.StyleText,
+          thisTurn: suite.ThisTurn,
+        }),
+      ),
+    );
+    assert.equal(unsetNarratorStage.includes(ToneBlock.Settings.StyleAnchorPrecedenceLine), false);
+    assert.equal(unsetNarratorStage.includes(ProseDials.Settings.Descriptors.ProseDensity[ProseDensity.Sparse]), false);
+
+    const unsetBrainStage = NarratorMessageShape.stageNoteBody(
+      NarratorMessageShape.finalUserContent(
+        CharacterBrain.buildMessages({
+          campaign: unsetCampaign,
+          character: suite.CharacterMeta,
+          card: suite.CharCard,
+          styleText: suite.StyleText,
+          direction: suite.Direction,
+          thisTurn: suite.ThisTurn,
+        }),
+      ),
+    );
+    assert.equal(unsetBrainStage.includes(ToneBlock.Settings.StyleAnchorPrecedenceLine), false);
+
+    const dialedCampaign = {
+      id: suite.CampaignId,
+      premise: suite.Premise,
+      proseSample: suite.CampaignSample,
+      styleAnchor: suite.StyleAnchor,
+      proseDensity: ProseDensity.Dense,
+      vocabularyRegister: VocabularyRegister.Hardboiled,
+      showTell: ShowTell.DirectTell,
+      povTightness: PovTightness.Tight,
+      genreFlavor: suite.GenreFlavor,
+      avoidWords: suite.AvoidWords,
+      sessionFocus: suite.SessionFocus,
+    };
+    const combatProfile = SceneStyleProfile.validate(SceneStyle.Combat, {
+      text: SceneStyle.Defaults.combat,
+      proseDensity: ProseDensity.Sparse,
+      showTell: ShowTell.StrictShow,
+      proseSample: suite.CombatSample,
+    });
+    const inheritProfile = SceneStyleProfile.validate(SceneStyle.None, {
+      text: SceneStyle.Defaults.none,
+      proseDensity: ProseDensity.Inherit,
+      showTell: ShowTell.Inherit,
+      proseSample: suite.EmptyText,
+    });
+
+    const combatMessages = Narrator.buildMessages({
+      campaign: dialedCampaign,
+      historyMessages: suite.HistoryMessages,
+      sceneStyle: SceneStyle.Combat,
+      styleText: combatProfile.text,
+      sceneStyleProfile: combatProfile,
+      thisTurn: suite.ThisTurn,
+    });
+    const normalMessages = Narrator.buildMessages({
+      campaign: dialedCampaign,
+      historyMessages: suite.HistoryMessages,
+      sceneStyle: SceneStyle.None,
+      styleText: inheritProfile.text,
+      sceneStyleProfile: inheritProfile,
+      thisTurn: suite.ThisTurn,
+    });
+    assert.deepEqual(
+      combatMessages.slice(suite.Zero, combatMessages.length - suite.One),
+      normalMessages.slice(suite.Zero, normalMessages.length - suite.One),
+    );
+
+    const combatStage = NarratorMessageShape.stageNoteBody(NarratorMessageShape.finalUserContent(combatMessages));
+    assert.equal(combatStage.includes(ProseDials.Settings.Descriptors.ProseDensity[ProseDensity.Sparse]), true);
+    assert.equal(combatStage.includes(ProseDials.Settings.Descriptors.ProseDensity[ProseDensity.Dense]), false);
+    assert.equal(combatStage.includes(ProseDials.Settings.Descriptors.ShowTell[ShowTell.StrictShow]), true);
+    assert.equal(combatStage.includes(suite.CombatSample), true);
+    assert.equal(combatStage.includes(suite.CampaignSample), false);
+
+    const normalStage = NarratorMessageShape.stageNoteBody(NarratorMessageShape.finalUserContent(normalMessages));
+    assert.equal(normalStage.includes(ProseDials.Settings.Descriptors.ProseDensity[ProseDensity.Dense]), true);
+    assert.equal(normalStage.includes(ProseDials.Settings.Descriptors.ShowTell[ShowTell.DirectTell]), true);
+    assert.equal(normalStage.includes(suite.CampaignSample), true);
+
+    const capturedStreamRequests = [];
+    const fakeStreamClient = {
+      /**
+       * @param {object} request
+       * @returns {Promise<{text: string, truncated: boolean, spendId: null, refused: boolean, refusal: null, finishReason: string}>}
+       */
+      async stream(request) {
+        capturedStreamRequests.push(request);
+        const isFirst = capturedStreamRequests.length === suite.One;
+        return {
+          text: isFirst ? suite.NarratorStreamReply : suite.BrainStreamReply,
+          truncated: false,
+          spendId: null,
+          refused: false,
+          refusal: null,
+          finishReason: suite.FinishStop,
+        };
+      },
+    };
+
+    await Narrator.narrate({
+      campaign: dialedCampaign,
+      playerName: suite.PlayerName,
+      sceneStyle: SceneStyle.Combat,
+      styleText: combatProfile.text,
+      sceneStyleProfile: combatProfile,
+      thisTurn: suite.ThisTurn,
+      model: suite.ModelId,
+      replyReserve: suite.ReplyReserve,
+      client: fakeStreamClient,
+    });
+    const narratedStage = NarratorMessageShape.stageNoteBody(
+      NarratorMessageShape.finalUserContent(capturedStreamRequests[suite.Zero].messages),
+    );
+    assert.equal(narratedStage.includes(suite.CombatSample), true);
+    assert.equal(narratedStage.includes(ProseDials.Settings.Descriptors.ProseDensity[ProseDensity.Sparse]), true);
+
+    await CharacterBrain.reply({
+      campaign: dialedCampaign,
+      character: suite.CharacterMeta,
+      card: suite.CharCard,
+      sceneStyle: SceneStyle.Combat,
+      styleText: combatProfile.text,
+      sceneStyleProfile: combatProfile,
+      direction: suite.Direction,
+      thisTurn: suite.ThisTurn,
+      model: suite.ModelId,
+      replyReserve: suite.ReplyReserve,
+      client: fakeStreamClient,
+    });
+    const repliedStage = NarratorMessageShape.stageNoteBody(
+      NarratorMessageShape.finalUserContent(capturedStreamRequests[suite.One].messages),
+    );
+    assert.equal(repliedStage.includes(suite.CombatSample), true);
+    assert.equal(repliedStage.includes(ProseDials.Settings.Descriptors.ProseDensity[ProseDensity.Sparse]), true);
+    assert.equal(
+      repliedStage.includes(ToneBlock.Settings.ProseSampleHeader[ProseDials.Settings.StageCharacter]),
+      true,
+    );
+    assert.equal(
+      repliedStage.includes(ProseDials.Settings.Descriptors.PovTightnessCharacter[PovTightness.Tight]),
+      true,
+    );
+  });
+
+  it('Director emits SESSION FOCUS after WORLD DIRECTION in Ensemble, includes SessionFocusRule, omits when blank, and rejects non-string sessionFocus', async () => {
+    const suite = RP43_SUITE;
+    const fixture = createWorldFixture();
+    try {
+      const { store, campaign, frost, lize } = fixture;
+      const idleRoll = {
+        triggered: false,
+        forced: false,
+        plausibilityRequired: false,
+        targetKind: null,
+        stance: null,
+      };
+      const { client, calls } = createScriptedClient([
+        { text: suite.NormalDirectorXml },
+        { text: suite.NormalDirectorXml },
+      ], { store });
+
+      await Director.planTurn({
+        campaign: {
+          ...campaign,
+          worldDirection: suite.WorldDirection,
+          sessionFocus: suite.PaddedSessionFocus,
+        },
+        characters: [frost, lize],
+        preState: campaign.sceneState,
+        turnInput: suite.ThisTurn,
+        mode: TurnMode.Normal,
+        encounterRoll: idleRoll,
+        model: suite.ModelId,
+        client,
+      });
+
+      const systemPrompt = calls[suite.Zero].payload.messages[suite.Zero].content;
+      const userPrompt = calls[suite.Zero].payload.messages[suite.One].content;
+      assert.equal(systemPrompt.includes(Director.Settings.SessionFocusRule), true);
+      const worldDirIndex = userPrompt.indexOf(`${Director.Settings.WorldDirectionHeader}${suite.WorldDirection}`);
+      const sessionFocusIndex = userPrompt.indexOf(`${Director.Settings.SessionFocusHeader}${suite.SessionFocus}`);
+      assert.equal(worldDirIndex >= suite.Zero, true);
+      assert.equal(sessionFocusIndex > worldDirIndex, true);
+
+      await Director.planTurn({
+        campaign: {
+          ...campaign,
+          worldDirection: suite.EmptyText,
+          sessionFocus: suite.BlankSessionFocus,
+        },
+        characters: [frost, lize],
+        preState: campaign.sceneState,
+        turnInput: suite.ThisTurn,
+        mode: TurnMode.Normal,
+        encounterRoll: idleRoll,
+        model: suite.ModelId,
+        client,
+      });
+      const blankUserPrompt = calls[suite.One].payload.messages[suite.One].content;
+      assert.equal(blankUserPrompt.includes(Director.Settings.SessionFocusHeader), false);
+
+      await assert.rejects(
+        () => Director.planTurn({
+          campaign: {
+            ...campaign,
+            sessionFocus: suite.InvalidSessionFocusNumber,
+          },
+          characters: [frost, lize],
+          preState: campaign.sceneState,
+          turnInput: suite.ThisTurn,
+          mode: TurnMode.Normal,
+          encounterRoll: idleRoll,
+          model: suite.ModelId,
+          client,
+        }),
+        TypeError,
+      );
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('TurnEngine forwards custom Normal style profile + P1/P2 rules on none turns and flips explicit profile/drops samples on nonExplicitRetry across all explicit ceilings', async () => {
+    const suite = RP43_SUITE;
+    const normalFixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize } = normalFixture;
+      store.updateCampaign(campaign.id, {
+        proseSample: suite.CampaignSample,
+        proseDensity: ProseDensity.Dense,
+        sceneStyleProfiles: {
+          [SceneStyle.None]: {
+            text: suite.CustomNoneText,
+            proseDensity: ProseDensity.Sparse,
+            showTell: ShowTell.StrictShow,
+            proseSample: suite.SceneSample,
+          },
+        },
+        sceneState: {
+          ...campaign.sceneState,
+          presentIds: [frost.id, lize.id],
+          style: SceneStyle.None,
+        },
+      });
+      const { client, calls } = createScriptedClient([
+        { text: suite.NormalDirectorXml },
+        buildNarratorStreamEntry(suite.NarratorStreamReply),
+        buildBrainStreamEntry({ reply: suite.BrainRetryReply }),
+      ], { store });
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog(),
+      });
+      await engine.runTurn({ campaignId: campaign.id, text: suite.ThisTurn });
+
+      for (const stageCall of [calls[suite.One], calls[suite.Two]]) {
+        const stageBody = NarratorMessageShape.stageNoteBody(
+          NarratorMessageShape.finalUserContent(stageCall.payload.messages),
+        );
+        assert.equal(stageBody.includes(suite.CustomNoneText), true);
+        assert.equal(stageBody.includes(suite.SceneSample), true);
+        assert.equal(stageBody.includes(suite.CampaignSample), false);
+        assert.equal(stageBody.includes(ProseDials.Settings.Descriptors.ProseDensity[ProseDensity.Sparse]), true);
+        assert.equal(stageBody.includes(ProseDials.Settings.Descriptors.ShowTell[ShowTell.StrictShow]), true);
+        assert.equal(stageBody.includes(suite.RuleP1Marker), true);
+        assert.equal(stageBody.includes(suite.RuleP2Marker), true);
+      }
+    } finally {
+      normalFixture.store.close();
+    }
+
+    for (const explicitCeiling of suite.ExplicitCeilings) {
+      const retryFixture = createWorldFixture({ pedantEnabled: false });
+      try {
+        const { store, campaign, frost, lize } = retryFixture;
+        store.updateCampaign(campaign.id, {
+          contentCeiling: explicitCeiling,
+          refusalPolicy: RefusalPolicy.NonExplicitOnly,
+          proseSample: suite.CampaignSample,
+          sceneStyleProfiles: {
+            [SceneStyle.Explicit]: {
+              text: suite.CustomExplicitText,
+              proseDensity: ProseDensity.Dense,
+              showTell: ShowTell.DirectTell,
+              proseSample: suite.ExplicitSample,
+            },
+            [SceneStyle.Emotional]: {
+              text: suite.CustomEmotionalText,
+              proseDensity: ProseDensity.Sparse,
+              showTell: ShowTell.StrictShow,
+              proseSample: suite.EmotionalSample,
+            },
+          },
+          sceneState: {
+            ...campaign.sceneState,
+            presentIds: [frost.id, lize.id],
+            style: SceneStyle.Explicit,
+          },
+        });
+        const { client, calls } = createScriptedClient([
+          { text: suite.ExplicitDirectorXml },
+          buildNarratorStreamEntry(suite.RefusalText, { finishReason: suite.RefusalFinishReason }),
+          buildNarratorStreamEntry(suite.NarratorRetryReply),
+          buildBrainStreamEntry({ reply: suite.RefusalText, finishReason: suite.RefusalFinishReason }),
+          buildBrainStreamEntry({ reply: suite.BrainRetryReply }),
+        ], { store });
+        const engine = new TurnEngine({
+          store,
+          client,
+          scribeService: new ScribeService({ store }),
+          modelCatalog: createContextCatalog(),
+        });
+        await engine.runTurn({ campaignId: campaign.id, text: suite.ThisTurn });
+
+        for (const [primaryIdx, retryIdx] of [[suite.One, suite.Two], [suite.Three, suite.Four]]) {
+          const primaryStage = NarratorMessageShape.stageNoteBody(
+            NarratorMessageShape.finalUserContent(calls[primaryIdx].payload.messages),
+          );
+          const retryStage = NarratorMessageShape.stageNoteBody(
+            NarratorMessageShape.finalUserContent(calls[retryIdx].payload.messages),
+          );
+          assert.equal(primaryStage.includes(suite.CustomExplicitText), true);
+          assert.equal(primaryStage.includes(suite.ExplicitSample), true);
+          assert.equal(primaryStage.includes(ProseDials.Settings.Descriptors.ProseDensity[ProseDensity.Dense]), true);
+          assert.equal(primaryStage.includes(suite.RuleX1Marker), true);
+
+          assert.equal(retryStage.includes(suite.CustomEmotionalText), true);
+          assert.equal(retryStage.includes(suite.CustomExplicitText), false);
+          assert.equal(retryStage.includes(ProseDials.Settings.Descriptors.ProseDensity[ProseDensity.Sparse]), true);
+          assert.equal(retryStage.includes(ProseDials.Settings.Descriptors.ProseDensity[ProseDensity.Dense]), false);
+          assert.equal(retryStage.includes(ProseDials.Settings.Descriptors.ShowTell[ShowTell.StrictShow]), true);
+          assert.equal(retryStage.includes(suite.ExplicitSample), false);
+          assert.equal(retryStage.includes(suite.EmotionalSample), false);
+          assert.equal(retryStage.includes(suite.CampaignSample), false);
+          assert.equal(retryStage.includes(`${ToneBlock.Settings.Label.ContentGuidance}:`), false);
+          assert.equal(retryStage.includes(suite.RuleX1Marker), false);
+        }
+      } finally {
+        retryFixture.store.close();
       }
     }
   });

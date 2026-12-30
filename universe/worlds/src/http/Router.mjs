@@ -4,6 +4,7 @@ import { CampaignTypeProfile } from '../engine/CampaignTypeProfile.mjs';
 import { ContentGuidance } from '../engine/ContentGuidance.mjs';
 import { FlashbackDraft } from '../engine/FlashbackDraft.mjs';
 import { PlayerMessageReader } from '../engine/PlayerMessageReader.mjs';
+import { ProseDials } from '../engine/ProseDials.mjs';
 import { PlayerBeatKind } from '../engine/enums/PlayerBeatKind.mjs';
 import { TurnEngine } from '../engine/TurnEngine.mjs';
 import { MuseService } from '../scribe/MuseService.mjs';
@@ -30,6 +31,7 @@ import { EncounterConfig } from '../store/EncounterConfig.mjs';
 import { LibraryStore } from '../store/LibraryStore.mjs';
 import { RuleDefaults } from '../store/RuleDefaults.mjs';
 import { RuleGroups } from '../store/RuleGroups.mjs';
+import { SceneStyleProfile } from '../store/SceneStyleProfile.mjs';
 import { SqliteStore } from '../store/SqliteStore.mjs';
 import { StorePagination } from '../store/StorePagination.mjs';
 import { WorldDefaults } from '../store/WorldDefaults.mjs';
@@ -74,6 +76,7 @@ export class Router {
     'models',
     'sampling',
     'sceneStyles',
+    SqliteStore.Settings.ProtocolMessages.SceneStyleProfilesLabel,
     'publicOdds',
     'privateOdds',
     'scribeInterval',
@@ -323,6 +326,7 @@ export class Router {
       'prosePov',
       'proseTense',
       'proseSample',
+      ...ProseDials.Settings.DialKeys,
       SqliteStore.Settings.ProseKeys.ContentCeiling,
       SqliteStore.Settings.ProseKeys.RefusalPolicy,
       SqliteStore.Settings.ProseKeys.DirectorInitiative,
@@ -415,6 +419,16 @@ export class Router {
     SegmentCount: 3,
     SegmentIndex: 1,
     ResourceIndex: 2,
+    Messages: Object.freeze({
+      SceneStyleProfilesObject: 'sceneStyleProfiles must be an object.',
+      /**
+       * @param {string} styleKey
+       * @returns {string}
+       */
+      nonEditableSceneStyleProfile(styleKey) {
+        return `sceneStyleProfiles.${styleKey} is not an editable scene style.`;
+      },
+    }),
   });
   static #Generator = Object.freeze({
     Segment: 'generator',
@@ -1847,6 +1861,13 @@ export class Router {
               }
             }
 
+            if (body.sceneStyles !== undefined && body.sceneStyleProfiles !== undefined) {
+              throw this.#createHttpError(
+                Router.#Avatar.StatusBadRequest,
+                SqliteStore.Settings.ProtocolMessages.SceneStylesAndProfilesMutualExclusion,
+              );
+            }
+
             if (body.sceneStyles !== undefined) {
               if (body.sceneStyles === null || typeof body.sceneStyles !== 'object' || Array.isArray(body.sceneStyles)) {
                 throw this.#createHttpError(400, 'sceneStyles must be an object.');
@@ -1859,6 +1880,29 @@ export class Router {
                 if (typeof styleText !== 'string') {
                   throw this.#createHttpError(400, `sceneStyles.${styleKey} must be a string.`);
                 }
+              }
+            }
+
+            if (body.sceneStyleProfiles !== undefined) {
+              if (
+                body.sceneStyleProfiles === null ||
+                typeof body.sceneStyleProfiles !== Router.#Logging.TypeNames.Object ||
+                Array.isArray(body.sceneStyleProfiles)
+              ) {
+                throw this.#createHttpError(
+                  Router.#Avatar.StatusBadRequest,
+                  Router.#Protocol.Messages.SceneStyleProfilesObject,
+                );
+              }
+              const editableStyles = new Set(SceneStyle.EditableValues);
+              for (const [styleKey, profilePatch] of Object.entries(body.sceneStyleProfiles)) {
+                if (!editableStyles.has(styleKey)) {
+                  throw this.#createHttpError(
+                    Router.#Avatar.StatusBadRequest,
+                    Router.#Protocol.Messages.nonEditableSceneStyleProfile(styleKey),
+                  );
+                }
+                SceneStyleProfile.validate(styleKey, profilePatch, SceneStyleProfile.defaultProfile(styleKey));
               }
             }
 
@@ -1956,9 +2000,11 @@ export class Router {
           this.#sendMethodNotAllowed(response);
           return;
         }
+        const currentSettings = this.#store.getSettings();
         this.#sendJson(response, Router.#Solo.Status.Ok, {
           groups: RuleGroups.group(this.#ruleDefaults.list()),
-          sceneStyles: this.#store.getSettings().sceneStyles,
+          sceneStyles: currentSettings.sceneStyles,
+          sceneStyleProfiles: currentSettings.sceneStyleProfiles,
           timeRollOdds: this.#ruleDefaults.timeRollOdds(),
           contentGuidance: ContentGuidance.defaultRulesMap(),
         });
@@ -2406,6 +2452,12 @@ export class Router {
                 throw this.#createHttpError(
                   Router.#Solo.Status.BadRequest,
                   SqliteStore.Settings.SoloMessages.CampaignTypeImmutable,
+                );
+              }
+              if (body.sceneStyles !== undefined && body.sceneStyleProfiles !== undefined) {
+                throw this.#createHttpError(
+                  Router.#Solo.Status.BadRequest,
+                  SqliteStore.Settings.ProtocolMessages.SceneStylesAndProfilesMutualExclusion,
                 );
               }
               if (
@@ -4893,6 +4945,7 @@ export class Router {
           this.#sendJson(response, Router.#Solo.Status.Ok, {
             groups: RuleGroups.group(this.#store.listCampaignRules(campaignId)),
             sceneStyles: this.#store.getCampaignSceneStyles(campaignId),
+            sceneStyleProfiles: this.#store.getCampaignSceneStyleProfiles(campaignId),
             customizedStyles: this.#store.listCampaignCustomizedSceneStyles(campaignId),
             contentGuidance: ContentGuidance.defaultRulesMap(),
           });

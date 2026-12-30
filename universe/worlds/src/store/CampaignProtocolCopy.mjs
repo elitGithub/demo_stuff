@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { CharacterCard } from './CharacterCard.mjs';
+import { SceneStyleProfile } from './SceneStyleProfile.mjs';
+import { ProseDensity } from './enums/ProseDensity.mjs';
 import { SceneStyle } from './enums/SceneStyle.mjs';
+import { ShowTell } from './enums/ShowTell.mjs';
 
 export class CampaignProtocolCopy {
   static Settings = Object.freeze({
@@ -10,6 +13,9 @@ export class CampaignProtocolCopy {
     InsertStyleSql: `INSERT OR IGNORE INTO campaign_scene_styles (
       campaign_id, style, text, customized, created_at, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?)`,
+    InsertStyleProfileSql: `INSERT OR IGNORE INTO campaign_scene_styles (
+      campaign_id, style, text, customized, prose_density, show_tell, prose_sample, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     EnabledFlag: 1,
     DisabledFlag: 0,
     StringType: 'string',
@@ -70,43 +76,127 @@ export class CampaignProtocolCopy {
   }
 
   /**
+   * @param {import('node:sqlite').DatabaseSync} db
+   * @param {string} campaignId
+   * @param {Record<string, Readonly<{text: string, proseDensity: string, showTell: string, proseSample: string}>>} styleProfiles
+   * @param {string} now
+   * @returns {void}
+   * @throws {Error}
+   */
+  static insertStyleProfiles(db, campaignId, styleProfiles, now) {
+    const insert = db.prepare(CampaignProtocolCopy.Settings.InsertStyleProfileSql);
+    for (const style of SceneStyle.EditableValues) {
+      const profile = styleProfiles[style] ?? SceneStyleProfile.defaultProfile(style);
+      const customizedFlag = CampaignProtocolCopy.flagFrom(profile.text !== SceneStyle.Defaults[style]);
+      insert.run(
+        campaignId,
+        style,
+        profile.text,
+        customizedFlag,
+        profile.proseDensity,
+        profile.showTell,
+        profile.proseSample,
+        now,
+        now,
+      );
+    }
+  }
+
+  /**
+   * @param {unknown} storedValue
+   * @returns {Record<string, Readonly<{text: string, proseDensity: string, showTell: string, proseSample: string}>>}
+   */
+  static styleProfilesFrom(storedValue) {
+    const settings = CampaignProtocolCopy.Settings;
+    const profiles = {};
+    for (const style of SceneStyle.EditableValues) {
+      profiles[style] = SceneStyleProfile.defaultProfile(style);
+    }
+    if (!CharacterCard.isPlainObject(storedValue)) {
+      return profiles;
+    }
+    for (const style of SceneStyle.EditableValues) {
+      if (!Object.hasOwn(storedValue, style)) {
+        continue;
+      }
+      const storedEntry = storedValue[style];
+      const defaultProfile = profiles[style];
+      if (typeof storedEntry === settings.StringType) {
+        if (!SceneStyle.isStockDefaultText(style, storedEntry)) {
+          profiles[style] = Object.freeze({
+            ...defaultProfile,
+            text: storedEntry,
+          });
+        }
+      } else if (CharacterCard.isPlainObject(storedEntry)) {
+        const nextText =
+          typeof storedEntry.text === settings.StringType && !SceneStyle.isStockDefaultText(style, storedEntry.text)
+            ? storedEntry.text
+            : defaultProfile.text;
+        const nextProseDensity = ProseDensity.isValidOverride(storedEntry.proseDensity)
+          ? storedEntry.proseDensity
+          : defaultProfile.proseDensity;
+        const nextShowTell = ShowTell.isValidOverride(storedEntry.showTell)
+          ? storedEntry.showTell
+          : defaultProfile.showTell;
+        const nextProseSample = typeof storedEntry.proseSample === settings.StringType
+          ? storedEntry.proseSample
+          : defaultProfile.proseSample;
+        profiles[style] = Object.freeze({
+          text: nextText,
+          proseDensity: nextProseDensity,
+          showTell: nextShowTell,
+          proseSample: nextProseSample,
+        });
+      }
+    }
+    return profiles;
+  }
+
+  /**
    * @param {unknown} storedValue
    * @returns {Record<string, string>}
    */
   static styleTextsFrom(storedValue) {
-    const styleTexts = { ...SceneStyle.Defaults };
-    if (!CharacterCard.isPlainObject(storedValue)) {
-      return styleTexts;
-    }
+    const profiles = CampaignProtocolCopy.styleProfilesFrom(storedValue);
+    const styleTexts = {};
     for (const style of SceneStyle.EditableValues) {
-      if (
-        Object.hasOwn(storedValue, style) &&
-        typeof storedValue[style] === CampaignProtocolCopy.Settings.StringType &&
-        !SceneStyle.isStockDefaultText(style, storedValue[style])
-      ) {
-        styleTexts[style] = storedValue[style];
-      }
+      styleTexts[style] = profiles[style].text;
     }
     return styleTexts;
   }
 
   /**
-   * @param {Record<string, string>} styleTexts
-   * @returns {Record<string, string>}
+   * @param {Record<string, Readonly<{text: string, proseDensity: string, showTell: string, proseSample: string}>>} styleProfiles
+   * @returns {Record<string, {text: string, proseDensity: string, showTell: string, proseSample: string}>}
    */
-  static styleOverridesFrom(styleTexts) {
+  static styleProfileOverridesFrom(styleProfiles) {
+    const settings = CampaignProtocolCopy.Settings;
     const overrides = {};
-    if (!CharacterCard.isPlainObject(styleTexts)) {
+    if (!CharacterCard.isPlainObject(styleProfiles)) {
       return overrides;
     }
     for (const style of SceneStyle.EditableValues) {
-      if (
-        Object.hasOwn(styleTexts, style) &&
-        typeof styleTexts[style] === CampaignProtocolCopy.Settings.StringType &&
-        styleTexts[style] !== SceneStyle.Defaults[style]
-      ) {
-        overrides[style] = styleTexts[style];
+      if (!Object.hasOwn(styleProfiles, style)) {
+        continue;
       }
+      const profile = styleProfiles[style];
+      if (
+        !CharacterCard.isPlainObject(profile) ||
+        typeof profile.text !== settings.StringType ||
+        typeof profile.proseSample !== settings.StringType ||
+        !ProseDensity.isValidOverride(profile.proseDensity) ||
+        !ShowTell.isValidOverride(profile.showTell) ||
+        SceneStyleProfile.isDefaultProfile(style, profile)
+      ) {
+        continue;
+      }
+      overrides[style] = {
+        text: profile.text,
+        proseDensity: profile.proseDensity,
+        showTell: profile.showTell,
+        proseSample: profile.proseSample,
+      };
     }
     return overrides;
   }

@@ -256,6 +256,9 @@ export class Director {
     WorldDirectionRule: 'World direction: When WORLD DIRECTION is present, follow its world-building norms, NPC attitudes, initiation habits, and ambient style when staging <situation>, <narrator>, <direction>, and new NPCs—below player input and player overrules.',
     WorldDirectionHeader: 'WORLD DIRECTION:\n',
     CampaignWorldDirectionField: 'campaign.worldDirection',
+    SessionFocusRule: 'Session focus: When SESSION FOCUS is present, steer pacing, beat selection, and openings toward that arc focus while honoring player input and overrules.',
+    SessionFocusHeader: 'SESSION FOCUS:\n',
+    CampaignSessionFocusField: 'campaign.sessionFocus',
     DirectorContentGuidanceTypeError: 'campaign.directorContentGuidance must be null or a string.',
     GateCorrectionTag: 'gate_correction',
     GateCorrectionTypeError: 'gateCorrection must be null or a string.',
@@ -371,19 +374,19 @@ export class Director {
     EnsembleBlindSpotWrongExample: 'WRONG <fact> / <direction to="scout" reacting="player">: The player writes that their ward slipped slightly and only they noticed, so you emit <fact>the mage\'s ward visibly faltered</fact> or direct the scout to weigh the flawed spell.',
     EnsembleBlindSpotRightExample: 'RIGHT <fact> / <direction to="scout" reacting="player">: Keep <fact> strictly to what bystanders actually saw (the ward snapped up in time), and direct the scout to react only to the player\'s spoken words and visible stance.',
     StyleDescriptions: Object.freeze({
-      [SceneStyle.Explicit]: 'sex is happening in the scene now',
-      [SceneStyle.Combat]: 'people are fighting',
-      [SceneStyle.Tension]: 'something is at stake and could go wrong: a standoff, an argument, sneaking, a threat',
-      [SceneStyle.Emotional]: 'what matters this turn is how these people feel about each other',
-      [SceneStyle.Banter]: 'people are trading lines for the fun of it',
-      [SceneStyle.Travel]: 'the group is on the move between places',
-      [SceneStyle.Investigation]: 'someone is looking for answers: searching, questioning, working something out',
-      [SceneStyle.None]: 'plain conversation or everyday business; none of the others fits',
+      [SceneStyle.Explicit]: 'sex is happening in the scene now — stage concrete physical acts and playful escalation one notch at a time across turns rather than rushing to finish',
+      [SceneStyle.Combat]: 'people are fighting — stage one crisp exchange, positional shift, or tactical opening with real physical cost, pausing before player-contested hits resolve',
+      [SceneStyle.Tension]: 'something is at stake and could go wrong: a standoff, argument, sneaking, or threat — stage concrete pressure, leverage, or a move that tightens the room',
+      [SceneStyle.Emotional]: 'what matters this turn is how these people feel about each other — stage grounded vulnerability, silence, or a truthful behavioral beat without forcing melodrama',
+      [SceneStyle.Banter]: 'people are trading lines for the fun of it — stage a snappy conversational riff, tease, or callback off the last line without inventing plot drama',
+      [SceneStyle.Travel]: 'the group is on the move between places — keep routine stretches brisk and stage one concrete roadside detail, weather shift, or traveller with business of their own',
+      [SceneStyle.Investigation]: 'someone is looking for answers: searching, questioning, working something out — hand over one concrete clue or honest partial answer at a time and leave conclusions to the player',
+      [SceneStyle.None]: 'plain conversation or everyday business; none of the others fits — stage a grounded, proportional beat matching what the player actually did',
     }),
     ExplicitOpenStyleDescription:
-      'sex is happening in the scene now, or an active NPC or cast member is initiating or escalating into it',
+      'sex is happening in the scene now, or an active NPC or cast member is initiating or escalating into it — stage concrete physical acts and playful escalation one notch at a time across turns rather than rushing to finish',
     ExplicitNsfwStyleDescription:
-      'active default when sexual activity is happening, an active NPC or cast member initiates or escalates into it, or explicit consenting-adult background ambience is part of the scene',
+      'active default when sexual activity is happening, an active NPC or cast member initiates or escalates into it, or explicit consenting-adult background ambience is part of the scene — stage concrete physical acts, positions, and playful escalation one notch at a time across turns rather than rushing to finish',
     ContinueInitiativeSuffix: Object.freeze({
       [DirectorInitiative.PullThePlot]:
         ' Do NOT stall, idle, or repeat the previous beat—push the scene forward decisively: have an active NPC or cast member act on their wants, initiate or escalate, surface an active hook/thread or concrete complication, or pull the player across the threshold into what comes next (use size="beat" or size="scene" as needed).',
@@ -854,6 +857,9 @@ export class Director {
     if (campaign.worldDirection !== undefined) {
       ArgumentCheck.requireString(campaign.worldDirection, settings.CampaignWorldDirectionField);
     }
+    if (campaign.sessionFocus !== undefined) {
+      ArgumentCheck.requireString(campaign.sessionFocus, settings.CampaignSessionFocusField);
+    }
     ArgumentCheck.requireNullableString(campaign.directorContentGuidance, settings.DirectorContentGuidanceTypeError);
     if (!Array.isArray(characters)) {
       throw new TypeError('characters must be an array.');
@@ -1167,6 +1173,9 @@ export class Director {
     const worldDirectionBody = typeof campaign.worldDirection === settings.StringType
       ? campaign.worldDirection.trim()
       : settings.EmptyText;
+    const sessionFocusBody = typeof campaign.sessionFocus === settings.StringType
+      ? campaign.sessionFocus.trim()
+      : settings.EmptyText;
     const directorContentGuidance = campaign.directorContentGuidance ?? null;
 
     const resolvedInitiative = DirectorInitiativeGuidance.resolveInitiative(campaign.directorInitiative);
@@ -1334,6 +1343,7 @@ export class Director {
           settings.HostileOutcomeWrongExample,
           settings.HostileOutcomeRightExample,
           settings.WorldDirectionRule,
+          settings.SessionFocusRule,
           ...directorGuidanceLines,
           ...campaignRuleBlock,
           '',
@@ -1373,6 +1383,9 @@ export class Director {
         soloFixedBefore.push(`STYLE NOTES:\n${styleNotesBody}`);
         if (worldDirectionBody.length > settings.Zero) {
           soloFixedBefore.push(`${settings.WorldDirectionHeader}${worldDirectionBody}`);
+        }
+        if (sessionFocusBody.length > settings.Zero) {
+          soloFixedBefore.push(`${settings.SessionFocusHeader}${sessionFocusBody}`);
         }
         if (playerSummaryText.length > 0) {
           soloFixedBefore.push(`PLAYER CHARACTER:\n${playerSummaryText}`);
@@ -1613,6 +1626,7 @@ export class Director {
             settings.EnsembleHostileOutcomeWrongExample,
             settings.EnsembleHostileOutcomeRightExample,
             settings.WorldDirectionRule,
+            settings.SessionFocusRule,
             ...directorGuidanceLines,
             ...campaignRuleBlock,
             '',
@@ -1645,6 +1659,9 @@ export class Director {
         }
         if (worldDirectionBody.length > settings.Zero) {
           fixedBeforeHistory.push(`${settings.WorldDirectionHeader}${worldDirectionBody}`);
+        }
+        if (sessionFocusBody.length > settings.Zero) {
+          fixedBeforeHistory.push(`${settings.SessionFocusHeader}${sessionFocusBody}`);
         }
         if (overruleLines.length > 0) {
           fixedBeforeHistory.push(`${settings.PlayerOverrulesHeader}${overruleLines.join(settings.LineSeparator)}`);

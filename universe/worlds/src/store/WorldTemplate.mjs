@@ -39,7 +39,7 @@ export class WorldTemplate {
     MaxKnowledgeDomains: 20,
     MaxKnowledgeDomainLength: 60,
     MaxEntryKnownBy: 50,
-    MaxRuleToggles: 60,
+    MaxRuleToggles: 120,
     MaxWeightedEntries: EncounterConfig.Settings.MaxWeightedEntries,
     MaxEncounterLabelLength: EncounterConfig.Settings.MaxLabelLength,
     MinWeight: EncounterConfig.Settings.MinWeight,

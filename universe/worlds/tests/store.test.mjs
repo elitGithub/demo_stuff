@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { after, describe, it } from 'node:test';
 import { AbortError } from '../src/store/AbortError.mjs';
 import { ContentGuidance } from '../src/engine/ContentGuidance.mjs';
+import { ProseDials } from '../src/engine/ProseDials.mjs';
 import { BrainRoundAnswer } from '../src/brain/BrainRoundAnswer.mjs';
 import { CardFiling } from '../src/scribe/CardFiling.mjs';
 import { ScribeCategory } from '../src/scribe/ScribeCategory.mjs';
@@ -13,11 +14,13 @@ import { ScribeKnowledge } from '../src/scribe/ScribeKnowledge.mjs';
 import { ScribeLogCore } from '../src/scribe/ScribeLogCore.mjs';
 import { ScribeReplay } from '../src/scribe/ScribeReplay.mjs';
 import { CampaignModelSettings } from '../src/store/CampaignModelSettings.mjs';
+import { CampaignProtocolCopy } from '../src/store/CampaignProtocolCopy.mjs';
 import { CardEntryRules } from '../src/store/CardEntryRules.mjs';
 import { CharacterCard } from '../src/store/CharacterCard.mjs';
 import { ConflictError } from '../src/store/ConflictError.mjs';
 import { FindingExcerpt } from '../src/store/FindingExcerpt.mjs';
 import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
+import { SceneStyleProfile } from '../src/store/SceneStyleProfile.mjs';
 import { SchemaUpgrades } from '../src/store/SchemaUpgrades.mjs';
 import { WorldDefaultPool } from '../src/store/WorldDefaultPool.mjs';
 import { WorldDefaults } from '../src/store/WorldDefaults.mjs';
@@ -37,6 +40,8 @@ import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
 import { FlashbackMode } from '../src/store/enums/FlashbackMode.mjs';
 import { ProposalAction } from '../src/store/enums/ProposalAction.mjs';
 import { ProposalState } from '../src/store/enums/ProposalState.mjs';
+import { PovTightness } from '../src/store/enums/PovTightness.mjs';
+import { ProseDensity } from '../src/store/enums/ProseDensity.mjs';
 import { ProsePov } from '../src/store/enums/ProsePov.mjs';
 import { ProseTense } from '../src/store/enums/ProseTense.mjs';
 import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
@@ -47,11 +52,13 @@ import { RoundState } from '../src/store/enums/RoundState.mjs';
 import { SceneSetting } from '../src/store/enums/SceneSetting.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
+import { ShowTell } from '../src/store/enums/ShowTell.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
 import { TimeOfDay } from '../src/store/enums/TimeOfDay.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
+import { VocabularyRegister } from '../src/store/enums/VocabularyRegister.mjs';
 import { WorldsServer } from '../src/server.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 
@@ -182,6 +189,9 @@ describe('SqliteStore settings and campaigns', () => {
           Object.entries(SAMPLING_STORE_SUITE.Defaults).map(([slotKey, slotValues]) => [slotKey, { ...slotValues }]),
         ),
         sceneStyles: { ...SceneStyle.Defaults },
+        sceneStyleProfiles: Object.fromEntries(
+          SceneStyle.EditableValues.map((style) => [style, SceneStyleProfile.defaultProfile(style)]),
+        ),
         publicOdds: 8,
         privateOdds: 30,
         scribeInterval: 1,
@@ -1715,7 +1725,7 @@ const ProtocolCopySuite = Object.freeze({
   BlankMessage: 'Rule text cannot be empty. Switch the rule off instead.',
   UnknownRuleId: 'ZZ99',
   UnknownCampaignId: 'campaign-never-created',
-  NonEditableStyle: SceneStyle.None,
+  NonEditableStyle: 'unknown_style',
   NotAStyleText: 5,
   NotABoolean: 'yes',
   NotAnObject: 'switches',
@@ -1728,8 +1738,8 @@ const ProtocolCopySuite = Object.freeze({
   TrimmedC13Text: 'Custom asterisk formatting rule.',
   DeleteRuleSql: 'DELETE FROM campaign_rules WHERE campaign_id = ? AND rule_id = ?',
   TiePosition: 100,
-  TieRuleIds: Object.freeze(['Z9', 'A1']),
-  ExpectedTieOrder: Object.freeze(['A1', 'Z9']),
+  TieRuleIds: Object.freeze(['Z9', 'A0']),
+  ExpectedTieOrder: Object.freeze(['A0', 'Z9']),
   InsertTieRuleSql: `INSERT INTO campaign_rules (
     id, campaign_id, rule_id, title, stages_json, style, text, enabled, position, created_at, updated_at
   ) VALUES (?, ?, ?, ?, '["character"]', NULL, ?, 1, ?, ?, ?)`,
@@ -2051,8 +2061,8 @@ describe('SqliteStore schema upgrades', () => {
       store.close();
     }
     const expectedSchema = Object.freeze({
-      LatestVersion: 34,
-      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34]),
+      LatestVersion: 35,
+      Steps: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]),
     });
     assert.equal(readUserVersion(dbPath), SchemaUpgrades.Latest);
     assert.equal(SchemaUpgrades.Latest, expectedSchema.LatestVersion);
@@ -2974,20 +2984,22 @@ describe('SqliteStore.commitTurnPair extra player beats', () => {
 
 describe('SceneStyle enum and SqliteStore sceneStyles settings', () => {
   const EXPECTED_SPEC_DEFAULTS = Object.freeze({
+    [SceneStyle.None]:
+      'Plain, grounded everyday prose that matches the scale of what was just said—ordinary remarks get direct, natural answers without artificial drama. Keep sentence rhythm relaxed and conversational, anchored in what each person is actually doing right now.',
     [SceneStyle.Explicit]:
-      'Write physical intimacy plainly and directly—naming bodies, arousal, fluids, and acts in concrete sensory detail without euphemism. Keep characters in their own voices and let the mood follow the world: casual where it is everyday, charged or tender where it is not.',
+      "Write physical intimacy plainly and directly—naming bodies, arousal, fluids, touch, and acts in concrete sensory detail without euphemism. Let rhythm follow the moment with lingering physical responsiveness and distinct, vocal character voices that match the world's mood.",
     [SceneStyle.Combat]:
-      'Crisp, kinetic blow-by-blow prose grounded in distance, footing, weight, pain, and shifting openings. Let every heavy clash cost stamina, balance, or position.',
+      'Crisp, kinetic blow-by-blow prose in short, punchy sentences grounded in distance, footing, weight, pain, and shifting openings. Keep introspection minimal during exchanges and let every heavy clash visibly cost stamina, balance, or position.',
     [SceneStyle.Tension]:
-      'Taut and spare. Let subtext, timing, and what is at stake carry the pressure through concrete shifts in the room rather than melodrama.',
+      'Taut, economical prose with sharp timing and concrete physical pressure—glances, shifting weight, interruptions, and what hangs unsaid. Carry the stakes through specific changes in the room and pointed dialogue rather than melodrama.',
     [SceneStyle.Emotional]:
-      'Plain, unhurried prose that lets moments breathe. Show feeling through behavior, hesitation, and what goes unsaid rather than naming it.',
+      'Unhurried, plain-spoken prose that gives weight and breathing room to what passes between people. Convey feeling through posture, hesitation, silences, and what goes unsaid rather than naming or lecturing the emotion.',
     [SceneStyle.Banter]:
-      "Quick, light-footed exchanges built directly off the last line spoken, letting each character's own cadence and small gestures carry the timing.",
+      "Quick, light-footed back-and-forth built directly off the last line spoken, with lean staging and snappy conversational timing. Let each character's own cadence, wit, and small physical gestures carry the rhythm.",
     [SceneStyle.Travel]:
-      'Steady rhythm anchored in distance, weather, light, and fatigue, surfacing concrete roadside details and people with business of their own.',
+      'Steady, forward-moving rhythm anchored in distance, terrain, weather, light, and physical fatigue. Surface concrete roadside details and passing people with business of their own, keeping routine transitions brisk unless something earns a closer look.',
     [SceneStyle.Investigation]:
-      'Patient, exact observation. Present what can be seen, overheard, or found plainly, one concrete detail at a time, leaving conclusions to the player.',
+      'Patient, exact observation in clear, uncluttered sentences. Present what can be seen, read, overheard, or found one concrete detail at a time, letting characters speak only from what they actually know while leaving conclusions to the player.',
   });
 
   const EXPECTED_LABELS = Object.freeze({
@@ -2998,12 +3010,12 @@ describe('SceneStyle enum and SqliteStore sceneStyles settings', () => {
     [SceneStyle.Banter]: 'Banter',
     [SceneStyle.Travel]: 'Travel',
     [SceneStyle.Investigation]: 'Investigation',
-    [SceneStyle.None]: 'None',
+    [SceneStyle.None]: 'Normal',
   });
 
   const UNKNOWN_STYLE_KEY = 'dance';
   const EMPTY_STYLE_KEY = '';
-  const INVALID_STYLE_KEYS = Object.freeze([UNKNOWN_STYLE_KEY, SceneStyle.None, '__proto__', 'constructor', EMPTY_STYLE_KEY]);
+  const INVALID_STYLE_KEYS = Object.freeze([UNKNOWN_STYLE_KEY, '__proto__', 'constructor', EMPTY_STYLE_KEY]);
   const KEPT_SHEET_SUITE = Object.freeze({
     TempPrefix: 'worlds-store-kept-sheet-',
     DbName: 'kept-sheet.sqlite',
@@ -3019,11 +3031,13 @@ describe('SceneStyle enum and SqliteStore sceneStyles settings', () => {
     assert.equal(Object.isFrozen(SceneStyle.Defaults), true);
     assert.equal(Object.getPrototypeOf(SceneStyle.Defaults), Object.prototype);
 
-    assert.equal(SceneStyle.EditableValues.length, 7);
-    assert.equal(SceneStyle.EditableValues.includes(SceneStyle.None), false);
+    assert.equal(SceneStyle.EditableValues.length, 8);
+    assert.equal(SceneStyle.EditableValues[0], SceneStyle.None);
     assert.equal(SceneStyle.AllValues.length, 8);
-    assert.deepEqual([...SceneStyle.AllValues], [...SceneStyle.EditableValues, SceneStyle.None]);
+    assert.equal(SceneStyle.AllValues[7], SceneStyle.None);
+    assert.deepEqual(new Set(SceneStyle.AllValues), new Set(SceneStyle.EditableValues));
     assert.deepEqual(SceneStyle.Defaults, EXPECTED_SPEC_DEFAULTS);
+    assert.equal(SceneStyle.PlainText, EXPECTED_SPEC_DEFAULTS[SceneStyle.None]);
 
     for (const styleKey of SceneStyle.AllValues) {
       assert.equal(SceneStyle.label(styleKey), EXPECTED_LABELS[styleKey]);
@@ -3085,7 +3099,7 @@ describe('SceneStyle enum and SqliteStore sceneStyles settings', () => {
     try {
       rawDb.prepare('INSERT OR REPLACE INTO settings (key, value_json) VALUES (?, ?)').run(
         'sceneStyles',
-        JSON.stringify({ [SceneStyle.Combat]: 99, [SceneStyle.None]: 'forbidden', [SceneStyle.Banter]: 'Kept string' }),
+        JSON.stringify({ [SceneStyle.Combat]: 99, [UNKNOWN_STYLE_KEY]: 'forbidden', [SceneStyle.Banter]: 'Kept string' }),
       );
     } finally {
       rawDb.close();
@@ -3096,7 +3110,8 @@ describe('SceneStyle enum and SqliteStore sceneStyles settings', () => {
       const recovered = reopened.getSettings();
       assert.equal(recovered.sceneStyles[SceneStyle.Combat], EXPECTED_SPEC_DEFAULTS[SceneStyle.Combat]);
       assert.equal(recovered.sceneStyles[SceneStyle.Banter], 'Kept string');
-      assert.equal(Object.hasOwn(recovered.sceneStyles, SceneStyle.None), false);
+      assert.equal(recovered.sceneStyles[SceneStyle.None], EXPECTED_SPEC_DEFAULTS[SceneStyle.None]);
+      assert.equal(Object.hasOwn(recovered.sceneStyles, UNKNOWN_STYLE_KEY), false);
     } finally {
       reopened.close();
     }
@@ -9396,7 +9411,7 @@ const SECRET_PREMISE_STORE_SUITE = Object.freeze({
   DbName: 'v5-upgrade.sqlite',
   DropSecretPremiseSql: 'ALTER TABLE campaigns DROP COLUMN secret_premise',
   SetVersionFiveSql: 'PRAGMA user_version = 5',
-  ExpectedLatest: 34,
+  ExpectedLatest: 35,
   EmptyText: '',
   Newline: '\n',
   CampaignTitle: 'Lantern Harbor',
@@ -9519,7 +9534,7 @@ const WAVE_4_PROSE_STORE_SUITE = Object.freeze({
   TempPrefix: 'worlds-store-wave4-prose-',
   FullUpgradeDbName: 'v6-full-upgrade.sqlite',
   PartialUpgradeDbName: 'v6-partial-upgrade.sqlite',
-  ExpectedLatest: 34,
+  ExpectedLatest: 35,
   EmptyText: '',
   CampaignTitle: 'Ashen Spire',
   OtherCampaignTitle: 'Default Prose',
@@ -9972,7 +9987,7 @@ const V9_RETIRED_MODEL_UPGRADE_SUITE = Object.freeze({
   SelectCampaignModelsSql: 'SELECT models_json FROM campaigns WHERE id = ?',
   UpdateCampaignModelsSql: 'UPDATE campaigns SET models_json = ? WHERE id = ?',
   ModelsKey: 'models',
-  ExpectedLatest: 34,
+  ExpectedLatest: 35,
   ParentDir: '..',
   SrcDir: 'src',
   OpenRouterDir: 'openrouter',
@@ -10888,7 +10903,7 @@ const REGEN_USER_TURN_STORE_SUITE = Object.freeze({
     ALTER TABLE encounter_npcs DROP COLUMN merged_into_character_id;
     PRAGMA user_version = 28;
   `,
-  UpgradedVersion: 34,
+  UpgradedVersion: 35,
   BeatColumnsSql: 'PRAGMA table_info(beats)',
   WalkOnColumnsSql: 'PRAGMA table_info(encounter_npcs)',
   SceneLineColumn: 'scene_line',
@@ -11872,7 +11887,7 @@ const ENCOUNTER_NPC_PRESENCE_STORE_SUITE = Object.freeze({
   UpdateLegacySnapshotSql: 'UPDATE turns SET encounter_npcs_before_json = ? WHERE id = ?',
   ReadIndexSql: "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_encounter_npcs_campaign_presence'",
   MemoryDb: ':memory:',
-  ExpectedLatest: 34,
+  ExpectedLatest: 35,
   LabelActive: 'In scene',
   LabelRemote: 'Remote',
   LabelDeparted: 'Departed',
@@ -12209,7 +12224,7 @@ const REFUSAL_ROUTING_TASK1_STORE_SUITE = Object.freeze({
   TableInfoCampaignsSql: 'PRAGMA table_info(campaigns)',
   ContentCeilingColumn: 'content_ceiling',
   RefusalPolicyColumn: 'refusal_policy',
-  ExpectedLatest: 34,
+  ExpectedLatest: 35,
   EmptyModelsJson: '{}',
   EmptyText: '',
   WhitespaceText: '   ',
@@ -13661,7 +13676,7 @@ describe('Task B1: Schema v18 upgrade, brainRoundAutoApply/brainAutoApply, Recur
     MemoryDb: ':memory:',
     VersionSeventeen: 17,
     VersionEighteen: 18,
-    ExpectedLatest: 34,
+    ExpectedLatest: 35,
     DropV18ColumnsSql: `
       ALTER TABLE campaigns DROP COLUMN brain_auto_apply;
       ALTER TABLE brain_summaries DROP COLUMN scene_number;
@@ -13971,7 +13986,7 @@ describe('Task C1: Schema v19 upgrade & 3-tier knowledge depth store CRUD', () =
     DbName: 'v19-knowledge-depth.sqlite',
     MemoryDb: ':memory:',
     VersionNineteen: 19,
-    ExpectedLatestVersion: 34,
+    ExpectedLatestVersion: 35,
     DowngradeToV18Sql: `
       CREATE TABLE glossary_entries_v18 (
         id TEXT PRIMARY KEY,
@@ -14312,7 +14327,7 @@ describe('Task D1: CharacterCard hiddenFeaturesKnownBy, BrainRound hiddenFeature
     TempPrefix: 'worlds-v20-upgrade-',
     DbFileName: 'v19-to-v20.sqlite',
     VersionTwenty: 20,
-    ExpectedLatestVersion: 34,
+    ExpectedLatestVersion: 35,
     Zero: 0,
     One: 1,
     TurnLimit: 10,
@@ -14756,9 +14771,9 @@ describe('Schema v26 upgrade and the fixed_by_hand finding status', () => {
     UserText: 'Ask about the writ.',
     AssistantText: 'The writ is in the pouch.',
     NarratorName: 'Narrator',
-    ExpectedLatestVersion: 34,
-    NewerVersionSql: 'PRAGMA user_version = 35',
-    NewerVersionPattern: /Database schema version 35 is newer than this app supports \(34\)\./,
+    ExpectedLatestVersion: 35,
+    NewerVersionSql: 'PRAGMA user_version = 36',
+    NewerVersionPattern: /Database schema version 36 is newer than this app supports \(35\)\./,
     UnknownStatus: 'nonsense',
     FixedByHandValue: 'fixed_by_hand',
     FixedByHandLabel: 'Fixed by hand',
@@ -15119,7 +15134,7 @@ describe('DirectorInitiative enum, v30 schema upgrade, and SqliteStore persisten
     TempPrefix: 'worlds-store-v30-',
     DbName: 'v29-to-v30.sqlite',
     VersionThirty: 30,
-    ExpectedLatestVersion: 34,
+    ExpectedLatestVersion: 35,
     DowngradeToV29Sql: `
       ALTER TABLE campaigns DROP COLUMN director_initiative;
       PRAGMA user_version = 29;
@@ -15504,7 +15519,7 @@ describe('AmbienceCadence, ContentCeiling.ExplicitOpen, v31 schema upgrade, and 
     MemoryDb: ':memory:',
     TempPrefix: 'worlds-store-v31-',
     DbName: 'v30-to-v31.sqlite',
-    ExpectedLatestVersion: 34,
+    ExpectedLatestVersion: 35,
     Zero: 0,
     One: 1,
     ModernSetKey: 'modern_day',
@@ -15654,6 +15669,14 @@ describe('AmbienceCadence, ContentCeiling.ExplicitOpen, v31 schema upgrade, and 
       'world_direction',
       'prose_content_guidance',
       'director_content_guidance',
+      'style_anchor',
+      'prose_density',
+      'vocabulary_register',
+      'show_tell',
+      'pov_tightness',
+      'genre_flavor',
+      'avoid_words',
+      'session_focus',
     ]),
   });
 
@@ -16323,7 +16346,7 @@ describe('ContentCeiling.ExplicitNsfw, worldDefaultExplicit, and v32 schema upgr
     MemoryDb: ':memory:',
     TempPrefix: 'worlds-store-v32-',
     DbName: 'v31-to-v32.sqlite',
-    ExpectedLatestVersion: 34,
+    ExpectedLatestVersion: 35,
     Zero: 0,
     One: 1,
     Three: 3,
@@ -16447,6 +16470,14 @@ describe('ContentCeiling.ExplicitNsfw, worldDefaultExplicit, and v32 schema upgr
       'world_direction',
       'prose_content_guidance',
       'director_content_guidance',
+      'style_anchor',
+      'prose_density',
+      'vocabulary_register',
+      'show_tell',
+      'pov_tightness',
+      'genre_flavor',
+      'avoid_words',
+      'session_focus',
     ]),
   });
 
@@ -16892,7 +16923,7 @@ describe('Schema Step 33, content guidance overrides, worldDirection, and update
       SetVersion32Sql: 'PRAGMA user_version = 32',
       UpdateStyleSql: 'UPDATE campaign_scene_styles SET text = ?, customized = ? WHERE campaign_id = ? AND style = ?',
       SelectStyleSql: 'SELECT text, customized FROM campaign_scene_styles WHERE campaign_id = ? AND style = ?',
-      ExpectedLatestVersion: 34,
+      ExpectedLatestVersion: 35,
       Step33Version: 33,
       DisabledFlag: 0,
       EnabledFlag: 1,
@@ -17277,17 +17308,20 @@ describe('Schema Step 34 explicit craft rules X2 and X3 migration', () => {
       CustomRuleText: 'Operator custom rule text.',
       CustomRuleStagesJson: '["narrator"]',
       CustomStartPosition: 58,
-      ExpectedStandardCount: 59,
+      ExpectedStandardCount: 69,
       ExpectedStandardX2Pos: 58,
       ExpectedStandardX3Pos: 59,
-      ExpectedCustomTotalCount: 62,
+      ExpectedCustomTotalCount: 72,
       ExpectedCustomX2Pos: 61,
       ExpectedCustomX3Pos: 62,
       ExpectedZeroCount: 0,
-      ExpectedLatestVersion: 34,
+      StepThirtyFourVersion: 34,
+      ExpectedLatestVersion: 35,
       SetVersion33Sql: 'PRAGMA user_version = 33',
-      DeleteAddedRulesSql: "DELETE FROM campaign_rules WHERE campaign_id = ? AND rule_id IN ('X2', 'X3')",
-      DeleteX3OnlySql: "DELETE FROM campaign_rules WHERE campaign_id = ? AND rule_id = 'X3'",
+      DeleteAddedRulesSql:
+        "DELETE FROM campaign_rules WHERE campaign_id = ? AND rule_id IN ('X2', 'X3', 'A1', 'A2', 'A3', 'P1', 'P2', 'K3', 'K4', 'V2', 'I3', 'I4')",
+      DeleteX3OnlySql:
+        "DELETE FROM campaign_rules WHERE campaign_id = ? AND rule_id IN ('X3', 'A1', 'A2', 'A3', 'P1', 'P2', 'K3', 'K4', 'V2', 'I3', 'I4')",
       DeleteAllRulesSql: 'DELETE FROM campaign_rules WHERE campaign_id = ?',
       UpdateRuleTextSql: 'UPDATE campaign_rules SET text = ?, text_customized = 1 WHERE campaign_id = ? AND rule_id = ?',
       InsertCustomRuleSql: `INSERT INTO campaign_rules (
@@ -17399,7 +17433,7 @@ describe('Schema Step 34 explicit craft rules X2 and X3 migration', () => {
 
       const recheckDb = new DatabaseSync(dbPath);
       try {
-        SchemaUpgrades.steps.find((step) => step.version === suite.ExpectedLatestVersion).apply(recheckDb);
+        SchemaUpgrades.steps.find((step) => step.version === suite.StepThirtyFourVersion).apply(recheckDb);
         const standardRows = recheckDb.prepare(suite.SelectRulesSql).all(standardId);
         assert.equal(standardRows.length, suite.ExpectedStandardCount);
         const recheckX2 = standardRows.find((row) => row.rule_id === suite.RuleX2);
@@ -17434,7 +17468,7 @@ describe('Schema Step 34 explicit craft rules X2 and X3 migration', () => {
       RuleX2: 'X2',
       RuleX3: 'X3',
       EditedX2Text: 'Temporary operator edit to X2.',
-      ExpectedCount: 59,
+      ExpectedCount: 69,
       ExpectedX2Pos: 58,
       ExpectedX3Pos: 59,
     });
@@ -17480,6 +17514,859 @@ describe('Schema Step 34 explicit craft rules X2 and X3 migration', () => {
       assert.equal(wizardX3.enabled, true);
     } finally {
       store.close();
+    }
+  });
+});
+
+describe('RP #43 Task 1: Prose dial enums, SceneStyleProfile, ProseDials, persistence & Schema Step 35', () => {
+  it('freezes and validates ProseDensity, VocabularyRegister, ShowTell, and PovTightness enums', () => {
+    const suite = Object.freeze({
+      UnknownValue: 'unknown_enum_val',
+      NotAString: 12,
+      DensityLabels: Object.freeze({
+        [ProseDensity.Unset]: 'Default (unset)',
+        [ProseDensity.Sparse]: 'Sparse (lean)',
+        [ProseDensity.Balanced]: 'Balanced',
+        [ProseDensity.Dense]: 'Dense (atmospheric)',
+      }),
+      RegisterLabels: Object.freeze({
+        [VocabularyRegister.Unset]: 'Default (unset)',
+        [VocabularyRegister.Plain]: 'Plain (modern everyday)',
+        [VocabularyRegister.Conversational]: 'Conversational',
+        [VocabularyRegister.Hardboiled]: 'Hardboiled (punchy)',
+        [VocabularyRegister.Literary]: 'Literary',
+        [VocabularyRegister.Ornate]: 'Ornate (high fantasy)',
+      }),
+      ShowTellLabels: Object.freeze({
+        [ShowTell.Unset]: 'Default (unset)',
+        [ShowTell.StrictShow]: 'Strict show (action & dialogue)',
+        [ShowTell.Balanced]: 'Balanced',
+        [ShowTell.DirectTell]: 'Direct tell (brisk summary ok)',
+      }),
+      PovLabels: Object.freeze({
+        [PovTightness.Unset]: 'Default (unset)',
+        [PovTightness.Tight]: 'Tight limited (observable only)',
+        [PovTightness.Balanced]: 'Balanced',
+        [PovTightness.Loose]: 'Loose omniscient (brief glances)',
+      }),
+      InheritLabel: 'Inherit campaign',
+    });
+
+    assert.equal(Object.isFrozen(ProseDensity), true);
+    assert.equal(Object.isFrozen(VocabularyRegister), true);
+    assert.equal(Object.isFrozen(ShowTell), true);
+    assert.equal(Object.isFrozen(PovTightness), true);
+
+    for (const value of ProseDensity.AllValues) {
+      assert.equal(ProseDensity.isValid(value), true);
+      assert.equal(ProseDensity.label(value), suite.DensityLabels[value]);
+    }
+    assert.equal(ProseDensity.isValid(suite.UnknownValue), false);
+    assert.equal(ProseDensity.isValid(suite.NotAString), false);
+    assert.throws(() => ProseDensity.label(suite.UnknownValue), RangeError);
+    assert.equal(ProseDensity.isValidOverride(ProseDensity.Inherit), true);
+    assert.equal(ProseDensity.isValidOverride(ProseDensity.Unset), false);
+    assert.equal(ProseDensity.overrideLabel(ProseDensity.Inherit), suite.InheritLabel);
+    assert.equal(ProseDensity.overrideLabel(ProseDensity.Sparse), suite.DensityLabels[ProseDensity.Sparse]);
+    assert.throws(() => ProseDensity.overrideLabel(ProseDensity.Unset), RangeError);
+    assert.throws(() => ProseDensity.overrideLabel(suite.UnknownValue), RangeError);
+
+    for (const value of VocabularyRegister.AllValues) {
+      assert.equal(VocabularyRegister.isValid(value), true);
+      assert.equal(VocabularyRegister.label(value), suite.RegisterLabels[value]);
+    }
+    assert.equal(VocabularyRegister.isValid(suite.UnknownValue), false);
+    assert.throws(() => VocabularyRegister.label(suite.UnknownValue), RangeError);
+
+    for (const value of ShowTell.AllValues) {
+      assert.equal(ShowTell.isValid(value), true);
+      assert.equal(ShowTell.label(value), suite.ShowTellLabels[value]);
+    }
+    assert.equal(ShowTell.isValidOverride(ShowTell.Inherit), true);
+    assert.equal(ShowTell.isValidOverride(ShowTell.Unset), false);
+    assert.equal(ShowTell.overrideLabel(ShowTell.Inherit), suite.InheritLabel);
+    assert.equal(ShowTell.overrideLabel(ShowTell.StrictShow), suite.ShowTellLabels[ShowTell.StrictShow]);
+    assert.throws(() => ShowTell.overrideLabel(ShowTell.Unset), RangeError);
+    assert.throws(() => ShowTell.overrideLabel(suite.UnknownValue), RangeError);
+
+    for (const value of PovTightness.AllValues) {
+      assert.equal(PovTightness.isValid(value), true);
+      assert.equal(PovTightness.label(value), suite.PovLabels[value]);
+    }
+    assert.equal(PovTightness.isValid(suite.UnknownValue), false);
+    assert.throws(() => PovTightness.label(suite.UnknownValue), RangeError);
+  });
+
+  it('validates SceneStyleProfile strictly including Reflect.ownKeys symbol rejection and control chars', () => {
+    const suite = Object.freeze({
+      EmptyText: '',
+      CustomText: 'Custom normal style with\nmultiline support.',
+      CustomSample: 'Lantern light slid down the rail.',
+      NullByteText: 'Bad\u0000text',
+      LoneSurrogate: 'Bad\uD800surrogate',
+      OverLimitCount: 2001,
+      FillChar: 'a',
+      UnknownStyle: 'opera',
+      UnknownKey: 'extraField',
+      SymbolName: 'profileSym',
+      NotAString: 42,
+      NotAnObject: 'raw-string',
+      CustomizedOne: 1,
+      CustomizedZero: 0,
+    });
+
+    const defaultNone = SceneStyleProfile.defaultProfile(SceneStyle.None);
+    assert.equal(Object.isFrozen(defaultNone), true);
+    assert.equal(defaultNone.text, SceneStyle.Defaults[SceneStyle.None]);
+    assert.equal(defaultNone.proseDensity, ProseDensity.Inherit);
+    assert.equal(defaultNone.showTell, ShowTell.Inherit);
+    assert.equal(defaultNone.proseSample, suite.EmptyText);
+    assert.equal(SceneStyleProfile.isDefaultProfile(SceneStyle.None, defaultNone), true);
+
+    const emptyTextProfile = SceneStyleProfile.fromText(SceneStyle.Explicit, suite.EmptyText);
+    assert.equal(emptyTextProfile.text, suite.EmptyText);
+    assert.equal(SceneStyleProfile.isDefaultProfile(SceneStyle.Explicit, emptyTextProfile), false);
+
+    const validated = SceneStyleProfile.validate(SceneStyle.Combat, {
+      text: suite.CustomText,
+      proseDensity: ProseDensity.Sparse,
+      showTell: ShowTell.StrictShow,
+      proseSample: suite.CustomSample,
+    });
+    assert.equal(validated.text, suite.CustomText);
+    assert.equal(validated.proseDensity, ProseDensity.Sparse);
+    assert.equal(validated.showTell, ShowTell.StrictShow);
+    assert.equal(validated.proseSample, suite.CustomSample);
+
+    assert.equal(
+      SceneStyleProfile.isCustomizedRow({
+        customized: suite.CustomizedZero,
+        prose_density: ProseDensity.Inherit,
+        show_tell: ShowTell.Inherit,
+        prose_sample: suite.EmptyText,
+      }),
+      false,
+    );
+    assert.equal(
+      SceneStyleProfile.isCustomizedRow({
+        customized: suite.CustomizedZero,
+        prose_density: ProseDensity.Dense,
+        show_tell: ShowTell.Inherit,
+        prose_sample: suite.EmptyText,
+      }),
+      true,
+    );
+    assert.equal(
+      SceneStyleProfile.isCustomizedRow({
+        customized: suite.CustomizedZero,
+        prose_density: ProseDensity.Inherit,
+        show_tell: ShowTell.Inherit,
+        prose_sample: suite.CustomSample,
+      }),
+      true,
+    );
+    assert.equal(
+      SceneStyleProfile.isCustomizedRow({
+        customized: suite.CustomizedOne,
+        prose_density: ProseDensity.Inherit,
+        show_tell: ShowTell.Inherit,
+        prose_sample: suite.EmptyText,
+      }),
+      true,
+    );
+
+    const symbolKey = Symbol(suite.SymbolName);
+    assert.throws(() => SceneStyleProfile.defaultProfile(suite.UnknownStyle), RangeError);
+    assert.throws(() => SceneStyleProfile.fromText(SceneStyle.None, suite.NotAString), TypeError);
+    assert.throws(() => SceneStyleProfile.fromText(SceneStyle.None, suite.NullByteText), RangeError);
+    assert.throws(() => SceneStyleProfile.fromText(SceneStyle.None, suite.LoneSurrogate), RangeError);
+    assert.throws(
+      () => SceneStyleProfile.fromText(SceneStyle.None, suite.FillChar.repeat(suite.OverLimitCount)),
+      RangeError,
+    );
+    assert.throws(() => SceneStyleProfile.validate(SceneStyle.None, suite.NotAnObject), TypeError);
+    assert.throws(() => SceneStyleProfile.validate(SceneStyle.None, { [suite.UnknownKey]: suite.CustomText }), TypeError);
+    assert.throws(() => SceneStyleProfile.validate(SceneStyle.None, { [symbolKey]: suite.CustomText }), TypeError);
+    assert.throws(
+      () => SceneStyleProfile.validate(SceneStyle.None, { proseDensity: ProseDensity.Unset }),
+      RangeError,
+    );
+    assert.throws(
+      () => SceneStyleProfile.validate(SceneStyle.None, { showTell: ShowTell.Unset }),
+      RangeError,
+    );
+  });
+
+  it('validates ProseDials, normalizes avoidWords, and resolves effective descriptors with nonExplicitRetry safety', () => {
+    const suite = Object.freeze({
+      StyleAnchor: 'Ursula K. Le Guin',
+      GenreFlavor: 'Quiet maritime realism',
+      SessionFocus: 'Negotiate harbor passage before dawn',
+      RawAvoidWords: 'suddenly,  SUDDENLY;\napparently\t smirk, suddenly',
+      ExpectedAvoidWords: 'suddenly, apparently, smirk',
+      CampaignSample: 'Campaign voice sample line.',
+      SceneSample: 'Scene combat sample line.',
+      EmptyText: '',
+      Zero: 0,
+      One: 1,
+      TwentyOne: 21,
+      WordPrefix: 'word',
+      CommaSep: ', ',
+      LongTermLen: 41,
+      FillChar: 'x',
+      AngleBracket: 'bad <tag>',
+      NullControl: 'bad\u0000word',
+      LineSepChar: 'bad\u2028line',
+      LoneSurrogate: 'bad\uD800pair',
+      UnknownKey: 'extraDial',
+      UnknownStage: 'director',
+      SymbolName: 'dialSym',
+      ExpectedStyleAnchorLine: 'Style anchor: Match the cadence, sentence rhythm, and aesthetic voice of Ursula K. Le Guin.',
+      ExpectedGenreLine: 'Genre flavor: Quiet maritime realism',
+      ExpectedSessionLine: 'Session focus: Negotiate harbor passage before dawn',
+      ExpectedAvoidLine: 'Avoid stale words: suddenly, apparently, smirk (choose fresher, concrete alternatives).',
+    });
+
+    const unsetResult = ProseDials.resolveEffective({
+      campaign: {},
+      sceneProfile: SceneStyleProfile.defaultProfile(SceneStyle.None),
+      stage: ProseDials.Settings.StageNarrator,
+      nonExplicitRetry: false,
+    });
+    assert.deepEqual(unsetResult.dialLines, []);
+    assert.equal(unsetResult.proseSample, suite.EmptyText);
+
+    assert.equal(ProseDials.normalizeAvoidWords(suite.RawAvoidWords), suite.ExpectedAvoidWords);
+
+    const tooManyTerms = [];
+    for (let index = suite.Zero; index < suite.TwentyOne; index += suite.One) {
+      tooManyTerms.push(`${suite.WordPrefix}${index}`);
+    }
+    assert.throws(() => ProseDials.normalizeAvoidWords(tooManyTerms.join(suite.CommaSep)), RangeError);
+    assert.throws(() => ProseDials.normalizeAvoidWords(suite.FillChar.repeat(suite.LongTermLen)), RangeError);
+    assert.throws(() => ProseDials.normalizeAvoidWords(suite.AngleBracket), RangeError);
+    assert.throws(() => ProseDials.normalizeAvoidWords(suite.NullControl), RangeError);
+    assert.throws(() => ProseDials.normalizeAvoidWords(suite.LineSepChar), RangeError);
+    assert.throws(() => ProseDials.normalizeAvoidWords(suite.LoneSurrogate), RangeError);
+
+    const campaign = {
+      styleAnchor: suite.StyleAnchor,
+      proseDensity: ProseDensity.Dense,
+      vocabularyRegister: VocabularyRegister.Literary,
+      showTell: ShowTell.DirectTell,
+      povTightness: PovTightness.Tight,
+      genreFlavor: suite.GenreFlavor,
+      avoidWords: suite.RawAvoidWords,
+      sessionFocus: suite.SessionFocus,
+      proseSample: suite.CampaignSample,
+    };
+    const overridingProfile = SceneStyleProfile.validate(SceneStyle.Combat, {
+      proseDensity: ProseDensity.Sparse,
+      showTell: ShowTell.StrictShow,
+      proseSample: suite.SceneSample,
+    });
+
+    const narratorEffective = ProseDials.resolveEffective({
+      campaign,
+      sceneProfile: overridingProfile,
+      stage: ProseDials.Settings.StageNarrator,
+      nonExplicitRetry: false,
+    });
+    assert.deepEqual(narratorEffective.dialLines, [
+      suite.ExpectedStyleAnchorLine,
+      ProseDials.Settings.Descriptors.ProseDensity[ProseDensity.Sparse],
+      ProseDials.Settings.Descriptors.VocabularyRegister[VocabularyRegister.Literary],
+      ProseDials.Settings.Descriptors.ShowTell[ShowTell.StrictShow],
+      ProseDials.Settings.Descriptors.PovTightnessNarrator[PovTightness.Tight],
+      suite.ExpectedGenreLine,
+      suite.ExpectedSessionLine,
+      suite.ExpectedAvoidLine,
+    ]);
+    assert.equal(narratorEffective.proseSample, suite.SceneSample);
+
+    const characterInherited = ProseDials.resolveEffective({
+      campaign,
+      sceneProfile: SceneStyleProfile.defaultProfile(SceneStyle.None),
+      stage: ProseDials.Settings.StageCharacter,
+      nonExplicitRetry: false,
+    });
+    assert.equal(
+      characterInherited.dialLines.includes(ProseDials.Settings.Descriptors.ProseDensity[ProseDensity.Dense]),
+      true,
+    );
+    assert.equal(
+      characterInherited.dialLines.includes(ProseDials.Settings.Descriptors.ShowTell[ShowTell.DirectTell]),
+      true,
+    );
+    assert.equal(
+      characterInherited.dialLines.includes(ProseDials.Settings.Descriptors.PovTightnessCharacter[PovTightness.Tight]),
+      true,
+    );
+    assert.equal(characterInherited.proseSample, suite.CampaignSample);
+
+    const retryEffective = ProseDials.resolveEffective({
+      campaign,
+      sceneProfile: overridingProfile,
+      stage: ProseDials.Settings.StageNarrator,
+      nonExplicitRetry: true,
+    });
+    assert.equal(retryEffective.proseSample, suite.EmptyText);
+
+    const sym = Symbol(suite.SymbolName);
+    assert.throws(() => ProseDials.validateCampaignDials({ [suite.UnknownKey]: suite.StyleAnchor }), TypeError);
+    assert.throws(() => ProseDials.validateCampaignDials({ [sym]: suite.StyleAnchor }), TypeError);
+    assert.throws(
+      () => ProseDials.resolveEffective({
+        campaign,
+        sceneProfile: overridingProfile,
+        stage: ProseDials.Settings.StageNarrator,
+        nonExplicitRetry: false,
+        [suite.UnknownKey]: true,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => ProseDials.resolveEffective({
+        campaign,
+        sceneProfile: overridingProfile,
+        stage: ProseDials.Settings.StageNarrator,
+        nonExplicitRetry: false,
+        [sym]: true,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => ProseDials.resolveEffective({
+        campaign,
+        sceneProfile: overridingProfile,
+        stage: suite.UnknownStage,
+        nonExplicitRetry: false,
+      }),
+      RangeError,
+    );
+  });
+
+  it('persists campaign prose dials, unified settings/campaign sceneStyleProfiles, preserves overrides on legacy writes, and enforces mutual exclusion and symbol checks', () => {
+    const suite = Object.freeze({
+      MemoryDb: ':memory:',
+      Title: 'Prose Dials Campaign',
+      WizardTitle: 'Wizard Dials Campaign',
+      StyleAnchor: 'Raymond Chandler',
+      GenreFlavor: 'Rain-soaked noir detective',
+      RawAvoidWords: 'suddenly, Suddenly;\napparently',
+      NormalizedAvoidWords: 'suddenly, apparently',
+      SessionFocus: 'Find the missing manifest before midnight',
+      UpdatedSessionFocus: 'Confront the harbormaster',
+      CustomNormalText: 'Custom normal everyday prose sheet.',
+      CustomCombatText: 'Custom sharp combat prose sheet.',
+      CustomCombatSample: 'Steel rang against the lantern post.',
+      UpdatedCombatText: 'Updated combat text via legacy sceneStyles.',
+      BadControlText: 'Bad\u0000style',
+      SymbolName: 'storeSym',
+      One: 1,
+    });
+
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const symbolKey = Symbol(suite.SymbolName);
+      assert.throws(() => store.updateSettings({ [symbolKey]: true }), TypeError);
+      assert.throws(() => store.updateSettings({ sceneStyles: { [symbolKey]: suite.CustomCombatText } }), TypeError);
+      assert.throws(
+        () => store.updateSettings({ sceneStyleProfiles: { [symbolKey]: { text: suite.CustomCombatText } } }),
+        TypeError,
+      );
+      assert.throws(
+        () => store.updateSettings({
+          sceneStyles: { [SceneStyle.Combat]: suite.CustomCombatText },
+          sceneStyleProfiles: { [SceneStyle.Combat]: { text: suite.CustomCombatText } },
+        }),
+        RangeError,
+      );
+      assert.throws(
+        () => store.updateSettings({ sceneStyles: { [SceneStyle.Combat]: suite.BadControlText } }),
+        RangeError,
+      );
+
+      const seqBeforeNoOp = store.getLocalChangeSeq();
+      store.updateSettings({ sceneStyles: { [SceneStyle.Combat]: SceneStyle.Defaults[SceneStyle.Combat] } });
+      assert.equal(store.getLocalChangeSeq(), seqBeforeNoOp);
+      store.updateSettings({
+        sceneStyleProfiles: { [SceneStyle.Combat]: SceneStyleProfile.defaultProfile(SceneStyle.Combat) },
+      });
+      assert.equal(store.getLocalChangeSeq(), seqBeforeNoOp);
+
+      const afterProfileSave = store.updateSettings({
+        sceneStyleProfiles: {
+          [SceneStyle.None]: { text: suite.CustomNormalText },
+          [SceneStyle.Combat]: {
+            text: suite.CustomCombatText,
+            proseDensity: ProseDensity.Sparse,
+            showTell: ShowTell.StrictShow,
+            proseSample: suite.CustomCombatSample,
+          },
+        },
+      });
+      assert.equal(store.getLocalChangeSeq(), seqBeforeNoOp + suite.One);
+      assert.equal(afterProfileSave.sceneStyles[SceneStyle.None], suite.CustomNormalText);
+      assert.equal(afterProfileSave.sceneStyles[SceneStyle.Combat], suite.CustomCombatText);
+      assert.equal(afterProfileSave.sceneStyleProfiles[SceneStyle.Combat].proseDensity, ProseDensity.Sparse);
+      assert.equal(afterProfileSave.sceneStyleProfiles[SceneStyle.Combat].showTell, ShowTell.StrictShow);
+      assert.equal(afterProfileSave.sceneStyleProfiles[SceneStyle.Combat].proseSample, suite.CustomCombatSample);
+
+      const seqBeforeLegacyMerge = store.getLocalChangeSeq();
+      const afterLegacyMerge = store.updateSettings({
+        sceneStyles: { [SceneStyle.Combat]: suite.UpdatedCombatText },
+      });
+      assert.equal(store.getLocalChangeSeq(), seqBeforeLegacyMerge + suite.One);
+      assert.equal(afterLegacyMerge.sceneStyles[SceneStyle.Combat], suite.UpdatedCombatText);
+      assert.equal(afterLegacyMerge.sceneStyleProfiles[SceneStyle.Combat].proseDensity, ProseDensity.Sparse);
+      assert.equal(afterLegacyMerge.sceneStyleProfiles[SceneStyle.Combat].showTell, ShowTell.StrictShow);
+      assert.equal(afterLegacyMerge.sceneStyleProfiles[SceneStyle.Combat].proseSample, suite.CustomCombatSample);
+
+      const seqBeforeLegacyNoOp = store.getLocalChangeSeq();
+      store.updateSettings({ sceneStyles: { [SceneStyle.Combat]: suite.UpdatedCombatText } });
+      assert.equal(store.getLocalChangeSeq(), seqBeforeLegacyNoOp);
+
+      const campaign = store.createCampaign({
+        title: suite.Title,
+        styleAnchor: suite.StyleAnchor,
+        proseDensity: ProseDensity.Balanced,
+        vocabularyRegister: VocabularyRegister.Hardboiled,
+        showTell: ShowTell.StrictShow,
+        povTightness: PovTightness.Tight,
+        genreFlavor: suite.GenreFlavor,
+        avoidWords: suite.RawAvoidWords,
+        sessionFocus: suite.SessionFocus,
+      });
+      assert.equal(campaign.styleAnchor, suite.StyleAnchor);
+      assert.equal(campaign.proseDensity, ProseDensity.Balanced);
+      assert.equal(campaign.vocabularyRegister, VocabularyRegister.Hardboiled);
+      assert.equal(campaign.showTell, ShowTell.StrictShow);
+      assert.equal(campaign.povTightness, PovTightness.Tight);
+      assert.equal(campaign.genreFlavor, suite.GenreFlavor);
+      assert.equal(campaign.avoidWords, suite.NormalizedAvoidWords);
+      assert.equal(campaign.sessionFocus, suite.SessionFocus);
+
+      const inheritedProfiles = store.getCampaignSceneStyleProfiles(campaign.id);
+      assert.equal(inheritedProfiles[SceneStyle.None].text, suite.CustomNormalText);
+      assert.equal(inheritedProfiles[SceneStyle.Combat].text, suite.UpdatedCombatText);
+      assert.equal(inheritedProfiles[SceneStyle.Combat].proseDensity, ProseDensity.Sparse);
+      assert.equal(inheritedProfiles[SceneStyle.Combat].showTell, ShowTell.StrictShow);
+      assert.equal(inheritedProfiles[SceneStyle.Combat].proseSample, suite.CustomCombatSample);
+      assert.deepEqual(
+        [...store.listCampaignCustomizedSceneStyles(campaign.id)].sort(),
+        [SceneStyle.Combat, SceneStyle.None],
+      );
+
+      assert.throws(() => store.updateCampaign(campaign.id, { [symbolKey]: true }), TypeError);
+      assert.throws(
+        () => store.updateCampaign(campaign.id, {
+          sceneStyles: { [SceneStyle.Combat]: suite.CustomCombatText },
+          sceneStyleProfiles: { [SceneStyle.Combat]: { text: suite.CustomCombatText } },
+        }),
+        RangeError,
+      );
+      assert.throws(
+        () => store.updateCampaign(campaign.id, { sceneStyles: { [SceneStyle.Combat]: suite.BadControlText } }),
+        RangeError,
+      );
+
+      const updatedCampaign = store.updateCampaign(campaign.id, {
+        sessionFocus: suite.UpdatedSessionFocus,
+        sceneStyles: { [SceneStyle.Combat]: SceneStyle.Defaults[SceneStyle.Combat] },
+      });
+      assert.equal(updatedCampaign.sessionFocus, suite.UpdatedSessionFocus);
+      const afterResetCombatText = store.getCampaignSceneStyleProfiles(campaign.id);
+      assert.equal(afterResetCombatText[SceneStyle.Combat].text, SceneStyle.Defaults[SceneStyle.Combat]);
+      assert.equal(afterResetCombatText[SceneStyle.Combat].proseDensity, ProseDensity.Sparse);
+      assert.equal(afterResetCombatText[SceneStyle.Combat].proseSample, suite.CustomCombatSample);
+      assert.equal(
+        store.listCampaignCustomizedSceneStyles(campaign.id).includes(SceneStyle.Combat),
+        true,
+      );
+
+      const wizardResult = store.createCampaignFromWizard({
+        title: suite.WizardTitle,
+        styleAnchor: suite.StyleAnchor,
+        proseDensity: ProseDensity.Dense,
+        vocabularyRegister: VocabularyRegister.Literary,
+        showTell: ShowTell.Balanced,
+        povTightness: PovTightness.Loose,
+        genreFlavor: suite.GenreFlavor,
+        avoidWords: suite.RawAvoidWords,
+        sessionFocus: suite.SessionFocus,
+      });
+      assert.equal(wizardResult.campaign.styleAnchor, suite.StyleAnchor);
+      assert.equal(wizardResult.campaign.proseDensity, ProseDensity.Dense);
+      assert.equal(wizardResult.campaign.vocabularyRegister, VocabularyRegister.Literary);
+      assert.equal(wizardResult.campaign.showTell, ShowTell.Balanced);
+      assert.equal(wizardResult.campaign.povTightness, PovTightness.Loose);
+      assert.equal(wizardResult.campaign.avoidWords, suite.NormalizedAvoidWords);
+      assert.equal(wizardResult.campaign.sessionFocus, suite.SessionFocus);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('upgrades a v34 database to v35 idempotently, preserves custom style text and profile overrides, appends 10 new rules safely, skips 0-rule campaigns, and preserves profile objects on Step 17 replay', () => {
+    const suite = Object.freeze({
+      TempPrefix: 'worlds-v35-upgrade-',
+      DbFileName: 'v34.sqlite',
+      StandardTitle: 'Standard V34 Campaign',
+      BareTitle: 'Bare Zero-Rule V34 Campaign',
+      CustomTensionText: 'Operator bespoke tension prose.',
+      LegacyCombatText:
+        'Crisp, kinetic blow-by-blow prose grounded in distance, footing, weight, pain, and shifting openings. Let every heavy clash cost stamina, balance, or position.',
+      CustomGlobalSample: 'Global combat sample preserved across Step 17.',
+      ExpectedLatestVersion: 35,
+      StepSeventeenVersion: 17,
+      StepThirtyFiveVersion: 35,
+      ExpectedRuleCount: 69,
+      ExpectedStyleCount: 8,
+      ExpectedZeroCount: 0,
+      EmptyText: '',
+      V35RuleIds: Object.freeze(['A1', 'A2', 'A3', 'P1', 'P2', 'K3', 'K4', 'V2', 'I3', 'I4']),
+      SetVersion34Sql: 'PRAGMA user_version = 34',
+      DeleteNoneStyleSql: "DELETE FROM campaign_scene_styles WHERE campaign_id = ? AND style = 'none'",
+      SetLegacyCombatSql: "UPDATE campaign_scene_styles SET text = ?, customized = 1 WHERE campaign_id = ? AND style = 'combat'",
+      SetCustomTensionSql: "UPDATE campaign_scene_styles SET text = ?, customized = 1 WHERE campaign_id = ? AND style = 'tension'",
+      DeleteV35RulesSql:
+        "DELETE FROM campaign_rules WHERE campaign_id = ? AND rule_id IN ('A1', 'A2', 'A3', 'P1', 'P2', 'K3', 'K4', 'V2', 'I3', 'I4')",
+      DeleteAllRulesSql: 'DELETE FROM campaign_rules WHERE campaign_id = ?',
+      DeleteAllStylesSql: 'DELETE FROM campaign_scene_styles WHERE campaign_id = ?',
+      SelectSettingSql: 'SELECT value_json FROM settings WHERE key = ?',
+      SceneStylesKey: 'sceneStyles',
+    });
+
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    const dbPath = path.join(tempDir, suite.DbFileName);
+    try {
+      const seedStore = new SqliteStore(dbPath);
+      let standardId;
+      let bareId;
+      let seqBeforeUpgrade;
+      try {
+        seedStore.updateSettings({
+          sceneStyleProfiles: {
+            [SceneStyle.Combat]: {
+              proseDensity: ProseDensity.Sparse,
+              proseSample: suite.CustomGlobalSample,
+            },
+          },
+        });
+        standardId = seedStore.createCampaign({ title: suite.StandardTitle }).id;
+        bareId = seedStore.createCampaign({ title: suite.BareTitle }).id;
+        seqBeforeUpgrade = seedStore.getLocalChangeSeq();
+      } finally {
+        seedStore.close();
+      }
+
+      const rawDb = new DatabaseSync(dbPath);
+      try {
+        rawDb.prepare(suite.DeleteNoneStyleSql).run(standardId);
+        rawDb.prepare(suite.SetLegacyCombatSql).run(suite.LegacyCombatText, standardId);
+        rawDb.prepare(suite.SetCustomTensionSql).run(suite.CustomTensionText, standardId);
+        rawDb.prepare(suite.DeleteV35RulesSql).run(standardId);
+        rawDb.prepare(suite.DeleteAllRulesSql).run(bareId);
+        rawDb.prepare(suite.DeleteAllStylesSql).run(bareId);
+        rawDb.exec(suite.SetVersion34Sql);
+      } finally {
+        rawDb.close();
+      }
+
+      const upgraded = new SqliteStore(dbPath);
+      try {
+        assert.equal(readUserVersion(dbPath), suite.ExpectedLatestVersion);
+        assert.equal(upgraded.getLocalChangeSeq(), seqBeforeUpgrade);
+
+        const campaign = upgraded.getCampaign(standardId);
+        assert.equal(campaign.styleAnchor, suite.EmptyText);
+        assert.equal(campaign.proseDensity, ProseDensity.Unset);
+        assert.equal(campaign.vocabularyRegister, VocabularyRegister.Unset);
+        assert.equal(campaign.showTell, ShowTell.Unset);
+        assert.equal(campaign.povTightness, PovTightness.Unset);
+        assert.equal(campaign.genreFlavor, suite.EmptyText);
+        assert.equal(campaign.avoidWords, suite.EmptyText);
+        assert.equal(campaign.sessionFocus, suite.EmptyText);
+
+        const profiles = upgraded.getCampaignSceneStyleProfiles(standardId);
+        assert.equal(Object.keys(profiles).length, suite.ExpectedStyleCount);
+        assert.equal(profiles[SceneStyle.None].text, SceneStyle.Defaults[SceneStyle.None]);
+        assert.equal(profiles[SceneStyle.Combat].text, SceneStyle.Defaults[SceneStyle.Combat]);
+        assert.equal(profiles[SceneStyle.Combat].proseDensity, ProseDensity.Sparse);
+        assert.equal(profiles[SceneStyle.Combat].proseSample, suite.CustomGlobalSample);
+        assert.equal(profiles[SceneStyle.Tension].text, suite.CustomTensionText);
+
+        const rules = upgraded.listCampaignRules(standardId);
+        assert.equal(rules.length, suite.ExpectedRuleCount);
+        const ruleIds = new Set(rules.map((rule) => rule.ruleId));
+        for (const addedId of suite.V35RuleIds) {
+          assert.equal(ruleIds.has(addedId), true, addedId);
+        }
+
+        assert.equal(upgraded.listCampaignRules(bareId).length, suite.ExpectedZeroCount);
+        assert.equal(upgraded.getCampaignSceneStyleProfiles(bareId), null);
+      } finally {
+        upgraded.close();
+      }
+
+      const recheckDb = new DatabaseSync(dbPath);
+      try {
+        SchemaUpgrades.steps.find((step) => step.version === suite.StepThirtyFiveVersion).apply(recheckDb);
+        SchemaUpgrades.steps.find((step) => step.version === suite.StepSeventeenVersion).apply(recheckDb);
+        const settingRow = recheckDb.prepare(suite.SelectSettingSql).get(suite.SceneStylesKey);
+        const parsedSetting = JSON.parse(settingRow.value_json);
+        assert.equal(parsedSetting[SceneStyle.Combat].proseDensity, ProseDensity.Sparse);
+        assert.equal(parsedSetting[SceneStyle.Combat].proseSample, suite.CustomGlobalSample);
+      } finally {
+        recheckDb.close();
+      }
+
+      const reopened = new SqliteStore(dbPath);
+      try {
+        assert.equal(reopened.listCampaignRules(standardId).length, suite.ExpectedRuleCount);
+        assert.equal(reopened.getCampaignSceneStyleProfiles(standardId)[SceneStyle.Tension].text, suite.CustomTensionText);
+        assert.equal(reopened.getSettings().sceneStyleProfiles[SceneStyle.Combat].proseDensity, ProseDensity.Sparse);
+      } finally {
+        reopened.close();
+      }
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('upserts missing campaign_scene_styles rows, overlays 8 keys on partial rows, skips unchanged row rewrites, and enforces plain-object, allowed-key, and multiline validation parity', () => {
+    const suite = Object.freeze({
+      TempPrefix: 'worlds-rp43-fix1-',
+      DbFileName: 'fix1.sqlite',
+      Title: 'Fix Round 1 Campaign',
+      MisspelledKey: 'proseDnsity',
+      SparseValue: ProseDensity.Sparse,
+      CustomNoneText: 'Upserted normal style text.',
+      CustomCombatText: 'Upserted combat style text.',
+      CustomCombatSample: 'Steel rang across stone.',
+      SentinelTimestamp: '2020-01-01T00:00:00.000Z',
+      LoneSurrogate: 'Bad\uD800sample',
+      NullByteText: 'Bad\u0000sample',
+      RawFallbackAvoid: 'suddenly, Suddenly;\napparently',
+      NormalizedFallbackAvoid: 'suddenly, apparently',
+      ExpectedStyleCount: 8,
+      DeleteAllStylesSql: 'DELETE FROM campaign_scene_styles WHERE campaign_id = ?',
+      DeleteNoneStyleSql: "DELETE FROM campaign_scene_styles WHERE campaign_id = ? AND style = 'none'",
+      SetCombatTimestampSql: "UPDATE campaign_scene_styles SET updated_at = ? WHERE campaign_id = ? AND style = 'combat'",
+      SelectCombatUpdatedAtSql: "SELECT updated_at FROM campaign_scene_styles WHERE campaign_id = ? AND style = 'combat'",
+      NotAString: 99,
+      EmptyText: '',
+    });
+
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), suite.TempPrefix));
+    const dbPath = path.join(tempDir, suite.DbFileName);
+    try {
+      const store = new SqliteStore(dbPath);
+      let campaignId;
+      try {
+        assert.throws(
+          () => store.createCampaign({ title: suite.Title, [suite.MisspelledKey]: suite.SparseValue }),
+          RangeError,
+        );
+        for (const nonPlain of [new Map(), new Set(), new Date(), Object.create({ title: suite.Title })]) {
+          assert.throws(() => store.createCampaign(nonPlain), TypeError);
+          assert.throws(() => store.updateSettings(nonPlain), TypeError);
+        }
+
+        const created = store.createCampaign({ title: suite.Title });
+        campaignId = created.id;
+
+        for (const nonPlain of [new Map(), new Set(), new Date(), Object.create({ title: suite.Title })]) {
+          assert.throws(() => store.updateCampaign(campaignId, nonPlain), TypeError);
+          assert.throws(
+            () => ProseDials.resolveEffective({
+              campaign: nonPlain,
+              sceneProfile: SceneStyleProfile.defaultProfile(SceneStyle.None),
+              stage: ProseDials.Settings.StageNarrator,
+              nonExplicitRetry: false,
+            }),
+            TypeError,
+          );
+        }
+
+        assert.throws(
+          () => store.createCampaign({ title: suite.Title, proseSample: suite.LoneSurrogate }),
+          RangeError,
+        );
+        assert.throws(
+          () => store.updateCampaign(campaignId, { proseSample: suite.LoneSurrogate }),
+          RangeError,
+        );
+        assert.throws(
+          () => ProseDials.resolveEffective({
+            campaign: { proseSample: suite.LoneSurrogate },
+            sceneProfile: SceneStyleProfile.defaultProfile(SceneStyle.None),
+            stage: ProseDials.Settings.StageNarrator,
+            nonExplicitRetry: false,
+          }),
+          RangeError,
+        );
+        assert.throws(
+          () => ProseDials.resolveEffective({
+            campaign: {},
+            sceneProfile: {
+              text: suite.NullByteText,
+              proseDensity: ProseDensity.Inherit,
+              showTell: ShowTell.Inherit,
+              proseSample: suite.EmptyText,
+            },
+            stage: ProseDials.Settings.StageNarrator,
+            nonExplicitRetry: false,
+          }),
+          RangeError,
+        );
+        assert.throws(
+          () => ProseDials.resolveEffective({
+            campaign: {},
+            sceneProfile: {
+              proseDensity: ProseDensity.Inherit,
+              showTell: ShowTell.Inherit,
+              proseSample: suite.NullByteText,
+            },
+            stage: ProseDials.Settings.StageNarrator,
+            nonExplicitRetry: false,
+          }),
+          RangeError,
+        );
+
+        const inheritedCampaign = Object.create({ styleAnchor: suite.Title, proseSample: suite.CustomCombatSample });
+        assert.throws(
+          () => ProseDials.resolveEffective({
+            campaign: inheritedCampaign,
+            sceneProfile: SceneStyleProfile.defaultProfile(SceneStyle.None),
+            stage: ProseDials.Settings.StageNarrator,
+            nonExplicitRetry: false,
+          }),
+          TypeError,
+        );
+
+        assert.throws(
+          () => SceneStyleProfile.validate(SceneStyle.Combat, {}, {
+            text: suite.NullByteText,
+            proseDensity: ProseDensity.Inherit,
+            showTell: ShowTell.Inherit,
+            proseSample: suite.EmptyText,
+          }),
+          RangeError,
+        );
+        const normalizedFromFallback = ProseDials.validateCampaignDials({}, {
+          ...ProseDials.defaultValues(),
+          avoidWords: suite.RawFallbackAvoid,
+        });
+        assert.equal(normalizedFromFallback.avoidWords, suite.NormalizedFallbackAvoid);
+
+        assert.deepEqual(
+          CampaignProtocolCopy.styleProfileOverridesFrom({
+            [SceneStyle.Combat]: {
+              text: suite.CustomCombatText,
+              proseDensity: ProseDensity.Inherit,
+              showTell: ShowTell.Inherit,
+              proseSample: null,
+            },
+            [SceneStyle.Tension]: {
+              text: suite.NotAString,
+              proseDensity: ProseDensity.Inherit,
+              showTell: ShowTell.Inherit,
+              proseSample: suite.EmptyText,
+            },
+          }),
+          {},
+        );
+      } finally {
+        store.close();
+      }
+
+      const rawDb = new DatabaseSync(dbPath);
+      try {
+        rawDb.prepare(suite.DeleteNoneStyleSql).run(campaignId);
+      } finally {
+        rawDb.close();
+      }
+
+      const partialStore = new SqliteStore(dbPath);
+      try {
+        const partialProfiles = partialStore.getCampaignSceneStyleProfiles(campaignId);
+        assert.equal(Object.keys(partialProfiles).length, suite.ExpectedStyleCount);
+        assert.equal(partialProfiles[SceneStyle.None].text, SceneStyle.Defaults[SceneStyle.None]);
+      } finally {
+        partialStore.close();
+      }
+
+      const wipeDb = new DatabaseSync(dbPath);
+      try {
+        wipeDb.prepare(suite.DeleteAllStylesSql).run(campaignId);
+      } finally {
+        wipeDb.close();
+      }
+
+      const upsertStore = new SqliteStore(dbPath);
+      try {
+        assert.equal(upsertStore.getCampaignSceneStyleProfiles(campaignId), null);
+        upsertStore.updateCampaign(campaignId, {
+          sceneStyles: { [SceneStyle.None]: suite.CustomNoneText },
+        });
+        upsertStore.updateCampaign(campaignId, {
+          sceneStyleProfiles: {
+            [SceneStyle.Combat]: {
+              text: suite.CustomCombatText,
+              proseDensity: ProseDensity.Sparse,
+              showTell: ShowTell.StrictShow,
+              proseSample: suite.CustomCombatSample,
+            },
+          },
+        });
+        const afterUpsert = upsertStore.getCampaignSceneStyleProfiles(campaignId);
+        assert.equal(Object.keys(afterUpsert).length, suite.ExpectedStyleCount);
+        assert.equal(afterUpsert[SceneStyle.None].text, suite.CustomNoneText);
+        assert.equal(afterUpsert[SceneStyle.Combat].text, suite.CustomCombatText);
+        assert.equal(afterUpsert[SceneStyle.Combat].proseDensity, ProseDensity.Sparse);
+        assert.equal(afterUpsert[SceneStyle.Combat].showTell, ShowTell.StrictShow);
+        assert.equal(afterUpsert[SceneStyle.Combat].proseSample, suite.CustomCombatSample);
+      } finally {
+        upsertStore.close();
+      }
+
+      const sentinelDb = new DatabaseSync(dbPath);
+      try {
+        sentinelDb.prepare(suite.SetCombatTimestampSql).run(suite.SentinelTimestamp, campaignId);
+      } finally {
+        sentinelDb.close();
+      }
+
+      const noOpStore = new SqliteStore(dbPath);
+      try {
+        noOpStore.updateCampaign(campaignId, {
+          sceneStyles: { [SceneStyle.Combat]: suite.CustomCombatText },
+        });
+        noOpStore.updateCampaign(campaignId, {
+          sceneStyleProfiles: {
+            [SceneStyle.Combat]: {
+              text: suite.CustomCombatText,
+              proseDensity: ProseDensity.Sparse,
+              showTell: ShowTell.StrictShow,
+              proseSample: suite.CustomCombatSample,
+            },
+          },
+        });
+      } finally {
+        noOpStore.close();
+      }
+
+      const checkDb = new DatabaseSync(dbPath);
+      try {
+        const combatRow = checkDb.prepare(suite.SelectCombatUpdatedAtSql).get(campaignId);
+        assert.equal(combatRow.updated_at, suite.SentinelTimestamp);
+      } finally {
+        checkDb.close();
+      }
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
     }
   });
 });

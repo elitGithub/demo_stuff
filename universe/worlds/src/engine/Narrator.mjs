@@ -1,3 +1,4 @@
+import { SceneStyleProfile } from '../store/SceneStyleProfile.mjs';
 import { CampaignType } from '../store/enums/CampaignType.mjs';
 import { ProsePov } from '../store/enums/ProsePov.mjs';
 import { SceneStyle } from '../store/enums/SceneStyle.mjs';
@@ -11,6 +12,7 @@ import { FlashbackFrame } from './FlashbackFrame.mjs';
 import { HistoryMessages } from './HistoryMessages.mjs';
 import { HistoryWindow } from './HistoryWindow.mjs';
 import { PlayerOverrules } from './PlayerOverrules.mjs';
+import { ProseDials } from './ProseDials.mjs';
 import { ProseGuidance } from './ProseGuidance.mjs';
 import { ReplyStream } from './ReplyStream.mjs';
 import { RuleLines } from './RuleLines.mjs';
@@ -57,7 +59,6 @@ export class Narrator {
     }),
     RoleSystem: 'system',
     RoleUser: 'user',
-    RoleAssistant: 'assistant',
     OpeningLeadIn: HistoryWindow.Settings.OpeningLeadIn,
     EmptyHistoryMessages: Object.freeze([]),
     EmptyCastNames: Object.freeze([]),
@@ -173,7 +174,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, secretPremise?: string, styleNotes?: string, worldDirection?: string, proseContentGuidance?: string | null, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, sceneStyle?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, hasCastResponders?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], stageCastNames?: readonly string[], earlierNameCast?: ReadonlyArray<{name: string, labels: string}>, turnSize?: string, intentNamed?: boolean}} [options]
+   * @param {{campaign: {id?: string, premise?: string, secretPremise?: string, styleNotes?: string, worldDirection?: string, proseContentGuidance?: string | null, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, styleAnchor?: string, proseDensity?: string, vocabularyRegister?: string, showTell?: string, povTightness?: string, genreFlavor?: string, avoidWords?: string, sessionFocus?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, sceneStyle?: string, styleText?: string, sceneStyleProfile?: Readonly<{text?: string, proseDensity: string, showTell: string, proseSample?: string}>, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, hasCastResponders?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], stageCastNames?: readonly string[], earlierNameCast?: ReadonlyArray<{name: string, labels: string}>, turnSize?: string, intentNamed?: boolean}} [options]
    * @returns {readonly Readonly<{role: string, content: string}>[]}
    * @throws {TypeError | RangeError}
    */
@@ -198,6 +199,7 @@ export class Narrator {
       thisTurn = settings.EmptyText,
       sceneStyle = SceneStyle.None,
       styleText = settings.EmptyText,
+      sceneStyleProfile,
       sceneAnchor = settings.EmptyText,
       clockLine = settings.EmptyText,
       direction = settings.EmptyText,
@@ -457,12 +459,24 @@ export class Narrator {
       nonExplicitRetry,
       customText: campaign.proseContentGuidance ?? null,
     });
+    const resolvedSceneProfile = sceneStyleProfile === undefined
+      ? SceneStyleProfile.fromText(sceneStyle, trimmedStyleText)
+      : sceneStyleProfile;
+    const effectiveDials = ProseDials.resolveEffective({
+      campaign,
+      sceneProfile: resolvedSceneProfile,
+      stage: ProseDials.Settings.StageNarrator,
+      nonExplicitRetry,
+    });
     const stageLines = [
       ...ToneBlock.lines({
         styleNotes: campaign.styleNotes,
         worldDirection: campaign.worldDirection,
         styleText: trimmedStyleText,
         contentGuidanceLine: stageContentGuidanceLine,
+        dialLines: effectiveDials.dialLines,
+        proseSample: effectiveDials.proseSample,
+        proseSampleStage: ProseDials.Settings.StageNarrator,
         styleRuleLines,
       }),
     ];
@@ -512,29 +526,15 @@ export class Narrator {
       { sectionSeparator: settings.SectionSeparator },
     );
 
-    const proseCalibrationMessages = prose.trimmedProseSample.length > settings.Zero
-      ? Object.freeze([
-          Object.freeze({
-            role: settings.RoleUser,
-            content: ProseGuidance.Settings.NarratorCalibrationUserLine,
-          }),
-          Object.freeze({
-            role: settings.RoleAssistant,
-            content: prose.trimmedProseSample,
-          }),
-        ])
-      : settings.EmptyHistoryMessages;
-
     return Object.freeze([
       Object.freeze({ role: settings.RoleSystem, content: systemSections.join(settings.SectionSeparator) }),
-      ...proseCalibrationMessages,
       ...mergedHistory,
       Object.freeze({ role: settings.RoleUser, content: combinedFinalUser }),
     ]);
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, secretPremise?: string, styleNotes?: string, worldDirection?: string, proseContentGuidance?: string | null, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, sceneStyle?: string, styleText?: string, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, hasCastResponders?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], stageCastNames?: readonly string[], earlierNameCast?: ReadonlyArray<{name: string, labels: string}>, turnSize?: string, intentNamed?: boolean, model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null, refused?: boolean, refusal?: string | null, finishReason?: string | null}>}, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, secretPremise?: string, styleNotes?: string, worldDirection?: string, proseContentGuidance?: string | null, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, styleAnchor?: string, proseDensity?: string, vocabularyRegister?: string, showTell?: string, povTightness?: string, genreFlavor?: string, avoidWords?: string, sessionFocus?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, sceneStyle?: string, styleText?: string, sceneStyleProfile?: Readonly<{text?: string, proseDensity: string, showTell: string, proseSample?: string}>, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, hasCastResponders?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], stageCastNames?: readonly string[], earlierNameCast?: ReadonlyArray<{name: string, labels: string}>, turnSize?: string, intentNamed?: boolean, model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null, refused?: boolean, refusal?: string | null, finishReason?: string | null}>}, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{narration: string, truncated: boolean, spendId: string | null, refused: boolean, refusal: string | null, finishReason: string | null, raw: string}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -559,6 +559,7 @@ export class Narrator {
       thisTurn = settings.EmptyText,
       sceneStyle = SceneStyle.None,
       styleText = settings.EmptyText,
+      sceneStyleProfile,
       sceneAnchor = settings.EmptyText,
       clockLine = settings.EmptyText,
       direction = settings.EmptyText,
@@ -609,6 +610,7 @@ export class Narrator {
       thisTurn,
       sceneStyle,
       styleText,
+      sceneStyleProfile,
       sceneAnchor,
       clockLine,
       direction,

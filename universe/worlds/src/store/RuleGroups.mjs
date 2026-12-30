@@ -19,19 +19,23 @@ export class RuleGroups {
       throw new TypeError(RuleGroups.Settings.RulesTypeMessage);
     }
 
-    const buckets = new Map();
+    const coreBuckets = new Map();
+    const styleBuckets = new Map();
     for (const rule of rules) {
       const hasStyle = rule.style !== null;
+      const targetBuckets = hasStyle ? styleBuckets : coreBuckets;
       const key = hasStyle ? rule.style : rule.stages.join(RuleGroups.Settings.KeySeparator);
-      if (!buckets.has(key)) {
+      if (!targetBuckets.has(key)) {
         const label = hasStyle
           ? SceneStyle.label(rule.style)
           : rule.stages.map((stage) => RuleStage.label(stage)).join(RuleGroups.Settings.LabelSeparator);
-        buckets.set(key, { key, label, rules: [] });
+        targetBuckets.set(key, { key, label, rules: [] });
       }
-      buckets.get(key).rules.push(rule);
+      targetBuckets.get(key).rules.push(rule);
     }
 
-    return Object.freeze([...buckets.values()].map((bucket) => new RuleGroup(bucket)));
+    return Object.freeze(
+      [...coreBuckets.values(), ...styleBuckets.values()].map((bucket) => new RuleGroup(bucket)),
+    );
   }
 }

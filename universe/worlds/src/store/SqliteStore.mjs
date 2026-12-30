@@ -4,6 +4,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Clock } from '../engine/Clock.mjs';
 import { ContentGuidance } from '../engine/ContentGuidance.mjs';
+import { ProseDials } from '../engine/ProseDials.mjs';
 import { AvatarImage } from './AvatarImage.mjs';
 import { BuilderDraftStore } from './BuilderDraftStore.mjs';
 import { CampaignModelSettings } from './CampaignModelSettings.mjs';
@@ -22,6 +23,7 @@ import { FindingExcerpt } from './FindingExcerpt.mjs';
 import { LibraryStore } from './LibraryStore.mjs';
 import { PlainObjectCheck } from './PlainObjectCheck.mjs';
 import { RuleDefaults } from './RuleDefaults.mjs';
+import { SceneStyleProfile } from './SceneStyleProfile.mjs';
 import { SchemaUpgrades } from './SchemaUpgrades.mjs';
 import { WorldDefaultPool } from './WorldDefaultPool.mjs';
 import { WorldDefaults } from './WorldDefaults.mjs';
@@ -50,6 +52,7 @@ import { ImageSafetyTolerance } from './enums/ImageSafetyTolerance.mjs';
 import { LoreCategory } from './enums/LoreCategory.mjs';
 import { ProposalAction } from './enums/ProposalAction.mjs';
 import { ProposalState } from './enums/ProposalState.mjs';
+import { ProseDensity } from './enums/ProseDensity.mjs';
 import { ProsePov } from './enums/ProsePov.mjs';
 import { ProseTense } from './enums/ProseTense.mjs';
 import { RefusalPolicy } from './enums/RefusalPolicy.mjs';
@@ -62,6 +65,7 @@ import { RoundState } from './enums/RoundState.mjs';
 import { SceneSetting } from './enums/SceneSetting.mjs';
 import { SceneStyle } from './enums/SceneStyle.mjs';
 import { SceneType } from './enums/SceneType.mjs';
+import { ShowTell } from './enums/ShowTell.mjs';
 import { SpeakerType } from './enums/SpeakerType.mjs';
 import { SpendStage } from './enums/SpendStage.mjs';
 import { TimeOfDay } from './enums/TimeOfDay.mjs';
@@ -226,6 +230,14 @@ export class SqliteStore {
       ProsePov: 'prosePov',
       ProseTense: 'proseTense',
       ProseSample: 'proseSample',
+      StyleAnchor: 'styleAnchor',
+      ProseDensity: 'proseDensity',
+      VocabularyRegister: 'vocabularyRegister',
+      ShowTell: 'showTell',
+      PovTightness: 'povTightness',
+      GenreFlavor: 'genreFlavor',
+      AvoidWords: 'avoidWords',
+      SessionFocus: 'sessionFocus',
       ContentCeiling: 'contentCeiling',
       RefusalPolicy: 'refusalPolicy',
       DirectorInitiative: 'directorInitiative',
@@ -235,12 +247,14 @@ export class SqliteStore {
       prosePov: ProsePov.Default,
       proseTense: ProseTense.Default,
       proseSample: '',
+      ...ProseDials.defaultValues(),
       contentCeiling: ContentCeiling.Default,
       refusalPolicy: RefusalPolicy.Default,
       directorInitiative: DirectorInitiative.Default,
     }),
     ProseMessages: Object.freeze({
       ProseSampleString: 'proseSample must be a string.',
+      ProseSampleWellFormed: 'proseSample must be well-formed text.',
       ProseSampleLength: 'proseSample must be at most 2000 characters.',
       ProseSampleChars: 'proseSample must not contain NUL or control characters.',
       ContentCeilingInvalid: 'contentCeiling must be a valid ContentCeiling.',
@@ -323,6 +337,7 @@ export class SqliteStore {
       'prosePov',
       'proseTense',
       'proseSample',
+      ...ProseDials.Settings.DialKeys,
       'contentCeiling',
       'refusalPolicy',
       'directorInitiative',
@@ -490,6 +505,7 @@ export class SqliteStore {
       'prosePov',
       'proseTense',
       'proseSample',
+      ...ProseDials.Settings.DialKeys,
       'contentCeiling',
       'refusalPolicy',
       'directorInitiative',
@@ -552,8 +568,68 @@ export class SqliteStore {
       RuleTextType: 'text must be a string.',
       RuleTextEmpty: 'Rule text cannot be empty. Switch the rule off instead.',
       SceneStylesLabel: 'sceneStyles',
-      StyleTextType: 'sceneStyles values must be strings.',
+      SceneStyleProfilesLabel: 'sceneStyleProfiles',
+      SettingsPatchLabel: 'Settings patch',
+      CampaignPayloadLabel: 'Campaign payload',
+      CampaignPatchLabel: 'Campaign patch',
+      SceneStylesAndProfilesMutualExclusion: 'Cannot provide both sceneStyles and sceneStyleProfiles in the same update.',
     }),
+    SettingsAllowedKeys: Object.freeze([
+      'models',
+      CampaignModelSettings.Settings.SamplingKey,
+      'sceneStyles',
+      'sceneStyleProfiles',
+      'publicOdds',
+      'privateOdds',
+      'scribeInterval',
+      'pedantEnabled',
+      'dailyWarnUsd',
+      'maxRepliesPerCharacter',
+      'replyReserve',
+      'brainRoundTurns',
+      'brainRoundAutoApply',
+      'soloDirectorHistoryTurns',
+      'bookPassInterval',
+      'avatarImageModel',
+      'sceneImageModel',
+      'imageModeration',
+      'imageSafetyTolerance',
+    ]),
+    CreateCampaignAllowedKeys: Object.freeze([
+      'title',
+      'premise',
+      'secretPremise',
+      'styleNotes',
+      'worldDirection',
+      'proseContentGuidance',
+      'directorContentGuidance',
+      'replyLength',
+      'prosePov',
+      'proseTense',
+      'proseSample',
+      ...ProseDials.Settings.DialKeys,
+      'contentCeiling',
+      'refusalPolicy',
+      'directorInitiative',
+      'campaignType',
+      'encounterConfig',
+      'encounterPublicOdds',
+      'encounterPrivateOdds',
+      'scribeInterval',
+      'brainAutoApply',
+      'timeRollOdds',
+      'autoAdvanceClock',
+      'sceneState',
+      'ruleSwitches',
+      CampaignModelSettings.Settings.ModelsKey,
+      CampaignModelSettings.Settings.SamplingKey,
+      'visualStyle',
+      'worldDefault',
+      'worldDefaultExplicit',
+      'worldDefaultVariants',
+      'ambienceCadence',
+      'streetLifePools',
+    ]),
     RuleEditKeys: Object.freeze([
       CampaignRule.Settings.FieldNames.RuleId,
       CampaignRule.Settings.FieldNames.Enabled,
@@ -563,15 +639,32 @@ export class SqliteStore {
                              FROM campaign_rules
                              WHERE campaign_id = ?
                              ORDER BY position, rule_id`,
-    SelectCampaignStylesSql: 'SELECT style, text, customized FROM campaign_scene_styles WHERE campaign_id = ?',
+    SelectCampaignStylesSql: `SELECT style, text, customized, prose_density, show_tell, prose_sample
+                              FROM campaign_scene_styles
+                              WHERE campaign_id = ?`,
     UpdateCampaignRuleSql: `UPDATE campaign_rules
       SET enabled = COALESCE(?, enabled),
           text = COALESCE(?, text),
           text_customized = COALESCE(?, text_customized),
           updated_at = ?
       WHERE campaign_id = ? AND rule_id = ?`,
-    UpdateCampaignStyleSql: `UPDATE campaign_scene_styles SET text = ?, customized = ?, updated_at = ?
-      WHERE campaign_id = ? AND style = ?`,
+    UpsertCampaignStyleSql: `INSERT INTO campaign_scene_styles (
+      campaign_id, style, text, customized, prose_density, show_tell, prose_sample, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, 'inherit', 'inherit', '', ?, ?)
+    ON CONFLICT(campaign_id, style) DO UPDATE SET
+      text = excluded.text,
+      customized = excluded.customized,
+      updated_at = excluded.updated_at`,
+    UpsertCampaignStyleProfileSql: `INSERT INTO campaign_scene_styles (
+      campaign_id, style, text, customized, prose_density, show_tell, prose_sample, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(campaign_id, style) DO UPDATE SET
+      text = excluded.text,
+      customized = excluded.customized,
+      prose_density = excluded.prose_density,
+      show_tell = excluded.show_tell,
+      prose_sample = excluded.prose_sample,
+      updated_at = excluded.updated_at`,
     BrainRoundTurnsMin: 10,
     BrainRoundTurnsDefault: 50,
     BrainRoundAutoApplyKey: 'brainRoundAutoApply',
@@ -974,12 +1067,14 @@ export class SqliteStore {
     InsertCampaignSql: `INSERT INTO campaigns (
       id, title, premise, secret_premise, style_notes, world_direction, prose_content_guidance,
       director_content_guidance, reply_length, prose_pov, prose_tense,
-      prose_sample, content_ceiling, refusal_policy, director_initiative, player_character_id, scene_state_json,
+      prose_sample, style_anchor, prose_density, vocabulary_register, show_tell, pov_tightness,
+      genre_flavor, avoid_words, session_focus, content_ceiling, refusal_policy, director_initiative,
+      player_character_id, scene_state_json,
       encounter_public_odds, encounter_private_odds, scribe_interval, brain_auto_apply, time_roll_odds,
       campaign_type, encounter_config_json, models_json, sampling_json, visual_style_json,
       world_state_migrated_at, relationships_restructured_at, world_default, world_default_explicit,
       ambience_cadence, street_life_pools_json, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     UpdateCampaignWorldStateMigratedAtSql:
       'UPDATE campaigns SET world_state_migrated_at = ?, updated_at = ? WHERE id = ?',
     UpdateCampaignRelationshipsRestructuredAtSql:
@@ -1011,7 +1106,9 @@ export class SqliteStore {
     UpdateCampaignSql: `UPDATE campaigns
       SET title = ?, premise = ?, secret_premise = ?, style_notes = ?, world_direction = ?,
           prose_content_guidance = ?, director_content_guidance = ?, reply_length = ?,
-          prose_pov = ?, prose_tense = ?, prose_sample = ?, content_ceiling = ?,
+          prose_pov = ?, prose_tense = ?, prose_sample = ?, style_anchor = ?, prose_density = ?,
+          vocabulary_register = ?, show_tell = ?, pov_tightness = ?, genre_flavor = ?,
+          avoid_words = ?, session_focus = ?, content_ceiling = ?,
           refusal_policy = ?, director_initiative = ?, player_character_id = ?, scene_state_json = ?,
           encounter_config_json = ?, encounter_public_odds = ?, encounter_private_odds = ?,
           scribe_interval = ?, brain_auto_apply = ?, time_roll_odds = ?, models_json = ?, sampling_json = ?,
@@ -1045,7 +1142,6 @@ export class SqliteStore {
       SET turn_count = ?, scene_number = ?, text = ?, spend_id = ?, round_character_id = ?, stale = 0, updated_at = ?
       WHERE id = ? AND character_id = ?`,
     DropBrainProposalSql: 'UPDATE brain_proposals SET state = ?, decided_at = ? WHERE id = ?',
-    SamplingKey: CampaignModelSettings.Settings.SamplingKey,
     SamplingSlots: CampaignModelSettings.Settings.Slots,
     SamplingFields: CampaignModelSettings.Settings.SamplingFields,
     SamplingFieldKeys: CampaignModelSettings.Settings.SamplingFieldKeys,
@@ -1487,14 +1583,16 @@ export class SqliteStore {
   }
 
   /**
-   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, pedant: {temperature: number | null, minP: number | null}, muse: {temperature: number | null, minP: number | null}, bookPass: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number, brainRoundAutoApply: boolean, soloDirectorHistoryTurns: number, bookPassInterval: number, avatarImageModel: string, sceneImageModel: string, imageModeration: string | null, imageSafetyTolerance: number | null}}
+   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, pedant: {temperature: number | null, minP: number | null}, muse: {temperature: number | null, minP: number | null}, bookPass: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: Record<string, string>, sceneStyleProfiles: Record<string, Readonly<{text: string, proseDensity: string, showTell: string, proseSample: string}>>, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number, brainRoundAutoApply: boolean, soloDirectorHistoryTurns: number, bookPassInterval: number, avatarImageModel: string, sceneImageModel: string, imageModeration: string | null, imageSafetyTolerance: number | null}}
    * @throws {SyntaxError}
    */
   getSettings() {
+    const defaultProfiles = CampaignProtocolCopy.styleProfilesFrom(null);
     const defaults = {
       models: CampaignModelSettings.emptyModels(),
       sampling: CampaignModelSettings.defaultSampling(),
       sceneStyles: { ...SceneStyle.Defaults },
+      sceneStyleProfiles: defaultProfiles,
       publicOdds: 8,
       privateOdds: 30,
       scribeInterval: 1,
@@ -1518,8 +1616,12 @@ export class SqliteStore {
         defaults.models = CampaignModelSettings.normalizeModels(parsedValue);
       } else if (row.key === CampaignModelSettings.Settings.SamplingKey) {
         defaults.sampling = CampaignModelSettings.normalizeSampling(parsedValue);
-      } else if (row.key === 'sceneStyles') {
-        defaults.sceneStyles = CampaignProtocolCopy.styleTextsFrom(parsedValue);
+      } else if (row.key === SqliteStore.Settings.ProtocolMessages.SceneStylesLabel) {
+        const profiles = CampaignProtocolCopy.styleProfilesFrom(parsedValue);
+        defaults.sceneStyleProfiles = profiles;
+        defaults.sceneStyles = Object.fromEntries(
+          SceneStyle.EditableValues.map((style) => [style, profiles[style].text]),
+        );
       } else if (Object.hasOwn(defaults, row.key)) {
         defaults[row.key] = parsedValue;
       }
@@ -1529,39 +1631,20 @@ export class SqliteStore {
 
   /**
    * @param {Record<string, unknown>} patch
-   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, pedant: {temperature: number | null, minP: number | null}, muse: {temperature: number | null, minP: number | null}, bookPass: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: {explicit: string, combat: string, tension: string, emotional: string, banter: string, travel: string, investigation: string}, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number, brainRoundAutoApply: boolean, soloDirectorHistoryTurns: number, bookPassInterval: number, avatarImageModel: string, sceneImageModel: string, imageModeration: string | null, imageSafetyTolerance: number | null}}
+   * @returns {{models: {director: string, composer: string, main: string, recurring: string, scribe: string, pedant: string, muse: string, bookPass: string, brainRound: string}, sampling: {director: {temperature: number | null, minP: number | null}, composer: {temperature: number | null, minP: number | null}, main: {temperature: number | null, minP: number | null}, recurring: {temperature: number | null, minP: number | null}, scribe: {temperature: number | null, minP: number | null}, pedant: {temperature: number | null, minP: number | null}, muse: {temperature: number | null, minP: number | null}, bookPass: {temperature: number | null, minP: number | null}, brainRound: {temperature: number | null, minP: number | null}}, sceneStyles: Record<string, string>, sceneStyleProfiles: Record<string, Readonly<{text: string, proseDensity: string, showTell: string, proseSample: string}>>, publicOdds: number, privateOdds: number, scribeInterval: number, pedantEnabled: boolean, dailyWarnUsd: number | null, maxRepliesPerCharacter: number, replyReserve: number, brainRoundTurns: number, brainRoundAutoApply: boolean, soloDirectorHistoryTurns: number, bookPassInterval: number, avatarImageModel: string, sceneImageModel: string, imageModeration: string | null, imageSafetyTolerance: number | null}}
    * @throws {TypeError | RangeError | SyntaxError}
    */
   updateSettings(patch) {
-    if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
-      throw new TypeError('Settings patch must be a plain object.');
-    }
-    const allowedKeys = new Set([
-      'models',
-      SqliteStore.Settings.SamplingKey,
-      'sceneStyles',
-      'publicOdds',
-      'privateOdds',
-      'scribeInterval',
-      'pedantEnabled',
-      'dailyWarnUsd',
-      'maxRepliesPerCharacter',
-      'replyReserve',
-      'brainRoundTurns',
-      SqliteStore.Settings.BrainRoundAutoApplyKey,
-      SqliteStore.Settings.SoloDirectorHistoryTurnsKey,
-      SqliteStore.Settings.BookPassIntervalKey,
-      SqliteStore.Settings.AvatarImageModelKey,
-      SqliteStore.Settings.SceneImageModelKey,
-      SqliteStore.Settings.ImageModerationKey,
-      SqliteStore.Settings.ImageSafetyToleranceKey,
-    ]);
-    const editableStyleSet = new Set(SceneStyle.EditableValues);
+    const protocolMessages = SqliteStore.Settings.ProtocolMessages;
+    this.#assertPlainObject(patch, protocolMessages.SettingsPatchLabel, SqliteStore.Settings.SettingsAllowedKeys);
     const patchEntries = Object.entries(patch);
-    for (const [patchKey] of patchEntries) {
-      if (!allowedKeys.has(patchKey)) {
-        throw new RangeError(`Unsupported settings key: ${patchKey}`);
-      }
+    if (
+      Object.hasOwn(patch, protocolMessages.SceneStylesLabel) &&
+      patch[protocolMessages.SceneStylesLabel] !== undefined &&
+      Object.hasOwn(patch, protocolMessages.SceneStyleProfilesLabel) &&
+      patch[protocolMessages.SceneStyleProfilesLabel] !== undefined
+    ) {
+      throw new RangeError(protocolMessages.SceneStylesAndProfilesMutualExclusion);
     }
 
     return this.#runTransaction(() => {
@@ -1581,33 +1664,51 @@ export class SqliteStore {
           if (mergedSampling.changed) {
             updates.push([CampaignModelSettings.Settings.SamplingKey, JSON.stringify(mergedSampling.sampling)]);
           }
-        } else if (patchKey === 'sceneStyles') {
-          if (
-            patchValue === null ||
-            typeof patchValue !== 'object' ||
-            Array.isArray(patchValue) ||
-            (Object.getPrototypeOf(patchValue) !== Object.prototype && Object.getPrototypeOf(patchValue) !== null)
-          ) {
-            throw new TypeError('sceneStyles must be a plain object.');
-          }
-          const nextStyles = { ...current.sceneStyles };
+        } else if (patchKey === protocolMessages.SceneStylesLabel) {
+          this.#assertPlainObject(patchValue, protocolMessages.SceneStylesLabel, SceneStyle.EditableValues);
+          const nextProfiles = { ...current.sceneStyleProfiles };
           let stylesChanged = false;
           for (const [styleKey, styleText] of Object.entries(patchValue)) {
-            if (!editableStyleSet.has(styleKey)) {
-              throw new RangeError(`Unsupported scene style: ${styleKey}`);
-            }
             if (styleText === undefined) {
               continue;
             }
-            if (typeof styleText !== 'string') {
-              throw new TypeError(`Scene style ${styleKey} must be a string.`);
+            const validated = SceneStyleProfile.fromText(styleKey, styleText);
+            const existingProfile = nextProfiles[styleKey];
+            if (validated.text !== existingProfile.text) {
+              nextProfiles[styleKey] = Object.freeze({
+                ...existingProfile,
+                text: validated.text,
+              });
+              stylesChanged = true;
             }
-            nextStyles[styleKey] = styleText;
-            stylesChanged = true;
           }
           if (stylesChanged) {
-            const overridesOnly = CampaignProtocolCopy.styleOverridesFrom(nextStyles);
-            updates.push(['sceneStyles', JSON.stringify(overridesOnly)]);
+            const overridesOnly = CampaignProtocolCopy.styleProfileOverridesFrom(nextProfiles);
+            updates.push([protocolMessages.SceneStylesLabel, JSON.stringify(overridesOnly)]);
+          }
+        } else if (patchKey === protocolMessages.SceneStyleProfilesLabel) {
+          this.#assertPlainObject(patchValue, protocolMessages.SceneStyleProfilesLabel, SceneStyle.EditableValues);
+          const nextProfiles = { ...current.sceneStyleProfiles };
+          let profilesChanged = false;
+          for (const [styleKey, profilePatch] of Object.entries(patchValue)) {
+            if (profilePatch === undefined) {
+              continue;
+            }
+            const existingProfile = nextProfiles[styleKey];
+            const validated = SceneStyleProfile.validate(styleKey, profilePatch, existingProfile);
+            if (
+              validated.text !== existingProfile.text ||
+              validated.proseDensity !== existingProfile.proseDensity ||
+              validated.showTell !== existingProfile.showTell ||
+              validated.proseSample !== existingProfile.proseSample
+            ) {
+              nextProfiles[styleKey] = validated;
+              profilesChanged = true;
+            }
+          }
+          if (profilesChanged) {
+            const overridesOnly = CampaignProtocolCopy.styleProfileOverridesFrom(nextProfiles);
+            updates.push([protocolMessages.SceneStylesLabel, JSON.stringify(overridesOnly)]);
           }
         } else if (patchKey === 'publicOdds' || patchKey === 'privateOdds' || patchKey === 'scribeInterval') {
           this.#validateNonNegativeInt(patchValue, patchKey);
@@ -1788,9 +1889,11 @@ export class SqliteStore {
    * @throws {Error}
    */
   createCampaign(dto, options = {}) {
-    if (dto === null || typeof dto !== 'object' || Array.isArray(dto)) {
-      throw new TypeError('Campaign payload must be an object.');
-    }
+    this.#assertPlainObject(
+      dto,
+      SqliteStore.Settings.ProtocolMessages.CampaignPayloadLabel,
+      SqliteStore.Settings.CreateCampaignAllowedKeys,
+    );
     this.#assertOptionKeys(
       options,
       SqliteStore.Settings.CreateCampaignOptionKeys,
@@ -1823,6 +1926,14 @@ export class SqliteStore {
       prosePov,
       proseTense,
       proseSample,
+      styleAnchor,
+      proseDensity,
+      vocabularyRegister,
+      showTell,
+      povTightness,
+      genreFlavor,
+      avoidWords,
+      sessionFocus,
       contentCeiling,
       refusalPolicy,
       directorInitiative,
@@ -1960,6 +2071,14 @@ export class SqliteStore {
         prosePov,
         proseTense,
         proseSample,
+        styleAnchor,
+        proseDensity,
+        vocabularyRegister,
+        showTell,
+        povTightness,
+        genreFlavor,
+        avoidWords,
+        sessionFocus,
         contentCeiling,
         refusalPolicy,
         directorInitiative,
@@ -1984,7 +2103,7 @@ export class SqliteStore {
         now,
       );
       CampaignProtocolCopy.insertRules(this.#db, campaignId, campaignRules, now);
-      CampaignProtocolCopy.insertStyles(this.#db, campaignId, settings.sceneStyles, now);
+      CampaignProtocolCopy.insertStyleProfiles(this.#db, campaignId, settings.sceneStyleProfiles, now);
       if (copyWorldDefaults && worldDefault !== null) {
         this.#copyWorldDefaultHeadings(campaignId, worldDefault, worldDefaultVariants, worldDefaultExplicit);
       }
@@ -2114,9 +2233,8 @@ export class SqliteStore {
    */
   updateCampaign(campaignId, patch) {
     this.#validateNonEmptyString(campaignId, 'campaignId');
-    if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
-      throw new TypeError('Campaign patch must be an object.');
-    }
+    const protocolMessages = SqliteStore.Settings.ProtocolMessages;
+    this.#assertPlainObject(patch, protocolMessages.CampaignPatchLabel, null);
     if (Object.hasOwn(patch, 'campaignType')) {
       throw new RangeError(SqliteStore.Settings.SoloMessages.CampaignTypeImmutable);
     }
@@ -2132,6 +2250,14 @@ export class SqliteStore {
       SqliteStore.Settings.ProseKeys.ProsePov,
       SqliteStore.Settings.ProseKeys.ProseTense,
       SqliteStore.Settings.ProseKeys.ProseSample,
+      SqliteStore.Settings.ProseKeys.StyleAnchor,
+      SqliteStore.Settings.ProseKeys.ProseDensity,
+      SqliteStore.Settings.ProseKeys.VocabularyRegister,
+      SqliteStore.Settings.ProseKeys.ShowTell,
+      SqliteStore.Settings.ProseKeys.PovTightness,
+      SqliteStore.Settings.ProseKeys.GenreFlavor,
+      SqliteStore.Settings.ProseKeys.AvoidWords,
+      SqliteStore.Settings.ProseKeys.SessionFocus,
       SqliteStore.Settings.ProseKeys.ContentCeiling,
       SqliteStore.Settings.ProseKeys.RefusalPolicy,
       SqliteStore.Settings.ProseKeys.DirectorInitiative,
@@ -2145,7 +2271,8 @@ export class SqliteStore {
       SqliteStore.Settings.TimeRollOddsField,
       SqliteStore.Settings.AutoAdvanceClockField,
       'rules',
-      'sceneStyles',
+      protocolMessages.SceneStylesLabel,
+      protocolMessages.SceneStyleProfilesLabel,
       SqliteStore.Settings.EncounterNpcPresenceField,
       SqliteStore.Settings.VisualStyleKey,
       CampaignModelSettings.Settings.ModelsKey,
@@ -2159,6 +2286,14 @@ export class SqliteStore {
       if (!allowedKeys.has(patchKey)) {
         throw new RangeError(`Unsupported campaign field: ${patchKey}`);
       }
+    }
+    if (
+      Object.hasOwn(patch, protocolMessages.SceneStylesLabel) &&
+      patch[protocolMessages.SceneStylesLabel] !== undefined &&
+      Object.hasOwn(patch, protocolMessages.SceneStyleProfilesLabel) &&
+      patch[protocolMessages.SceneStyleProfilesLabel] !== undefined
+    ) {
+      throw new RangeError(protocolMessages.SceneStylesAndProfilesMutualExclusion);
     }
 
     return this.#runTransaction(() => {
@@ -2204,6 +2339,14 @@ export class SqliteStore {
         prosePov,
         proseTense,
         proseSample,
+        styleAnchor,
+        proseDensity,
+        vocabularyRegister,
+        showTell,
+        povTightness,
+        genreFlavor,
+        avoidWords,
+        sessionFocus,
         contentCeiling,
         refusalPolicy,
         directorInitiative,
@@ -2367,6 +2510,14 @@ export class SqliteStore {
         prosePov,
         proseTense,
         proseSample,
+        styleAnchor,
+        proseDensity,
+        vocabularyRegister,
+        showTell,
+        povTightness,
+        genreFlavor,
+        avoidWords,
+        sessionFocus,
         contentCeiling,
         refusalPolicy,
         directorInitiative,
@@ -2453,17 +2604,69 @@ export class SqliteStore {
       }
       if (patch.sceneStyles !== undefined) {
         this.#assertPlainObject(patch.sceneStyles, messages.SceneStylesLabel, SceneStyle.EditableValues);
+        const existingStyleRows = new Map(
+          this.#db.prepare(SqliteStore.Settings.SelectCampaignStylesSql).all(campaignId).map((row) => [row.style, row]),
+        );
+        const upsertStyleStmt = this.#db.prepare(SqliteStore.Settings.UpsertCampaignStyleSql);
         for (const [style, styleText] of Object.entries(patch.sceneStyles)) {
-          if (typeof styleText !== 'string') {
-            throw new TypeError(messages.StyleTextType);
+          if (styleText === undefined) {
+            continue;
           }
-          const customizedFlag = CampaignProtocolCopy.flagFrom(styleText !== SceneStyle.Defaults[style]);
-          this.#db.prepare(SqliteStore.Settings.UpdateCampaignStyleSql).run(
-            styleText,
-            customizedFlag,
-            now,
+          const validated = SceneStyleProfile.fromText(style, styleText);
+          const customizedFlag = CampaignProtocolCopy.flagFrom(validated.text !== SceneStyle.Defaults[style]);
+          const existingStyleRow = existingStyleRows.get(style);
+          if (
+            existingStyleRow !== undefined &&
+            existingStyleRow.text === validated.text &&
+            Number(existingStyleRow.customized) === customizedFlag
+          ) {
+            continue;
+          }
+          upsertStyleStmt.run(
             campaignId,
             style,
+            validated.text,
+            customizedFlag,
+            now,
+            now,
+          );
+        }
+      }
+      if (patch.sceneStyleProfiles !== undefined) {
+        this.#assertPlainObject(patch.sceneStyleProfiles, messages.SceneStyleProfilesLabel, SceneStyle.EditableValues);
+        const existingStyleRows = new Map(
+          this.#db.prepare(SqliteStore.Settings.SelectCampaignStylesSql).all(campaignId).map((row) => [row.style, row]),
+        );
+        const currentProfiles = this.getCampaignSceneStyleProfiles(campaignId);
+        const upsertProfileStmt = this.#db.prepare(SqliteStore.Settings.UpsertCampaignStyleProfileSql);
+        for (const [style, profilePatch] of Object.entries(patch.sceneStyleProfiles)) {
+          if (profilePatch === undefined) {
+            continue;
+          }
+          const baseProfile = currentProfiles?.[style] ?? SceneStyleProfile.defaultProfile(style);
+          const validated = SceneStyleProfile.validate(style, profilePatch, baseProfile);
+          const customizedFlag = CampaignProtocolCopy.flagFrom(validated.text !== SceneStyle.Defaults[style]);
+          const existingStyleRow = existingStyleRows.get(style);
+          if (
+            existingStyleRow !== undefined &&
+            existingStyleRow.text === validated.text &&
+            Number(existingStyleRow.customized) === customizedFlag &&
+            existingStyleRow.prose_density === validated.proseDensity &&
+            existingStyleRow.show_tell === validated.showTell &&
+            existingStyleRow.prose_sample === validated.proseSample
+          ) {
+            continue;
+          }
+          upsertProfileStmt.run(
+            campaignId,
+            style,
+            validated.text,
+            customizedFlag,
+            validated.proseDensity,
+            validated.showTell,
+            validated.proseSample,
+            now,
+            now,
           );
         }
       }
@@ -8200,22 +8403,58 @@ export class SqliteStore {
 
   /**
    * @param {string} campaignId
+   * @returns {Readonly<Record<string, Readonly<{text: string, proseDensity: string, showTell: string, proseSample: string}>>> | null}
+   * @throws {TypeError | RangeError}
+   */
+  getCampaignSceneStyleProfiles(campaignId) {
+    this.#validateNonEmptyString(campaignId, 'campaignId');
+    const settings = SqliteStore.Settings;
+    const rows = this.#db.prepare(settings.SelectCampaignStylesSql).all(campaignId);
+    if (rows.length === settings.NoRows) {
+      return null;
+    }
+    const profiles = {};
+    for (const style of SceneStyle.EditableValues) {
+      profiles[style] = SceneStyleProfile.defaultProfile(style);
+    }
+    for (const row of rows) {
+      if (!Object.hasOwn(SceneStyle.Defaults, row.style)) {
+        continue;
+      }
+      const isCustomized = Number(row.customized) === CampaignProtocolCopy.Settings.EnabledFlag;
+      const resolvedText = !isCustomized ? SceneStyle.Defaults[row.style] : row.text;
+      const proseDensity = ProseDensity.isValidOverride(row.prose_density)
+        ? row.prose_density
+        : ProseDensity.Inherit;
+      const showTell = ShowTell.isValidOverride(row.show_tell)
+        ? row.show_tell
+        : ShowTell.Inherit;
+      const proseSample = typeof row.prose_sample === settings.StringType
+        ? row.prose_sample
+        : settings.EmptyText;
+      profiles[row.style] = Object.freeze({
+        text: resolvedText,
+        proseDensity,
+        showTell,
+        proseSample,
+      });
+    }
+    return Object.freeze(profiles);
+  }
+
+  /**
+   * @param {string} campaignId
    * @returns {Readonly<Record<string, string>> | null}
    * @throws {TypeError | RangeError}
    */
   getCampaignSceneStyles(campaignId) {
-    this.#validateNonEmptyString(campaignId, 'campaignId');
-    const rows = this.#db.prepare(SqliteStore.Settings.SelectCampaignStylesSql).all(campaignId);
-    if (rows.length === SqliteStore.Settings.NoRows) {
+    const profiles = this.getCampaignSceneStyleProfiles(campaignId);
+    if (profiles === null) {
       return null;
     }
-    return Object.freeze(Object.fromEntries(rows.map((row) => {
-      const isCustomized = row.customized === CampaignProtocolCopy.Settings.EnabledFlag;
-      const resolvedText = !isCustomized && Object.hasOwn(SceneStyle.Defaults, row.style)
-        ? SceneStyle.Defaults[row.style]
-        : row.text;
-      return [row.style, resolvedText];
-    })));
+    return Object.freeze(Object.fromEntries(
+      Object.entries(profiles).map(([style, profile]) => [style, profile.text]),
+    ));
   }
 
   /**
@@ -8228,7 +8467,7 @@ export class SqliteStore {
     const rows = this.#db.prepare(SqliteStore.Settings.SelectCampaignStylesSql).all(campaignId);
     return Object.freeze(
       rows
-        .filter((row) => row.customized === CampaignProtocolCopy.Settings.EnabledFlag)
+        .filter((row) => SceneStyleProfile.isCustomizedRow(row))
         .map((row) => row.style),
     );
   }
@@ -11525,8 +11764,8 @@ export class SqliteStore {
 
   /**
    * @param {Record<string, unknown>} input
-   * @param {{replyLength: string, prosePov: string, proseTense: string, proseSample: string, contentCeiling: string, refusalPolicy: string, directorInitiative: string}} fallback
-   * @returns {{replyLength: string, prosePov: string, proseTense: string, proseSample: string, contentCeiling: string, refusalPolicy: string, directorInitiative: string}}
+   * @param {{replyLength: string, prosePov: string, proseTense: string, proseSample: string, styleAnchor: string, proseDensity: string, vocabularyRegister: string, showTell: string, povTightness: string, genreFlavor: string, avoidWords: string, sessionFocus: string, contentCeiling: string, refusalPolicy: string, directorInitiative: string}} fallback
+   * @returns {{replyLength: string, prosePov: string, proseTense: string, proseSample: string, styleAnchor: string, proseDensity: string, vocabularyRegister: string, showTell: string, povTightness: string, genreFlavor: string, avoidWords: string, sessionFocus: string, contentCeiling: string, refusalPolicy: string, directorInitiative: string}}
    * @throws {TypeError | RangeError}
    */
   #validateProseSettings(input, fallback) {
@@ -11541,12 +11780,22 @@ export class SqliteStore {
     if (typeof proseSample !== settings.StringType) {
       throw new TypeError(settings.ProseMessages.ProseSampleString);
     }
+    if (!proseSample.isWellFormed()) {
+      throw new RangeError(settings.ProseMessages.ProseSampleWellFormed);
+    }
     if (settings.ProseSampleForbiddenPattern.test(proseSample)) {
       throw new RangeError(settings.ProseMessages.ProseSampleChars);
     }
     if (Array.from(proseSample).length > settings.MaxProseSampleLength) {
       throw new RangeError(settings.ProseMessages.ProseSampleLength);
     }
+    const dialInput = {};
+    for (const dialKey of ProseDials.Settings.DialKeys) {
+      if (Object.hasOwn(input, dialKey) && input[dialKey] !== undefined) {
+        dialInput[dialKey] = input[dialKey];
+      }
+    }
+    const dials = ProseDials.validateCampaignDials(dialInput, fallback);
     const contentCeiling = input.contentCeiling === undefined ? fallback.contentCeiling : input.contentCeiling;
     if (!ContentCeiling.isValid(contentCeiling)) {
       throw new RangeError(settings.ProseMessages.ContentCeilingInvalid);
@@ -11566,6 +11815,7 @@ export class SqliteStore {
       prosePov,
       proseTense,
       proseSample,
+      ...dials,
       contentCeiling,
       refusalPolicy,
       directorInitiative,
@@ -11609,6 +11859,14 @@ export class SqliteStore {
       prosePov: row.prose_pov,
       proseTense: row.prose_tense,
       proseSample: row.prose_sample,
+      styleAnchor: row.style_anchor,
+      proseDensity: row.prose_density,
+      vocabularyRegister: row.vocabulary_register,
+      showTell: row.show_tell,
+      povTightness: row.pov_tightness,
+      genreFlavor: row.genre_flavor,
+      avoidWords: row.avoid_words,
+      sessionFocus: row.session_focus,
       contentCeiling: row.content_ceiling,
       refusalPolicy: row.refusal_policy,
       directorInitiative: row.director_initiative,

@@ -38,6 +38,7 @@ import { WorldsServer } from '../src/server.mjs';
 import { AbortError } from '../src/store/AbortError.mjs';
 import { CampaignModelSettings } from '../src/store/CampaignModelSettings.mjs';
 import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
+import { SceneStyleProfile } from '../src/store/SceneStyleProfile.mjs';
 import { WorldDefaults } from '../src/store/WorldDefaults.mjs';
 import { AmbienceCadence } from '../src/store/enums/AmbienceCadence.mjs';
 import { AvatarToken } from '../src/store/enums/AvatarToken.mjs';
@@ -56,6 +57,8 @@ import { HookStatus } from '../src/store/enums/HookStatus.mjs';
 import { LoreCategory } from '../src/store/enums/LoreCategory.mjs';
 import { ProposalAction } from '../src/store/enums/ProposalAction.mjs';
 import { ProposalState } from '../src/store/enums/ProposalState.mjs';
+import { PovTightness } from '../src/store/enums/PovTightness.mjs';
+import { ProseDensity } from '../src/store/enums/ProseDensity.mjs';
 import { ProsePov } from '../src/store/enums/ProsePov.mjs';
 import { ProseTense } from '../src/store/enums/ProseTense.mjs';
 import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
@@ -71,10 +74,12 @@ import { RuleStage } from '../src/store/enums/RuleStage.mjs';
 import { SceneSetting } from '../src/store/enums/SceneSetting.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
+import { ShowTell } from '../src/store/enums/ShowTell.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
+import { VocabularyRegister } from '../src/store/enums/VocabularyRegister.mjs';
 import { WorldStateVisibility } from '../src/store/enums/WorldStateVisibility.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { R2Transport } from '../src/sync/R2Transport.mjs';
@@ -2843,10 +2848,15 @@ describe('Model availability over HTTP', () => {
       assert.equal(badShape.status, 400);
     }
 
-    for (const badKey of ['dance', SceneStyle.None, '']) {
+    for (const badKey of ['dance', '']) {
       const badKeyResponse = await send(context, 'PUT', '/api/settings', { sceneStyles: { [badKey]: 'Text' } });
       assert.equal(badKeyResponse.status, 400);
     }
+
+    const normalStyleResponse = await send(context, 'PUT', '/api/settings', {
+      sceneStyles: { [SceneStyle.None]: SceneStyle.Defaults[SceneStyle.None] },
+    });
+    assert.equal(normalStyleResponse.status, 200);
 
     const protoPayload = '{"sceneStyles":{"__proto__":"polluted"}}';
     const protoResponse = await fetch(`${context.started.url}/api/settings`, {
@@ -9336,9 +9346,12 @@ describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client'
       assert.equal(tension.label, ProtocolHttp.TensionLabel);
       const rules = groups.flatMap((group) => group.rules);
       const defaultRules = new RuleDefaults().list();
+      const defaultById = new Map(defaultRules.map((rule) => [rule.ruleId, rule]));
       assert.equal(rules.length, defaultRules.length);
-      for (const [ruleIndex, rule] of rules.entries()) {
-        assert.equal(rule.enabled, defaultRules[ruleIndex].enabled);
+      for (const rule of rules) {
+        const expectedRule = defaultById.get(rule.ruleId);
+        assert.ok(expectedRule, rule.ruleId);
+        assert.equal(rule.enabled, expectedRule.enabled);
         for (const field of ProtocolHttp.RuleFields) {
           assert.ok(Object.hasOwn(rule, field), field);
         }
@@ -9426,20 +9439,18 @@ describe('Solo HTTP API, Wizard, Glossary, Encounter NPCs, and WorldsApi client'
       assert.equal(created.status, SoloHttp.Status.Created);
       const stored = await getProtocol(context, created.json.id);
       const rules = stored.json.groups.flatMap((group) => group.rules);
+      const defaultById = new Map(defaultRules.map((rule) => [rule.ruleId, rule]));
       assert.equal(findRule(stored.json.groups, switchedOffRule.ruleId).enabled, false);
       assert.equal(findRule(stored.json.groups, switchedOnRule.ruleId).enabled, true);
-      assert.deepEqual(
-        rules.map((rule) => rule.enabled),
-        defaultRules.map((rule) => {
-          if (rule.ruleId === switchedOffRule.ruleId) {
-            return false;
-          }
-          if (rule.ruleId === switchedOnRule.ruleId) {
-            return true;
-          }
-          return rule.enabled;
-        }),
-      );
+      assert.equal(rules.length, defaultRules.length);
+      for (const rule of rules) {
+        const expectedRule = defaultById.get(rule.ruleId);
+        assert.ok(expectedRule, rule.ruleId);
+        const expectedEnabled = rule.ruleId === switchedOffRule.ruleId
+          ? false
+          : (rule.ruleId === switchedOnRule.ruleId ? true : expectedRule.enabled);
+        assert.equal(rule.enabled, expectedEnabled);
+      }
 
       const totalBefore = await campaignTotal(context);
       const changeSeqBefore = context.store.getLocalChangeSeq();
@@ -23718,6 +23729,285 @@ describe(EXPLICIT_NSFW_HTTP_SUITE.SuiteName, () => {
       releaseTurn.open();
       const finishedTurn = await inFlightTurn;
       await finishedTurn.text();
+    } finally {
+      if (server !== null) {
+        await server.stop();
+      }
+      store.close();
+      fs.rmSync(env.tempRoot, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('RP #43 Task 2 HTTP: Prose Dials and 8-Style sceneStyleProfiles Wire Contracts', () => {
+  const PROSE_HTTP_SUITE = Object.freeze({
+    ApiKey: 'sk-test-rp43-http-001',
+    ModelDirector: 'openai/gpt-4.1-mini',
+    ModelComposer: 'openai/gpt-4.1',
+    SettingsPath: '/api/settings',
+    ProtocolDefaultsPath: '/api/protocol/defaults',
+    CampaignsPath: '/api/campaigns',
+    FromWizardPath: '/api/campaigns/from-wizard',
+    ProtocolSuffix: '/protocol',
+    Slash: '/',
+    MethodGet: 'GET',
+    MethodPut: 'PUT',
+    MethodPost: 'POST',
+    MethodPatch: 'PATCH',
+    OriginHeader: 'Origin',
+    CsrfHeader: 'X-Worlds-CSRF',
+    ContentTypeHeader: 'Content-Type',
+    JsonMime: 'application/json',
+    StatusOk: 200,
+    StatusCreated: 201,
+    StatusBadRequest: 400,
+    ExpectedStyleCount: 8,
+    GlobalNoneText: 'Global plain everyday prose override.',
+    GlobalNoneSample: 'Global normal cadence sample.',
+    GlobalLegacyNoneText: 'Legacy text-only update preserving overrides.',
+    CampaignTitle: 'Harbor Prose Campaign',
+    WizardTitle: 'Wizard Prose Campaign',
+    Premise: 'Fog rolls over the harbor quay.',
+    StyleAnchor: 'Raymond Chandler',
+    GenreFlavor: 'Maritime noir',
+    RawAvoidWords: 'shivered; CHUCKLED\nshivered, smirked',
+    NormalizedAvoidWords: 'shivered, CHUCKLED, smirked',
+    SessionFocus: 'Trace the harbor ledger tonight.',
+    UpdatedSessionFocus: 'Confront the dock master at dawn.',
+    CampaignCombatText: 'Lean warehouse brawl prose.',
+    CampaignCombatSample: 'Steel clanged against iron hoops.',
+    BadEnumValue: 'not-a-valid-dial',
+    BadControlText: 'Bad\u0007control',
+    UnknownStyleKey: 'mystery_style',
+    UnknownProfileKeyValue: 'unexpected',
+  });
+
+  it('round-trips global sceneStyleProfiles, protocol endpoints, campaign dials, wizard dials, and rejects dual/invalid payloads with 400', async () => {
+    const suite = PROSE_HTTP_SUITE;
+    const env = createTempEnvironment({ envApiKey: suite.ApiKey });
+    const store = new SqliteStore(env.config.dbPath);
+    let server = null;
+    try {
+      store.updateSettings({
+        models: {
+          director: suite.ModelDirector,
+          composer: suite.ModelComposer,
+          main: suite.ModelComposer,
+          recurring: suite.ModelComposer,
+          scribe: suite.ModelComposer,
+          brainRound: suite.ModelComposer,
+        },
+        pedantEnabled: false,
+      });
+      const { client } = createScriptedOpenRouterClient([], { store });
+      const fakeCatalog = createFakeModelCatalog({
+        modelIds: [suite.ModelDirector, suite.ModelComposer],
+      });
+      server = await WorldsServer.create({
+        config: env.config,
+        store,
+        client,
+        publicDir: env.publicDir,
+        modelCatalog: fakeCatalog.catalog,
+      });
+      const started = await server.start();
+      const headers = {
+        [suite.OriginHeader]: started.url,
+        [suite.CsrfHeader]: started.csrfToken,
+        [suite.ContentTypeHeader]: suite.JsonMime,
+      };
+
+      const defaultsBefore = await (await fetch(`${started.url}${suite.ProtocolDefaultsPath}`)).json();
+      assert.equal(Object.keys(defaultsBefore.sceneStyles).length, suite.ExpectedStyleCount);
+      assert.equal(Object.keys(defaultsBefore.sceneStyleProfiles).length, suite.ExpectedStyleCount);
+      assert.deepEqual(
+        defaultsBefore.sceneStyleProfiles[SceneStyle.None],
+        SceneStyleProfile.defaultProfile(SceneStyle.None),
+      );
+
+      const putProfileRes = await fetch(`${started.url}${suite.SettingsPath}`, {
+        method: suite.MethodPut,
+        headers,
+        body: JSON.stringify({
+          sceneStyleProfiles: {
+            [SceneStyle.None]: {
+              text: suite.GlobalNoneText,
+              proseDensity: ProseDensity.Sparse,
+              showTell: ShowTell.StrictShow,
+              proseSample: suite.GlobalNoneSample,
+            },
+          },
+        }),
+      });
+      assert.equal(putProfileRes.status, suite.StatusOk);
+      const putProfileJson = await putProfileRes.json();
+      assert.equal(putProfileJson.sceneStyles[SceneStyle.None], suite.GlobalNoneText);
+      assert.equal(putProfileJson.sceneStyleProfiles[SceneStyle.None].proseDensity, ProseDensity.Sparse);
+      assert.equal(putProfileJson.sceneStyleProfiles[SceneStyle.None].showTell, ShowTell.StrictShow);
+      assert.equal(putProfileJson.sceneStyleProfiles[SceneStyle.None].proseSample, suite.GlobalNoneSample);
+
+      const defaultsAfter = await (await fetch(`${started.url}${suite.ProtocolDefaultsPath}`)).json();
+      assert.equal(defaultsAfter.sceneStyles[SceneStyle.None], suite.GlobalNoneText);
+      assert.equal(defaultsAfter.sceneStyleProfiles[SceneStyle.None].proseDensity, ProseDensity.Sparse);
+      assert.equal(defaultsAfter.sceneStyleProfiles[SceneStyle.None].proseSample, suite.GlobalNoneSample);
+
+      const legacyPutRes = await fetch(`${started.url}${suite.SettingsPath}`, {
+        method: suite.MethodPut,
+        headers,
+        body: JSON.stringify({
+          sceneStyles: { [SceneStyle.None]: suite.GlobalLegacyNoneText },
+        }),
+      });
+      assert.equal(legacyPutRes.status, suite.StatusOk);
+      const legacyPutJson = await legacyPutRes.json();
+      assert.equal(legacyPutJson.sceneStyles[SceneStyle.None], suite.GlobalLegacyNoneText);
+      assert.equal(legacyPutJson.sceneStyleProfiles[SceneStyle.None].proseDensity, ProseDensity.Sparse);
+      assert.equal(legacyPutJson.sceneStyleProfiles[SceneStyle.None].showTell, ShowTell.StrictShow);
+      assert.equal(legacyPutJson.sceneStyleProfiles[SceneStyle.None].proseSample, suite.GlobalNoneSample);
+
+      const badSettingsPayloads = [
+        {
+          sceneStyles: { [SceneStyle.None]: suite.GlobalNoneText },
+          sceneStyleProfiles: { [SceneStyle.None]: { text: suite.GlobalNoneText } },
+        },
+        { sceneStyleProfiles: suite.BadEnumValue },
+        { sceneStyleProfiles: { [suite.UnknownStyleKey]: { text: suite.GlobalNoneText } } },
+        { sceneStyleProfiles: { [SceneStyle.Combat]: { proseDensity: ProseDensity.Unset } } },
+        { sceneStyleProfiles: { [SceneStyle.Combat]: { unknownKey: suite.UnknownProfileKeyValue } } },
+      ];
+      for (const badSettingsBody of badSettingsPayloads) {
+        const badRes = await fetch(`${started.url}${suite.SettingsPath}`, {
+          method: suite.MethodPut,
+          headers,
+          body: JSON.stringify(badSettingsBody),
+        });
+        assert.equal(badRes.status, suite.StatusBadRequest);
+      }
+
+      const createRes = await fetch(`${started.url}${suite.CampaignsPath}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          title: suite.CampaignTitle,
+          premise: suite.Premise,
+          styleAnchor: suite.StyleAnchor,
+          proseDensity: ProseDensity.Sparse,
+          vocabularyRegister: VocabularyRegister.Hardboiled,
+          showTell: ShowTell.StrictShow,
+          povTightness: PovTightness.Tight,
+          genreFlavor: suite.GenreFlavor,
+          avoidWords: suite.RawAvoidWords,
+          sessionFocus: suite.SessionFocus,
+        }),
+      });
+      assert.equal(createRes.status, suite.StatusCreated);
+      const created = await createRes.json();
+      assert.equal(created.styleAnchor, suite.StyleAnchor);
+      assert.equal(created.proseDensity, ProseDensity.Sparse);
+      assert.equal(created.vocabularyRegister, VocabularyRegister.Hardboiled);
+      assert.equal(created.showTell, ShowTell.StrictShow);
+      assert.equal(created.povTightness, PovTightness.Tight);
+      assert.equal(created.genreFlavor, suite.GenreFlavor);
+      assert.equal(created.avoidWords, suite.NormalizedAvoidWords);
+      assert.equal(created.sessionFocus, suite.SessionFocus);
+
+      const campaignPath = `${suite.CampaignsPath}${suite.Slash}${created.id}`;
+      const patchRes = await fetch(`${started.url}${campaignPath}`, {
+        method: suite.MethodPatch,
+        headers,
+        body: JSON.stringify({
+          sessionFocus: suite.UpdatedSessionFocus,
+          proseDensity: ProseDensity.Dense,
+          sceneStyleProfiles: {
+            [SceneStyle.Combat]: {
+              text: suite.CampaignCombatText,
+              proseDensity: ProseDensity.Sparse,
+              showTell: ShowTell.DirectTell,
+              proseSample: suite.CampaignCombatSample,
+            },
+          },
+        }),
+      });
+      assert.equal(patchRes.status, suite.StatusOk);
+      const patched = await patchRes.json();
+      assert.equal(patched.sessionFocus, suite.UpdatedSessionFocus);
+      assert.equal(patched.proseDensity, ProseDensity.Dense);
+
+      const protocolRes = await fetch(`${started.url}${campaignPath}${suite.ProtocolSuffix}`, {
+        method: suite.MethodGet,
+      });
+      assert.equal(protocolRes.status, suite.StatusOk);
+      const protocolJson = await protocolRes.json();
+      assert.equal(Object.keys(protocolJson.sceneStyles).length, suite.ExpectedStyleCount);
+      assert.equal(Object.keys(protocolJson.sceneStyleProfiles).length, suite.ExpectedStyleCount);
+      assert.equal(protocolJson.sceneStyleProfiles[SceneStyle.Combat].text, suite.CampaignCombatText);
+      assert.equal(protocolJson.sceneStyleProfiles[SceneStyle.Combat].proseDensity, ProseDensity.Sparse);
+      assert.equal(protocolJson.sceneStyleProfiles[SceneStyle.Combat].showTell, ShowTell.DirectTell);
+      assert.equal(protocolJson.sceneStyleProfiles[SceneStyle.Combat].proseSample, suite.CampaignCombatSample);
+      assert.equal(protocolJson.customizedStyles.includes(SceneStyle.Combat), true);
+
+      const wizardRes = await fetch(`${started.url}${suite.FromWizardPath}`, {
+        method: suite.MethodPost,
+        headers,
+        body: JSON.stringify({
+          title: suite.WizardTitle,
+          premise: suite.Premise,
+          styleAnchor: suite.StyleAnchor,
+          proseDensity: ProseDensity.Balanced,
+          vocabularyRegister: VocabularyRegister.Literary,
+          showTell: ShowTell.Balanced,
+          povTightness: PovTightness.Loose,
+          genreFlavor: suite.GenreFlavor,
+          avoidWords: suite.RawAvoidWords,
+          sessionFocus: suite.SessionFocus,
+        }),
+      });
+      assert.equal(wizardRes.status, suite.StatusCreated);
+      const wizardJson = await wizardRes.json();
+      assert.equal(wizardJson.campaign.vocabularyRegister, VocabularyRegister.Literary);
+      assert.equal(wizardJson.campaign.povTightness, PovTightness.Loose);
+      assert.equal(wizardJson.campaign.avoidWords, suite.NormalizedAvoidWords);
+
+      const badDialBodies = [
+        { title: suite.CampaignTitle, proseDensity: suite.BadEnumValue },
+        { title: suite.CampaignTitle, vocabularyRegister: suite.BadEnumValue },
+        { title: suite.CampaignTitle, showTell: suite.BadEnumValue },
+        { title: suite.CampaignTitle, povTightness: suite.BadEnumValue },
+        { title: suite.CampaignTitle, styleAnchor: suite.BadControlText },
+        { title: suite.CampaignTitle, avoidWords: suite.BadControlText },
+      ];
+      for (const badBody of badDialBodies) {
+        const badCreate = await fetch(`${started.url}${suite.CampaignsPath}`, {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify(badBody),
+        });
+        assert.equal(badCreate.status, suite.StatusBadRequest);
+
+        const badWizard = await fetch(`${started.url}${suite.FromWizardPath}`, {
+          method: suite.MethodPost,
+          headers,
+          body: JSON.stringify(badBody),
+        });
+        assert.equal(badWizard.status, suite.StatusBadRequest);
+      }
+
+      const badPatchPayloads = [
+        {
+          sceneStyles: { [SceneStyle.Combat]: suite.CampaignCombatText },
+          sceneStyleProfiles: { [SceneStyle.Combat]: { text: suite.CampaignCombatText } },
+        },
+        { proseDensity: suite.BadEnumValue },
+        { sceneStyleProfiles: { [SceneStyle.Combat]: { showTell: ShowTell.Unset } } },
+      ];
+      for (const badPatchBody of badPatchPayloads) {
+        const badPatch = await fetch(`${started.url}${campaignPath}`, {
+          method: suite.MethodPatch,
+          headers,
+          body: JSON.stringify(badPatchBody),
+        });
+        assert.equal(badPatch.status, suite.StatusBadRequest);
+      }
     } finally {
       if (server !== null) {
         await server.stop();

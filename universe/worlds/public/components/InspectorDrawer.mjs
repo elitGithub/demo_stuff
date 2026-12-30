@@ -581,7 +581,7 @@ export class InspectorDrawer {
   static #SceneStylesHeading = 'Scene styles (defaults for new campaigns)';
 
   static #StyleNone = 'none';
-  static #StyleNoneLabel = 'None';
+  static #StyleNoneLabel = 'Normal';
   static #StyleAutomaticValue = '';
   static #StyleAutomaticLabel = 'Automatic';
   static #SceneStylePinId = 'scene-style-pin';

@@ -23,7 +23,7 @@ const tempDirs = [];
 
 const Fixture = Object.freeze({
   MemoryDb: ':memory:',
-  ExpectedSchemaLatest: 34,
+  ExpectedSchemaLatest: 35,
   Zero: 0,
   One: 1,
   LargeGroupSizeMax: 3000,

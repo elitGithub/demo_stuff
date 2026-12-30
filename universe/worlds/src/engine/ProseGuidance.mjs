@@ -18,8 +18,6 @@ export class ProseGuidance {
     Field: Object.freeze({
       ProseSample: 'proseSample',
     }),
-    NarratorCalibrationUserLine:
-      '[Style calibration — sample of the target narrative prose voice, cadence, and diction; not part of the current scene or canon.]',
     SoloParagraphTargets: Object.freeze({
       [ReplyLength.Compact]: '1–2 paragraphs (~120–200 words)',
       [ReplyLength.Standard]: '2–3 paragraphs (~250–380 words)',

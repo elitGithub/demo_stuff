@@ -33,7 +33,7 @@ const Fixture = Object.freeze({
   FreshDbName: 'fresh-library.sqlite',
   UpgradeDbName: 'v14-upgrade.sqlite',
   PersistDbName: 'starter-persist.sqlite',
-  ExpectedLatestVersion: 34,
+  ExpectedLatestVersion: 35,
   VersionFourteen: 14,
   Zero: 0,
   One: 1,
@@ -1918,5 +1918,34 @@ describe('Save from campaign, pagination, search & commit-safe onChange', () => 
     } finally {
       store.close();
     }
+  });
+
+  it('WorldTemplate.validateRuleToggles accepts all 69 shipped rules (MaxRuleToggles 120) and rejects 121 toggles', () => {
+    const toggleSuite = Object.freeze({
+      ExpectedShippedCount: 69,
+      ExpectedMaxToggles: 120,
+      ExcessCount: 121,
+      Prefix: 'R',
+      Zero: 0,
+      One: 1,
+    });
+    assert.equal(WorldTemplate.Settings.MaxRuleToggles, toggleSuite.ExpectedMaxToggles);
+    const ruleDefaults = new RuleDefaults();
+    const allShippedToggles = ruleDefaults.list().map((rule) => ({
+      ruleId: rule.ruleId,
+      enabled: !rule.enabled,
+    }));
+    assert.equal(allShippedToggles.length, toggleSuite.ExpectedShippedCount);
+    const validated = WorldTemplate.validateRuleToggles(allShippedToggles, { ruleDefaults });
+    assert.equal(validated.length, toggleSuite.ExpectedShippedCount);
+
+    const excessToggles = [];
+    for (let index = toggleSuite.Zero; index < toggleSuite.ExcessCount; index += toggleSuite.One) {
+      excessToggles.push({ ruleId: `${toggleSuite.Prefix}${index}`, enabled: true });
+    }
+    assert.throws(
+      () => WorldTemplate.validateRuleToggles(excessToggles, { ruleDefaults }),
+      RangeError,
+    );
   });
 });

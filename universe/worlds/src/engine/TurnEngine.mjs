@@ -20,6 +20,7 @@ import { CampaignModelSettings } from '../store/CampaignModelSettings.mjs';
 import { CharacterCard } from '../store/CharacterCard.mjs';
 import { ConflictError } from '../store/ConflictError.mjs';
 import { PlainObjectCheck } from '../store/PlainObjectCheck.mjs';
+import { SceneStyleProfile } from '../store/SceneStyleProfile.mjs';
 import { WorldDefaults } from '../store/WorldDefaults.mjs';
 import { AmbienceCadence } from '../store/enums/AmbienceCadence.mjs';
 import { BusyLevel } from '../store/enums/BusyLevel.mjs';
@@ -1337,6 +1338,7 @@ export class TurnEngine {
             turnsById: sceneContext.turnsById,
             effectiveStyle,
             styleText: sceneContext.styleText,
+            sceneStyleProfile: sceneContext.sceneStyleProfile,
             sceneAnchor: sceneContext.sceneAnchor,
             clockLine,
             hasSceneFacts: sceneContext.hasSceneFacts,
@@ -1490,6 +1492,7 @@ export class TurnEngine {
             playerVoiceText,
             effectiveStyle,
             styleText: sceneContext.styleText,
+            sceneStyleProfile: sceneContext.sceneStyleProfile,
             sceneAnchor: sceneContext.sceneAnchor,
             clockLine,
             forcedRelation: campaign.encounterConfig.forcedRelation,
@@ -2512,6 +2515,7 @@ export class TurnEngine {
         ...campaign,
         rules: this.#store.listCampaignRules(campaignId),
         sceneStyles: this.#store.getCampaignSceneStyles(campaignId),
+        sceneStyleProfiles: this.#store.getCampaignSceneStyleProfiles(campaignId),
       },
       settings,
       allCharacters,
@@ -3703,9 +3707,22 @@ export class TurnEngine {
   }
 
   /**
+   * @param {object} campaign
+   * @param {string} style
+   * @returns {Readonly<{text: string, proseDensity: string, showTell: string, proseSample: string}>}
+   * @throws {TypeError | RangeError}
+   */
+  static #resolveSceneStyleProfile(campaign, style) {
+    return (
+      campaign.sceneStyleProfiles?.[style] ??
+      SceneStyleProfile.fromText(style, campaign.sceneStyles?.[style] ?? SceneStyle.Defaults[style])
+    );
+  }
+
+  /**
    * @param {{campaign: object, profile: Readonly<{type: string}>, nextState: object, effectiveStyle: string, scribeState: object | null, nonArchivedById: ReadonlyMap<string, object>, timelineTurns: ReadonlyArray<object>, inFlashback: boolean, flashbackEraLabel: string | null, situation: string, [playerHeader]: object | null, [needsFallbackAnchor]: boolean}} options
-   * @returns {Readonly<{styleText: string, narratorRuleLines: ReadonlyArray<string>, characterRuleLines: ReadonlyArray<string>, narratorStyleRuleLines: ReadonlyArray<string>, characterStyleRuleLines: ReadonlyArray<string>, overruleLines: ReadonlyArray<string>, presentSubjectIds: Array<string>, remoteSubjectIds: Array<string>, hasSceneFacts: boolean, sceneAnchor: string, sliceScene: object, turnsById: Map<string, object>, currentSceneTurns: Array<object>, firstCurrentSceneSeq: number | null, witnessIdsList: Array<string>}>}
-   * @throws {RangeError}
+   * @returns {Readonly<{styleText: string, sceneStyleProfile: Readonly<{text: string, proseDensity: string, showTell: string, proseSample: string}>, narratorRuleLines: ReadonlyArray<string>, characterRuleLines: ReadonlyArray<string>, narratorStyleRuleLines: ReadonlyArray<string>, characterStyleRuleLines: ReadonlyArray<string>, overruleLines: ReadonlyArray<string>, presentSubjectIds: Array<string>, remoteSubjectIds: Array<string>, hasSceneFacts: boolean, sceneAnchor: string, sliceScene: object, turnsById: Map<string, object>, currentSceneTurns: Array<object>, firstCurrentSceneSeq: number | null, witnessIdsList: Array<string>}>}
+   * @throws {TypeError | RangeError}
    */
   #buildSceneContextBundle({
     campaign,
@@ -3722,9 +3739,8 @@ export class TurnEngine {
     needsFallbackAnchor = false,
   }) {
     const engineSettings = TurnEngine.Settings;
-    const styleText = effectiveStyle === SceneStyle.None
-      ? SceneStyle.PlainText
-      : campaign.sceneStyles[effectiveStyle];
+    const sceneStyleProfile = TurnEngine.#resolveSceneStyleProfile(campaign, effectiveStyle);
+    const styleText = sceneStyleProfile.text;
     const narratorRuleLines = RuleLines.core(campaign.rules, RuleStage.Narrator, { campaignType: profile.type });
     const characterRuleLines = RuleLines.core(campaign.rules, RuleStage.Character, { campaignType: profile.type });
     const narratorStyleRuleLines = RuleLines.style(campaign.rules, RuleStage.Narrator, effectiveStyle);
@@ -3790,6 +3806,7 @@ export class TurnEngine {
 
     return Object.freeze({
       styleText,
+      sceneStyleProfile,
       narratorRuleLines,
       characterRuleLines,
       narratorStyleRuleLines,
@@ -4010,15 +4027,16 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{campaign: object, effectiveStyle: string, nonExplicitRetry: boolean, styleText: string, styleRuleLines: ReadonlyArray<string>, stage: string}} options
-   * @returns {Readonly<{sceneStyle: string, styleText: string, styleRuleLines: ReadonlyArray<string>}>}
-   * @throws {RangeError}
+   * @param {{campaign: object, effectiveStyle: string, nonExplicitRetry: boolean, styleText: string, sceneStyleProfile: Readonly<{text: string, proseDensity: string, showTell: string, proseSample: string}>, styleRuleLines: ReadonlyArray<string>, stage: string}} options
+   * @returns {Readonly<{sceneStyle: string, styleText: string, sceneStyleProfile: Readonly<{text: string, proseDensity: string, showTell: string, proseSample: string}>, styleRuleLines: ReadonlyArray<string>}>}
+   * @throws {TypeError | RangeError}
    */
   static #resolveAttemptStyle({
     campaign,
     effectiveStyle,
     nonExplicitRetry,
     styleText,
+    sceneStyleProfile,
     styleRuleLines,
     stage,
   }) {
@@ -4030,17 +4048,19 @@ export class TurnEngine {
       ContentCeiling.allowsExplicit(contentCeiling) &&
       effectiveStyle === SceneStyle.Explicit
     ) {
+      const emotionalProfile = TurnEngine.#resolveSceneStyleProfile(campaign, SceneStyle.Emotional);
       return Object.freeze({
         sceneStyle: SceneStyle.Emotional,
-        styleText: campaign.sceneStyles[SceneStyle.Emotional] ?? SceneStyle.Defaults[SceneStyle.Emotional],
+        styleText: emotionalProfile.text,
+        sceneStyleProfile: emotionalProfile,
         styleRuleLines: RuleLines.style(campaign.rules, stage, SceneStyle.Emotional),
       });
     }
-    return Object.freeze({ sceneStyle: effectiveStyle, styleText, styleRuleLines });
+    return Object.freeze({ sceneStyle: effectiveStyle, styleText, sceneStyleProfile, styleRuleLines });
   }
 
   /**
-   * @param {{campaign: object, profile: Readonly<{type: string, usesSoloEncounterSlots: boolean, crossSceneNarratorHistory: boolean}>, playerChar: object | null, playerName: string | null, nonArchivedById: ReadonlyMap<string, object>, nextState: object, scribeState: object | null, timelineTurns: ReadonlyArray<object>, currentSceneTurns: ReadonlyArray<object>, inSceneUserTurnLines: ReadonlyArray<string>, userTurnText: string, playerNote: string, normalizedOocNudge: string | null, nextEncounterNpcs: ReadonlyArray<object>, glossaryEntries: ReadonlyArray<object>, startedHooks: ReadonlyArray<object>, situation: string, narratorDirective: string, encounterBrief: string, narratorDirection: string, narratorSize: string, intentNamed: boolean, playerVoiceText: string, effectiveStyle: string, styleText: string, sceneAnchor: string, clockLine: string, forcedRelation: string, hasSceneFacts: boolean, isStandaloneContinue: boolean, effectiveIncludePlayer: boolean, flashbackFrame: object | null, flashbackEraLabel: string | null, inFlashback: boolean, narratorRuleLines: ReadonlyArray<string>, narratorStyleRuleLines: ReadonlyArray<string>, overruleLines: ReadonlyArray<string>, presentSubjectIds: ReadonlyArray<string>, remoteSubjectIds: ReadonlyArray<string>, sliceScene: object, ensembleHasCastResponders: boolean, composerModel: string, replyReserve: number}} options
+   * @param {{campaign: object, profile: Readonly<{type: string, usesSoloEncounterSlots: boolean, crossSceneNarratorHistory: boolean}>, playerChar: object | null, playerName: string | null, nonArchivedById: ReadonlyMap<string, object>, nextState: object, scribeState: object | null, timelineTurns: ReadonlyArray<object>, currentSceneTurns: ReadonlyArray<object>, inSceneUserTurnLines: ReadonlyArray<string>, userTurnText: string, playerNote: string, normalizedOocNudge: string | null, nextEncounterNpcs: ReadonlyArray<object>, glossaryEntries: ReadonlyArray<object>, startedHooks: ReadonlyArray<object>, situation: string, narratorDirective: string, encounterBrief: string, narratorDirection: string, narratorSize: string, intentNamed: boolean, playerVoiceText: string, effectiveStyle: string, styleText: string, sceneStyleProfile: Readonly<{text: string, proseDensity: string, showTell: string, proseSample: string}>, sceneAnchor: string, clockLine: string, forcedRelation: string, hasSceneFacts: boolean, isStandaloneContinue: boolean, effectiveIncludePlayer: boolean, flashbackFrame: object | null, flashbackEraLabel: string | null, inFlashback: boolean, narratorRuleLines: ReadonlyArray<string>, narratorStyleRuleLines: ReadonlyArray<string>, overruleLines: ReadonlyArray<string>, presentSubjectIds: ReadonlyArray<string>, remoteSubjectIds: ReadonlyArray<string>, sliceScene: object, ensembleHasCastResponders: boolean, composerModel: string, replyReserve: number}} options
    * @returns {{ensembleCastNames: ReadonlyArray<string>, primaryNarratorPayload: object, buildNarratorPayload: (attemptParams: {attemptModel: string, attemptBudget: ReturnType<typeof RequestBudget.create>, nonExplicitRetry: boolean}) => object}}
    * @throws {Error}
    */
@@ -4070,6 +4090,7 @@ export class TurnEngine {
     playerVoiceText,
     effectiveStyle,
     styleText,
+    sceneStyleProfile,
     sceneAnchor,
     clockLine,
     forcedRelation,
@@ -4182,6 +4203,7 @@ export class TurnEngine {
           effectiveStyle,
           nonExplicitRetry,
           styleText,
+          sceneStyleProfile,
           styleRuleLines: narratorStyleRuleLines,
           stage: RuleStage.Narrator,
         });
@@ -4205,6 +4227,7 @@ export class TurnEngine {
             thisTurn: userTurnText,
             sceneStyle: attemptStyle.sceneStyle,
             styleText: attemptStyle.styleText,
+            sceneStyleProfile: attemptStyle.sceneStyleProfile,
             sceneAnchor,
             clockLine,
             direction: narratorDirection,
@@ -4308,6 +4331,7 @@ export class TurnEngine {
           thisTurn: userTurnText,
           sceneStyle: attemptStyle.sceneStyle,
           styleText: attemptStyle.styleText,
+          sceneStyleProfile: attemptStyle.sceneStyleProfile,
           sceneAnchor,
           clockLine,
           direction: narratorDirection,
@@ -4417,6 +4441,7 @@ export class TurnEngine {
         effectiveStyle,
         nonExplicitRetry,
         styleText,
+        sceneStyleProfile,
         styleRuleLines: narratorStyleRuleLines,
         stage: RuleStage.Narrator,
       });
@@ -4437,6 +4462,7 @@ export class TurnEngine {
             thisTurn: userTurnText,
             sceneStyle: attemptStyle.sceneStyle,
             styleText: attemptStyle.styleText,
+            sceneStyleProfile: attemptStyle.sceneStyleProfile,
             sceneAnchor,
             clockLine,
             direction: narratorDirection,
@@ -4491,6 +4517,7 @@ export class TurnEngine {
         thisTurn: userTurnText,
         sceneStyle: attemptStyle.sceneStyle,
         styleText: attemptStyle.styleText,
+        sceneStyleProfile: attemptStyle.sceneStyleProfile,
         sceneAnchor,
         clockLine,
         direction: narratorDirection,
@@ -4733,7 +4760,7 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{campaign: object, settings: object, refusalPolicy: string, proseFallback: Readonly<{model: string | null, sampling: object}>, character: object, brainModel: string, brainDirection: {reacting: string, beatGoal: string}, speakerCount: number, earlierBoxes: ReadonlyArray<string>, inSceneUserTurnLines: ReadonlyArray<string>, arrivingNonPlayerSet: ReadonlySet<string>, timelineTurns: ReadonlyArray<object>, currentSceneTurns: ReadonlyArray<object>, firstCurrentSceneSeq: number | null, entriesByCharacterId: ReadonlyMap<string, object>, playerName: string | null, scribeState: object | null, nextEncounterNpcs: ReadonlyArray<object>, allCharacters?: ReadonlyArray<object>, sceneParticipantIds?: ReadonlyArray<string>, glossaryEntries: ReadonlyArray<object>, sliceScene: object, sceneNumber: number, presentSubjectIds: ReadonlyArray<string>, remoteSubjectIds: ReadonlyArray<string>, turnsById: ReadonlyMap<string, object>, effectiveStyle: string, styleText: string, sceneAnchor: string, clockLine: string, hasSceneFacts: boolean, isStandaloneContinue: boolean, effectiveIncludePlayer: boolean, flashbackFrame: object | null, characterRuleLines: ReadonlyArray<string>, characterStyleRuleLines: ReadonlyArray<string>, overruleLines: ReadonlyArray<string>, playerNote: string, brainStreamIndex: number, [targetBeatId]: string | null, turnLogContext: object, turnWarnings: Array<string>, collectedSpendIds: Set<string>, emit: ((payload: {event: string, data: unknown}) => void | Promise<void>) | null, signal: AbortSignal | null, streamState: {emittedDelta: boolean, hasUnresetOutput: boolean}}} options
+   * @param {{campaign: object, settings: object, refusalPolicy: string, proseFallback: Readonly<{model: string | null, sampling: object}>, character: object, brainModel: string, brainDirection: {reacting: string, beatGoal: string}, speakerCount: number, earlierBoxes: ReadonlyArray<string>, inSceneUserTurnLines: ReadonlyArray<string>, arrivingNonPlayerSet: ReadonlySet<string>, timelineTurns: ReadonlyArray<object>, currentSceneTurns: ReadonlyArray<object>, firstCurrentSceneSeq: number | null, entriesByCharacterId: ReadonlyMap<string, object>, playerName: string | null, scribeState: object | null, nextEncounterNpcs: ReadonlyArray<object>, allCharacters?: ReadonlyArray<object>, sceneParticipantIds?: ReadonlyArray<string>, glossaryEntries: ReadonlyArray<object>, sliceScene: object, sceneNumber: number, presentSubjectIds: ReadonlyArray<string>, remoteSubjectIds: ReadonlyArray<string>, turnsById: ReadonlyMap<string, object>, effectiveStyle: string, styleText: string, sceneStyleProfile: Readonly<{text: string, proseDensity: string, showTell: string, proseSample: string}>, sceneAnchor: string, clockLine: string, hasSceneFacts: boolean, isStandaloneContinue: boolean, effectiveIncludePlayer: boolean, flashbackFrame: object | null, characterRuleLines: ReadonlyArray<string>, characterStyleRuleLines: ReadonlyArray<string>, overruleLines: ReadonlyArray<string>, playerNote: string, brainStreamIndex: number, [targetBeatId]: string | null, turnLogContext: object, turnWarnings: Array<string>, collectedSpendIds: Set<string>, emit: ((payload: {event: string, data: unknown}) => void | Promise<void>) | null, signal: AbortSignal | null, streamState: {emittedDelta: boolean, hasUnresetOutput: boolean}}} options
    * @returns {Promise<{brainResult: object}>}
    * @throws {Error}
    */
@@ -4766,6 +4793,7 @@ export class TurnEngine {
     turnsById,
     effectiveStyle,
     styleText,
+    sceneStyleProfile,
     sceneAnchor,
     clockLine,
     hasSceneFacts,
@@ -4924,6 +4952,7 @@ export class TurnEngine {
             effectiveStyle,
             nonExplicitRetry: nonExplicit,
             styleText,
+            sceneStyleProfile,
             styleRuleLines: characterStyleRuleLines,
             stage: RuleStage.Character,
           });
@@ -4955,6 +4984,7 @@ export class TurnEngine {
                 thisTurn: characterThisTurn,
                 sceneStyle: attemptStyle.sceneStyle,
                 styleText: attemptStyle.styleText,
+                sceneStyleProfile: attemptStyle.sceneStyleProfile,
                 sceneAnchor,
                 clockLine,
                 hasSceneFacts,
@@ -5040,6 +5070,7 @@ export class TurnEngine {
               thisTurn: characterThisTurn,
               sceneStyle: attemptStyle.sceneStyle,
               styleText: attemptStyle.styleText,
+              sceneStyleProfile: attemptStyle.sceneStyleProfile,
               sceneAnchor,
               clockLine,
               hasSceneFacts,
@@ -6876,6 +6907,7 @@ export class TurnEngine {
     });
     const {
       styleText,
+      sceneStyleProfile,
       narratorRuleLines,
       characterRuleLines,
       narratorStyleRuleLines,
@@ -6969,6 +7001,7 @@ export class TurnEngine {
         playerVoiceText,
         effectiveStyle,
         styleText,
+        sceneStyleProfile,
         sceneAnchor,
         clockLine,
         forcedRelation: campaign.encounterConfig.forcedRelation,
@@ -7182,6 +7215,7 @@ export class TurnEngine {
           turnsById,
           effectiveStyle,
           styleText,
+          sceneStyleProfile,
           sceneAnchor,
           clockLine,
           hasSceneFacts,

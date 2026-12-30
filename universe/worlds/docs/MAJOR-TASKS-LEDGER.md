@@ -69,6 +69,14 @@ Living index of completed foundations and upcoming major initiatives discussed f
 
 ## Upcoming Major Tasks
 
+### Prose & Style Control Layer (`RP #43`)
+
+- **Reference:** `docs/superpowers/specs/2026-12-31-prose-and-style-control-layer-design.md`, `docs/superpowers/plans/2026-12-31-prose-and-style-control-layer.md`, `docs/RP-TUNING-LEDGER.md` (`RP #43`)
+- **Status:** Brainstorm complete 2026-12-31 (Forks 1–6 locked: all Option A; all running campaigns upgraded immediately via Schema Step 35). Spec Draft 2 approved 2026-12-31 (with UI/UX pill-switcher & color-differentiation amendment). 3-task Implementation Plan Draft 2 reviewed (`Gemini Carbon (High)`) and approved by operator 2026-12-31. **Task 1 Done** (FR2 scoped re-review clean `0H/0M/0L/0N/0CL`, `19/19` suites green). **Task 2 In Progress.**
+- **Scope:** 8 optional campaign prose dials (`styleAnchor`, `proseDensity`, `vocabularyRegister`, `showTell`, `povTightness`, `genreFlavor`, `avoidWords`, `sessionFocus`), all 8 editable `SceneStyle` profiles including `Normal` (`none`) with per-scene `proseDensity`/`showTell` overrides and per-scene `proseSample` moved into `[Stage note]` for Narrator + `CharacterBrain` (preserving KV prefix caching and `nonExplicitRetry` safety), concise Director staging cues + `SESSION FOCUS:`, 10 new positive craft & anti-slop rules (`A1`–`A3`, `P1`–`P2`, `K3`–`K4`, `V2`, `I3`–`I4`), `WorldTemplate` `MaxRuleToggles: 120`, immediate Schema Step 35 upgrade for all running campaigns, and compact color-coded 8-pill switcher + grouped prose UI across Campaign Editor, live Inspector Settings, and Builder.
+
+---
+
 ### Modal Unsaved-State Guards & Auto-Growing Relationship Textareas
 
 - **Reference:** `docs/superpowers/specs/2026-12-22-modal-unsaved-guard-and-relationship-autogrow-design.md`, `docs/superpowers/plans/2026-12-22-modal-unsaved-guard-and-relationship-autogrow.md`

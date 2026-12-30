@@ -23,6 +23,7 @@ const Suite = Object.freeze({
     'W1',
     'T1', 'T2', 'T3', 'E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'B1', 'B2', 'B3', 'B4',
     'K1', 'K2', 'V1', 'I1', 'I2', 'X1', 'X2', 'X3',
+    'A1', 'A2', 'A3', 'P1', 'P2', 'K3', 'K4', 'V2', 'I3', 'I4',
   ]),
   ActiveIds: Object.freeze([
     'D2', 'D5', 'D6', 'D7', 'D9', 'D10',
@@ -31,6 +32,7 @@ const Suite = Object.freeze({
     'W1',
     'T1', 'T2', 'T3', 'E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'B1', 'B2', 'B3', 'B4',
     'K1', 'K2', 'V1', 'I1', 'I2', 'X1', 'X2', 'X3',
+    'A1', 'A2', 'A3', 'P1', 'P2', 'K3', 'K4', 'V2', 'I3', 'I4',
   ]),
   OptInIds: Object.freeze([
     'D1', 'D3', 'D4', 'D8',
@@ -72,8 +74,38 @@ const Suite = Object.freeze({
     X1: 'Once an intimate beat reaches its natural finish, transition smoothly into whatever fits the campaign premise and moment—conversation, daily routine, rest, or the next scene.',
     X2: 'Let active intimate beats unfold across multiple turns with concrete physical sensation, rhythm, and responsiveness—escalate one notch at a time instead of rushing straight to completion or back to errands.',
     X3: 'Keep characters vocal, expressive, and genuinely engaged in their own distinct voices—let them tease, react, and show real enjoyment that fits the character and world rather than turning detached or generic.',
+    A1: "State physical actions, expressions, and sensory facts directly—drop hedging fillers ('it seems', 'apparently', 'as if') and let shown behavior stand without explaining the emotion afterward.",
+    A2: "Vary sentence openings, structures, and physical tells across turns—drop recycled ticks, 'not X, but Y' contrast loops, and filler transitions ('suddenly', 'at that moment') in favor of specific in-scene movement.",
+    A3: 'Close each reply on a concrete physical beat, remark, or live shift in the room so the player has something vivid to answer instead of an NPC asking what to do next.',
+    P1: 'Match everyday moments with natural, proportional replies—ordinary greetings, errands, and routine exchanges stay grounded without manufacturing sudden crises or heavy subtext.',
+    P2: 'Show people engaged in their own ordinary tasks, habits, and small reactions so quiet scenes feel naturally inhabited while leaving space for the player.',
+    K3: 'Track who stands where, what lies between fighters, and how each exchange shifts balance, cover, or weapon reach so every beat reads clearly in space.',
+    K4: 'Keep spoken lines during active clashes short and functional—warnings, orders, curses, or taunts delivered on the move rather than speeches.',
+    V2: 'Move smoothly through uneventful stretches of road or corridor, slowing down only when terrain, weather, a landmark, or a person met on the way gives the scene something concrete to play off.',
+    I3: 'Surface clues, records, and answers one concrete piece at a time from what the character actually examined or asked, letting the player connect the dots.',
+    I4: 'Let witnesses answer from their own limited vantage, biases, or hesitation—people may be vague, mistaken, or guarded in ways that fit who they are.',
   }),
   ExpectedStyleDefaults: Object.freeze({
+    none:
+      'Plain, grounded everyday prose that matches the scale of what was just said—ordinary remarks get direct, natural answers without artificial drama. Keep sentence rhythm relaxed and conversational, anchored in what each person is actually doing right now.',
+    explicit:
+      "Write physical intimacy plainly and directly—naming bodies, arousal, fluids, touch, and acts in concrete sensory detail without euphemism. Let rhythm follow the moment with lingering physical responsiveness and distinct, vocal character voices that match the world's mood.",
+    combat:
+      'Crisp, kinetic blow-by-blow prose in short, punchy sentences grounded in distance, footing, weight, pain, and shifting openings. Keep introspection minimal during exchanges and let every heavy clash visibly cost stamina, balance, or position.',
+    tension:
+      'Taut, economical prose with sharp timing and concrete physical pressure—glances, shifting weight, interruptions, and what hangs unsaid. Carry the stakes through specific changes in the room and pointed dialogue rather than melodrama.',
+    emotional:
+      'Unhurried, plain-spoken prose that gives weight and breathing room to what passes between people. Convey feeling through posture, hesitation, silences, and what goes unsaid rather than naming or lecturing the emotion.',
+    banter:
+      "Quick, light-footed back-and-forth built directly off the last line spoken, with lean staging and snappy conversational timing. Let each character's own cadence, wit, and small physical gestures carry the rhythm.",
+    travel:
+      'Steady, forward-moving rhythm anchored in distance, terrain, weather, light, and physical fatigue. Surface concrete roadside details and passing people with business of their own, keeping routine transitions brisk unless something earns a closer look.',
+    investigation:
+      'Patient, exact observation in clear, uncluttered sentences. Present what can be seen, read, overheard, or found one concrete detail at a time, letting characters speak only from what they actually know while leaving conclusions to the player.',
+  }),
+  ReplacedStyleDefaults: Object.freeze({
+    none:
+      'Plain, natural prose grounded in what was just said and what each person is in the middle of. Match the scale of the moment—ordinary greetings get ordinary replies.',
     explicit:
       'Write physical intimacy plainly and directly—naming bodies, arousal, fluids, and acts in concrete sensory detail without euphemism. Keep characters in their own voices and let the mood follow the world: casual where it is everyday, charged or tender where it is not.',
     combat:
@@ -88,22 +120,6 @@ const Suite = Object.freeze({
       'Steady rhythm anchored in distance, weather, light, and fatigue, surfacing concrete roadside details and people with business of their own.',
     investigation:
       'Patient, exact observation. Present what can be seen, overheard, or found plainly, one concrete detail at a time, leaving conclusions to the player.',
-  }),
-  ReplacedStyleDefaults: Object.freeze({
-    explicit:
-      "Rhythm: follows the people in it; pacing and initiative are shaped by who is present. Carried by: what each person wants right now and how they go about it, written explicitly and plainly, in the words these people would use. Talk: they still sound like themselves, practical, teasing, distracted, shy or blunt, and not every line is about the act. When it drifts: favour the physical details that belong to this person and this moment; keep the mood the world sets, matter-of-fact where it is everyday, tender or charged where it is not; follow the campaign's premise, tone, and content ceiling—when the ceiling is world-driven or Explicit / NSFW, let active characters and NPCs initiate or escalate naturally rather than waiting on the player, and write physical intimacy directly and concretely rather than softening it into vague euphemisms.",
-    combat:
-      "Rhythm: fast; blow by blow, cause and then effect, short, punchy sentences at the peaks. Carried by: position and consequence: where everyone stands, who is hurt or tiring, what just changed. Talk: what people get out in a fight: a warning, an order, a curse. When it drifts: build each move on what this fighter has (skill, gear, wounds, build); follow what the player declared and never decide the outcome of the player's own action; show the opening the last exchange left.",
-    tension:
-      'Rhythm: taut. Carried by: what each side wants and what it would cost them. Talk: pointed and careful at once; people mean more than they say. When it drifts: make the threat something concrete that has changed (who moved, what went unanswered, what is no longer on offer); keep it proportional to the campaign premise and tone, and keep the exchange moving forward.',
-    emotional:
-      'Rhythm: plain words; moments are allowed to breathe. Carried by: what one person needs from the other right now, and whether they get it. Talk: people circle what they mean, start and stop, or speak of something nearby instead; when the true thing is said, it is said simply. When it drifts: put the feeling into what the person does next or cannot say; keep it scaled to the campaign premise and tone; leave the moment open for the player.',
-    banter:
-      'Rhythm: quick and light on its feet. Carried by: the last thing said; a line answers that line, not the topic. Talk: each person in their own words and at their own speed. When it drifts: let the reply itself show how a remark landed; let a gesture do work: it answers, interrupts or ends something.',
-    travel:
-      "Rhythm: steady; the journey moves, and now and then something on the way earns a closer look. Carried by: distance covered and what changes on the way: the ground, the weather, the light, the state of the travellers. Talk: the talk of people on the move: practical, picked up and dropped as the road allows. When it drifts: give the things a traveller would notice here; leave things for the player to notice and choose from; show the group's mood and tiredness in what they do; the people and creatures met on the way have business of their own.",
-    investigation:
-      'Rhythm: patient and exact. Carried by: what can be seen, read, overheard or worked out here, stated plainly enough to be used. Talk: people answer what they were asked, from what they know; they may be wrong, vague or unwilling, each in their own way. When it drifts: give the detail itself; characters reason aloud only from what they actually know and never reveal more than the scene supports; leave the conclusions for the player to draw.',
   }),
   CustomExplicitStyleText: 'Custom explicit style override authored by the operator.',
   LastIndex: -1,
@@ -135,6 +151,7 @@ const Suite = Object.freeze({
   }),
   AllStages: Object.freeze(['director', 'narrator', 'character']),
   AllStagesKey: 'director+narrator+character',
+  NarratorCharacterKey: 'narrator+character',
   ConflictStages: Object.freeze(['narrator', 'character']),
   ConflictStyle: 'tension',
   StageLabels: Object.freeze({
@@ -163,7 +180,6 @@ const Suite = Object.freeze({
   Bad: Object.freeze({
     UnknownStage: 'narration',
     UnknownStyle: 'dread',
-    NoneStyle: SceneStyle.None,
     EmptyString: '',
     Spaces: '   ',
     NotAString: 7,
@@ -297,14 +313,20 @@ describe('RuleDefaults shipped file', () => {
     assert.equal(asteriskRule.text, Suite.AsteriskRule.text);
   });
 
-  it('ships premise-steered SceneStyle.Defaults without brevity, stalling, or forced-tension cues', () => {
+  it('ships premise-steered SceneStyle.Defaults and all 69 rules without brevity, stalling, or forced-tension cues', () => {
     for (const [styleKey, expectedText] of Object.entries(Suite.ExpectedStyleDefaults)) {
       assert.equal(SceneStyle.Defaults[styleKey], expectedText);
     }
+    assert.equal(SceneStyle.PlainText, SceneStyle.Defaults[SceneStyle.None]);
     const sheets = [...Object.entries(SceneStyle.Defaults), [SceneStyle.None, SceneStyle.PlainText]];
     for (const [styleKey, sheet] of sheets) {
       for (const pattern of Suite.ForbiddenStylePatterns) {
         assert.equal(pattern.test(sheet), false, `${styleKey} matched ${String(pattern)}`);
+      }
+    }
+    for (const rule of new RuleDefaults().list()) {
+      for (const pattern of Suite.ForbiddenStylePatterns) {
+        assert.equal(pattern.test(rule.text), false, `${rule.ruleId} matched ${String(pattern)}`);
       }
     }
     const explicitText = SceneStyle.Defaults[SceneStyle.Explicit].toLowerCase();
@@ -313,7 +335,7 @@ describe('RuleDefaults shipped file', () => {
     }
   });
 
-  it("still knows each of today's seven texts as stock", () => {
+  it("still knows each of today's eight texts as stock", () => {
     assert.deepEqual(Object.keys(Suite.ReplacedStyleDefaults), [...SceneStyle.EditableValues]);
     for (const [styleKey, replacedText] of Object.entries(Suite.ReplacedStyleDefaults)) {
       assert.equal(SceneStyle.isStockDefaultText(styleKey, replacedText), true, styleKey);
@@ -482,7 +504,6 @@ describe('RuleDefaults refuses malformed files', () => {
     { name: 'empty stages', content: { rules: [validEntry({ stages: [] })] }, errorClass: RangeError },
     { name: 'stages as a string', content: { rules: [validEntry({ stages: Suite.Bad.StagesString })] }, errorClass: TypeError },
     { name: 'unknown style', content: { rules: [validEntry({ style: Suite.Bad.UnknownStyle })] }, errorClass: RangeError },
-    { name: 'style none', content: { rules: [validEntry({ style: Suite.Bad.NoneStyle })] }, errorClass: RangeError },
     { name: 'style empty string', content: { rules: [validEntry({ style: Suite.Bad.EmptyString })] }, errorClass: RangeError },
     { name: 'style not a string', content: { rules: [validEntry({ style: Suite.Bad.NotAString })] }, errorClass: TypeError },
     { name: 'empty text', content: { rules: [validEntry({ text: Suite.Bad.EmptyString })] }, errorClass: RangeError },
@@ -541,10 +562,13 @@ describe('RuleDefaults refuses malformed files', () => {
     });
   }
 
-  it('a valid temp file loads', () => {
+  it('a valid temp file loads including style none rules', () => {
     const rulesPath = writeRulesFile({
       timeRollOdds: Suite.Valid.TimeRollOdds,
-      rules: [validEntry(), validEntry({ id: Suite.Valid.OtherId, stages: [Suite.Valid.OtherStage], style: Suite.Valid.Style })],
+      rules: [
+        validEntry(),
+        validEntry({ id: Suite.Valid.OtherId, stages: [Suite.Valid.OtherStage], style: SceneStyle.None }),
+      ],
     });
 
     const defaults = new RuleDefaults({ rulesPath });
@@ -553,6 +577,7 @@ describe('RuleDefaults refuses malformed files', () => {
       defaults.list().map((rule) => rule.ruleId),
       [Suite.Valid.Id, Suite.Valid.OtherId],
     );
+    assert.equal(defaults.list()[Suite.SingleStageCount].style, SceneStyle.None);
     assert.equal(defaults.timeRollOdds(), Suite.Valid.TimeRollOdds);
   });
 
@@ -625,12 +650,15 @@ describe('RuleGroups and RuleGroup', () => {
     FirstGroupIndex: 0,
     OneRule: 1,
     AllStagesLabel: 'Director, Narrator, Character',
+    NarratorCharacterLabel: 'Narrator, Character',
     TensionLabel: 'Tension',
+    NormalLabel: 'Normal',
     ExpectedKeys: Object.freeze([
       RuleStage.Director,
       RuleStage.Narrator,
       RuleStage.Character,
       Suite.AllStagesKey,
+      Suite.NarratorCharacterKey,
       SceneStyle.Tension,
       SceneStyle.Emotional,
       SceneStyle.Banter,
@@ -638,6 +666,7 @@ describe('RuleGroups and RuleGroup', () => {
       SceneStyle.Travel,
       SceneStyle.Investigation,
       SceneStyle.Explicit,
+      SceneStyle.None,
     ]),
   });
 
@@ -655,7 +684,7 @@ describe('RuleGroups and RuleGroup', () => {
     };
   }
 
-  it('groups the shipped defaults in order of first appearance', () => {
+  it('groups the shipped defaults with core stage groups ahead of style groups', () => {
     const defaults = new RuleDefaults().list();
 
     const groups = RuleGroups.group(defaults);
@@ -667,11 +696,17 @@ describe('RuleGroups and RuleGroup', () => {
     assert.equal(groups[GroupSuite.FirstGroupIndex].label, Suite.StageLabels.director);
     const allStages = groups.find((group) => group.key === Suite.AllStagesKey);
     assert.equal(allStages.label, GroupSuite.AllStagesLabel);
+    const narratorCharacter = groups.find((group) => group.key === Suite.NarratorCharacterKey);
+    assert.equal(narratorCharacter.label, GroupSuite.NarratorCharacterLabel);
     const tension = groups.find((group) => group.key === SceneStyle.Tension);
     assert.equal(tension.label, GroupSuite.TensionLabel);
+    const normalGroup = groups.find((group) => group.key === SceneStyle.None);
+    assert.equal(normalGroup.label, GroupSuite.NormalLabel);
+    const groupedRules = groups.flatMap((group) => group.rules);
+    assert.equal(groupedRules.length, defaults.length);
     assert.deepEqual(
-      groups.flatMap((group) => group.rules),
-      defaults,
+      new Set(groupedRules.map((rule) => rule.ruleId)),
+      new Set(defaults.map((rule) => rule.ruleId)),
     );
     assert.ok(Object.isFrozen(groups));
     assert.ok(groups.every((group) => Object.isFrozen(group) && Object.isFrozen(group.rules)));

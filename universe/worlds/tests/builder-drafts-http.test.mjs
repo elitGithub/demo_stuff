@@ -13,6 +13,10 @@ import { BuilderSection } from '../src/store/enums/BuilderSection.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTemplateRole } from '../src/store/enums/CharacterTemplateRole.mjs';
 import { LoreCategory } from '../src/store/enums/LoreCategory.mjs';
+import { PovTightness } from '../src/store/enums/PovTightness.mjs';
+import { ProseDensity } from '../src/store/enums/ProseDensity.mjs';
+import { ShowTell } from '../src/store/enums/ShowTell.mjs';
+import { VocabularyRegister } from '../src/store/enums/VocabularyRegister.mjs';
 
 const BuilderDraftsHttpSuite = Object.freeze({
   TempPrefix: 'worlds-builder-drafts-http-test-',
@@ -912,6 +916,99 @@ describe('WorldsApi builder draft URL encoding & query parameter helpers', () =>
         },
       );
       assert.equal(badRes.status, BuilderDraftsHttpSuite.StatusBadRequest);
+    }
+  });
+
+  it('round-trips all 8 draft.scenario prose dials over HTTP and rejects invalid values with 400', async (testContext) => {
+    const suite = Object.freeze({
+      Title: 'HTTP Prose Dials Draft',
+      StyleAnchor: 'Ursula K. Le Guin',
+      GenreFlavor: 'Earthsea quiet fantasy',
+      RawAvoidWords: 'suddenly, shivered; SUDDENLY',
+      NormalizedAvoidWords: 'suddenly, shivered',
+      SessionFocus: 'Cross the archipelago before the equinox.',
+      UpdatedFocus: 'Parley with the reef keepers.',
+      BadEnumValue: 'invalid-dial',
+      BadControlText: 'Bad\u0007bell',
+      BadTagText: 'No <tags> allowed',
+    });
+    const { started, api } = await createTestHarness(testContext);
+    const created = await api.createBuilderDraft({
+      title: suite.Title,
+      draft: {
+        ...BuilderDraft.emptyDraft(),
+        scenario: {
+          styleAnchor: suite.StyleAnchor,
+          proseDensity: ProseDensity.Dense,
+          vocabularyRegister: VocabularyRegister.Literary,
+          showTell: ShowTell.StrictShow,
+          povTightness: PovTightness.Tight,
+          genreFlavor: suite.GenreFlavor,
+          avoidWords: suite.RawAvoidWords,
+          sessionFocus: suite.SessionFocus,
+        },
+      },
+    });
+    assert.equal(created.draft.draft.scenario.styleAnchor, suite.StyleAnchor);
+    assert.equal(created.draft.draft.scenario.proseDensity, ProseDensity.Dense);
+    assert.equal(created.draft.draft.scenario.vocabularyRegister, VocabularyRegister.Literary);
+    assert.equal(created.draft.draft.scenario.showTell, ShowTell.StrictShow);
+    assert.equal(created.draft.draft.scenario.povTightness, PovTightness.Tight);
+    assert.equal(created.draft.draft.scenario.genreFlavor, suite.GenreFlavor);
+    assert.equal(created.draft.draft.scenario.avoidWords, suite.NormalizedAvoidWords);
+    assert.equal(created.draft.draft.scenario.sessionFocus, suite.SessionFocus);
+
+    const patched = await api.updateBuilderDraft(created.draft.id, {
+      draft: {
+        ...created.draft.draft,
+        scenario: {
+          ...created.draft.draft.scenario,
+          proseDensity: ProseDensity.Sparse,
+          sessionFocus: suite.UpdatedFocus,
+        },
+      },
+    });
+    assert.equal(patched.draft.draft.scenario.proseDensity, ProseDensity.Sparse);
+    assert.equal(patched.draft.draft.scenario.sessionFocus, suite.UpdatedFocus);
+
+    const invalidScenarios = [
+      { proseDensity: suite.BadEnumValue },
+      { vocabularyRegister: suite.BadEnumValue },
+      { showTell: suite.BadEnumValue },
+      { povTightness: suite.BadEnumValue },
+      { styleAnchor: suite.BadTagText },
+      { genreFlavor: suite.BadControlText },
+      { avoidWords: suite.BadControlText },
+      { sessionFocus: suite.BadTagText },
+    ];
+    for (const badScenario of invalidScenarios) {
+      const badCreate = await sendHttp(started.port, started.csrfToken, BuilderDraftsHttpSuite.BasePath, {
+        method: BuilderDraftsHttpSuite.MethodPost,
+        body: {
+          title: suite.Title,
+          draft: {
+            ...BuilderDraft.emptyDraft(),
+            scenario: badScenario,
+          },
+        },
+      });
+      assert.equal(badCreate.status, BuilderDraftsHttpSuite.StatusBadRequest);
+
+      const badPatch = await sendHttp(
+        started.port,
+        started.csrfToken,
+        `${BuilderDraftsHttpSuite.BasePath}${BuilderDraftsHttpSuite.Slash}${created.draft.id}`,
+        {
+          method: BuilderDraftsHttpSuite.MethodPatch,
+          body: {
+            draft: {
+              ...patched.draft.draft,
+              scenario: badScenario,
+            },
+          },
+        },
+      );
+      assert.equal(badPatch.status, BuilderDraftsHttpSuite.StatusBadRequest);
     }
   });
 });

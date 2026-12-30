@@ -1,3 +1,4 @@
+import { ProseDials } from '../engine/ProseDials.mjs';
 import { CampaignVisualStyle } from './CampaignVisualStyle.mjs';
 import { EncounterConfig } from './EncounterConfig.mjs';
 import { PlainObjectCheck } from './PlainObjectCheck.mjs';
@@ -254,6 +255,21 @@ export class BuilderDraft {
         }
       }
 
+      let normalizedProseDials = null;
+      const presentDialKeys = [];
+      if (raw.draft.scenario !== undefined) {
+        const dialPatch = {};
+        for (const dialKey of ProseDials.Settings.DialKeys) {
+          if (Object.hasOwn(raw.draft.scenario, dialKey) && raw.draft.scenario[dialKey] !== undefined) {
+            dialPatch[dialKey] = raw.draft.scenario[dialKey];
+            presentDialKeys.push(dialKey);
+          }
+        }
+        if (presentDialKeys.length > settings.Zero) {
+          normalizedProseDials = ProseDials.validateCampaignDials(dialPatch);
+        }
+      }
+
       for (const arrayKey of settings.ArrayDraftKeys) {
         if (raw.draft[arrayKey] !== undefined && !Array.isArray(raw.draft[arrayKey])) {
           throw new TypeError(`${fields.Draft}${settings.Dot}${arrayKey}${messages.MustBeArray}`);
@@ -281,6 +297,11 @@ export class BuilderDraft {
       result.draft = JSON.parse(serializedDraft);
       if (normalizedVisualStyle !== null && result.draft.scenario !== undefined) {
         result.draft.scenario.visualStyle = { ...normalizedVisualStyle };
+      }
+      if (normalizedProseDials !== null && result.draft.scenario !== undefined) {
+        for (const dialKey of presentDialKeys) {
+          result.draft.scenario[dialKey] = normalizedProseDials[dialKey];
+        }
       }
     }
 

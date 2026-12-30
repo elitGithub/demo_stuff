@@ -1398,7 +1398,7 @@ const ImporterFixture = Object.freeze({
   FinishStop: 'stop',
   OpenRouterOkStatus: 200,
   PageLimit50: 50,
-  SceneStylesCount: 7,
+  SceneStylesCount: 8,
   TypeString: 'string',
   SqlCountSpendForCampaign: 'SELECT COUNT(*) AS total FROM spend_log WHERE campaign_id = ?',
   PlayerWithAppearanceReply: [

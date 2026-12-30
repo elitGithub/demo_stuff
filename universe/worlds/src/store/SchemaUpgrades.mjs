@@ -10,6 +10,7 @@ import { CampaignModelSettings } from './CampaignModelSettings.mjs';
 import { CampaignProtocolCopy } from './CampaignProtocolCopy.mjs';
 import { CharacterCard } from './CharacterCard.mjs';
 import { RuleDefaults } from './RuleDefaults.mjs';
+import { SceneStyleProfile } from './SceneStyleProfile.mjs';
 import { WorldStateEntityResolver } from './WorldStateEntityResolver.mjs';
 import { EntityRefKind } from './enums/EntityRefKind.mjs';
 import { EntryAuthor } from './enums/EntryAuthor.mjs';
@@ -20,7 +21,7 @@ import { SceneStyle } from './enums/SceneStyle.mjs';
 import { WorldStateVisibility } from './enums/WorldStateVisibility.mjs';
 
 export class SchemaUpgrades {
-  static Latest = 34;
+  static Latest = 35;
 
   static Settings = Object.freeze({
     SceneStylesKey: 'sceneStyles',
@@ -939,6 +940,59 @@ export class SchemaUpgrades {
     UpdateCampaignStyleWithTimestampSql:
       'UPDATE campaign_scene_styles SET text = ?, customized = ?, updated_at = ? WHERE campaign_id = ? AND style = ?',
     V34AddedRuleIds: Object.freeze(['X2', 'X3']),
+    V35AddedRuleIds: Object.freeze(['A1', 'A2', 'A3', 'P1', 'P2', 'K3', 'K4', 'V2', 'I3', 'I4']),
+    V35CampaignColumns: Object.freeze([
+      Object.freeze({
+        name: 'style_anchor',
+        sql: "ALTER TABLE campaigns ADD COLUMN style_anchor TEXT NOT NULL DEFAULT ''",
+      }),
+      Object.freeze({
+        name: 'prose_density',
+        sql: "ALTER TABLE campaigns ADD COLUMN prose_density TEXT NOT NULL DEFAULT 'unset' CHECK (prose_density IN ('unset', 'sparse', 'balanced', 'dense'))",
+      }),
+      Object.freeze({
+        name: 'vocabulary_register',
+        sql: "ALTER TABLE campaigns ADD COLUMN vocabulary_register TEXT NOT NULL DEFAULT 'unset' CHECK (vocabulary_register IN ('unset', 'plain', 'conversational', 'hardboiled', 'literary', 'ornate'))",
+      }),
+      Object.freeze({
+        name: 'show_tell',
+        sql: "ALTER TABLE campaigns ADD COLUMN show_tell TEXT NOT NULL DEFAULT 'unset' CHECK (show_tell IN ('unset', 'strict_show', 'balanced', 'direct_tell'))",
+      }),
+      Object.freeze({
+        name: 'pov_tightness',
+        sql: "ALTER TABLE campaigns ADD COLUMN pov_tightness TEXT NOT NULL DEFAULT 'unset' CHECK (pov_tightness IN ('unset', 'tight', 'balanced', 'loose'))",
+      }),
+      Object.freeze({
+        name: 'genre_flavor',
+        sql: "ALTER TABLE campaigns ADD COLUMN genre_flavor TEXT NOT NULL DEFAULT ''",
+      }),
+      Object.freeze({
+        name: 'avoid_words',
+        sql: "ALTER TABLE campaigns ADD COLUMN avoid_words TEXT NOT NULL DEFAULT ''",
+      }),
+      Object.freeze({
+        name: 'session_focus',
+        sql: "ALTER TABLE campaigns ADD COLUMN session_focus TEXT NOT NULL DEFAULT ''",
+      }),
+    ]),
+    V35StyleColumns: Object.freeze([
+      Object.freeze({
+        name: 'prose_density',
+        sql: "ALTER TABLE campaign_scene_styles ADD COLUMN prose_density TEXT NOT NULL DEFAULT 'inherit' CHECK (prose_density IN ('inherit', 'sparse', 'balanced', 'dense'))",
+      }),
+      Object.freeze({
+        name: 'show_tell',
+        sql: "ALTER TABLE campaign_scene_styles ADD COLUMN show_tell TEXT NOT NULL DEFAULT 'inherit' CHECK (show_tell IN ('inherit', 'strict_show', 'balanced', 'direct_tell'))",
+      }),
+      Object.freeze({
+        name: 'prose_sample',
+        sql: "ALTER TABLE campaign_scene_styles ADD COLUMN prose_sample TEXT NOT NULL DEFAULT ''",
+      }),
+    ]),
+    SelectDistinctStyleCampaignIdsSql: 'SELECT DISTINCT campaign_id FROM campaign_scene_styles',
+    InsertNoneStyleProfileIgnoreSql: `INSERT OR IGNORE INTO campaign_scene_styles (
+      campaign_id, style, text, customized, prose_density, show_tell, prose_sample, created_at, updated_at
+    ) VALUES (?, 'none', ?, 0, 'inherit', 'inherit', '', ?, ?)`,
     SelectCampaignRuleIdsSql: 'SELECT rule_id FROM campaign_rules WHERE campaign_id = ?',
     SelectMaxCampaignRulePositionSql:
       'SELECT COALESCE(MAX(position), 0) AS max_position FROM campaign_rules WHERE campaign_id = ?',
@@ -1478,12 +1532,24 @@ export class SchemaUpgrades {
           if (SchemaUpgrades.#isPlainObject(parsedStyles)) {
             const overridesOnly = {};
             for (const styleKey of SceneStyle.EditableValues) {
-              if (
-                Object.hasOwn(parsedStyles, styleKey) &&
-                typeof parsedStyles[styleKey] === settings.StringType &&
-                !SceneStyle.isStockDefaultText(styleKey, parsedStyles[styleKey])
-              ) {
-                overridesOnly[styleKey] = parsedStyles[styleKey];
+              if (!Object.hasOwn(parsedStyles, styleKey)) {
+                continue;
+              }
+              const storedEntry = parsedStyles[styleKey];
+              if (typeof storedEntry === settings.StringType) {
+                if (!SceneStyle.isStockDefaultText(styleKey, storedEntry)) {
+                  overridesOnly[styleKey] = storedEntry;
+                }
+              } else if (SchemaUpgrades.#isPlainObject(storedEntry)) {
+                const resolvedProfile = CampaignProtocolCopy.styleProfilesFrom({ [styleKey]: storedEntry })[styleKey];
+                if (!SceneStyleProfile.isDefaultProfile(styleKey, resolvedProfile)) {
+                  overridesOnly[styleKey] = {
+                    text: resolvedProfile.text,
+                    proseDensity: resolvedProfile.proseDensity,
+                    showTell: resolvedProfile.showTell,
+                    proseSample: resolvedProfile.proseSample,
+                  };
+                }
               }
             }
             const nextJson = JSON.stringify(overridesOnly);
@@ -2650,31 +2716,7 @@ export class SchemaUpgrades {
           }
         }
         if (SchemaUpgrades.hasTable(db, settings.CampaignSceneStylesTable)) {
-          const rows = db.prepare(settings.SelectAllCampaignStylesWithCustomizedSql).all();
-          const updateStyleStmt = db.prepare(settings.UpdateCampaignStyleWithTimestampSql);
-          const now = new Date().toISOString();
-          for (const row of rows) {
-            if (!Object.hasOwn(SceneStyle.Defaults, row.style)) {
-              continue;
-            }
-            const customizedFlag = Number(row.customized);
-            const isUncustomizedOrStock =
-              customizedFlag === CampaignProtocolCopy.Settings.DisabledFlag ||
-              SceneStyle.isStockDefaultText(row.style, row.text);
-            if (!isUncustomizedOrStock) {
-              continue;
-            }
-            const targetText = SceneStyle.Defaults[row.style];
-            if (row.text !== targetText || customizedFlag !== CampaignProtocolCopy.Settings.DisabledFlag) {
-              updateStyleStmt.run(
-                targetText,
-                CampaignProtocolCopy.Settings.DisabledFlag,
-                now,
-                row.campaign_id,
-                row.style,
-              );
-            }
-          }
+          SchemaUpgrades.#refreshStockCampaignStyles(db, new Date().toISOString());
         }
       },
     }),
@@ -2688,52 +2730,133 @@ export class SchemaUpgrades {
        */
       apply(db) {
         const settings = SchemaUpgrades.Settings;
-        if (
-          !SchemaUpgrades.hasTable(db, settings.CampaignsTable) ||
-          !SchemaUpgrades.hasTable(db, settings.CampaignRulesTable)
-        ) {
-          return;
-        }
-        const v34Rules = new RuleDefaults()
-          .list()
-          .filter((rule) => settings.V34AddedRuleIds.includes(rule.ruleId));
-        const campaignRows = db.prepare(settings.SelectCampaignIdsSql).all();
-        const selectRuleIdsStmt = db.prepare(settings.SelectCampaignRuleIdsSql);
-        const selectMaxPositionStmt = db.prepare(settings.SelectMaxCampaignRulePositionSql);
-        const insertRuleStmt = db.prepare(settings.InsertCampaignRuleIgnoreSql);
+        SchemaUpgrades.#appendMissingCampaignRules(db, settings.V34AddedRuleIds, new Date().toISOString());
+      },
+    }),
+    Object.freeze({
+      version: 35,
+
+      /**
+       * @param {import('node:sqlite').DatabaseSync} db
+       * @returns {void}
+       * @throws {Error}
+       */
+      apply(db) {
+        const settings = SchemaUpgrades.Settings;
         const now = new Date().toISOString();
-        for (const campaignRow of campaignRows) {
-          const existingRuleIds = new Set(
-            selectRuleIdsStmt.all(campaignRow.id).map((ruleRow) => ruleRow.rule_id),
-          );
-          if (existingRuleIds.size === settings.Zero) {
-            continue;
-          }
-          let nextPosition = Number(selectMaxPositionStmt.get(campaignRow.id).max_position);
-          for (const rule of v34Rules) {
-            if (existingRuleIds.has(rule.ruleId)) {
-              continue;
+
+        if (SchemaUpgrades.hasTable(db, settings.CampaignsTable)) {
+          for (const columnSpec of settings.V35CampaignColumns) {
+            if (!SchemaUpgrades.hasColumn(db, settings.CampaignsTable, columnSpec.name)) {
+              db.exec(columnSpec.sql);
             }
-            nextPosition += settings.One;
-            insertRuleStmt.run(
-              randomUUID(),
-              campaignRow.id,
-              rule.ruleId,
-              rule.title,
-              JSON.stringify(rule.stages),
-              rule.style,
-              rule.text,
-              CampaignProtocolCopy.flagFrom(rule.enabled),
-              CampaignProtocolCopy.Settings.DisabledFlag,
-              nextPosition,
-              now,
-              now,
-            );
           }
         }
+
+        if (SchemaUpgrades.hasTable(db, settings.CampaignSceneStylesTable)) {
+          for (const columnSpec of settings.V35StyleColumns) {
+            if (!SchemaUpgrades.hasColumn(db, settings.CampaignSceneStylesTable, columnSpec.name)) {
+              db.exec(columnSpec.sql);
+            }
+          }
+          const insertNoneStmt = db.prepare(settings.InsertNoneStyleProfileIgnoreSql);
+          for (const campaignStyleRow of db.prepare(settings.SelectDistinctStyleCampaignIdsSql).all()) {
+            insertNoneStmt.run(campaignStyleRow.campaign_id, SceneStyle.Defaults[SceneStyle.None], now, now);
+          }
+          SchemaUpgrades.#refreshStockCampaignStyles(db, now);
+        }
+
+        SchemaUpgrades.#appendMissingCampaignRules(db, settings.V35AddedRuleIds, now);
       },
     }),
   ]);
+
+  /**
+   * @param {import('node:sqlite').DatabaseSync} db
+   * @param {string} now
+   * @returns {void}
+   * @throws {Error}
+   */
+  static #refreshStockCampaignStyles(db, now) {
+    const settings = SchemaUpgrades.Settings;
+    const rows = db.prepare(settings.SelectAllCampaignStylesWithCustomizedSql).all();
+    const updateStyleStmt = db.prepare(settings.UpdateCampaignStyleWithTimestampSql);
+    for (const row of rows) {
+      if (!Object.hasOwn(SceneStyle.Defaults, row.style)) {
+        continue;
+      }
+      const customizedFlag = Number(row.customized);
+      const isUncustomizedOrStock =
+        customizedFlag === CampaignProtocolCopy.Settings.DisabledFlag ||
+        SceneStyle.isStockDefaultText(row.style, row.text);
+      if (!isUncustomizedOrStock) {
+        continue;
+      }
+      const targetText = SceneStyle.Defaults[row.style];
+      if (row.text !== targetText || customizedFlag !== CampaignProtocolCopy.Settings.DisabledFlag) {
+        updateStyleStmt.run(
+          targetText,
+          CampaignProtocolCopy.Settings.DisabledFlag,
+          now,
+          row.campaign_id,
+          row.style,
+        );
+      }
+    }
+  }
+
+  /**
+   * @param {import('node:sqlite').DatabaseSync} db
+   * @param {ReadonlyArray<string>} ruleIds
+   * @param {string} now
+   * @returns {void}
+   * @throws {Error}
+   */
+  static #appendMissingCampaignRules(db, ruleIds, now) {
+    const settings = SchemaUpgrades.Settings;
+    if (
+      !SchemaUpgrades.hasTable(db, settings.CampaignsTable) ||
+      !SchemaUpgrades.hasTable(db, settings.CampaignRulesTable)
+    ) {
+      return;
+    }
+    const rulesToAppend = new RuleDefaults()
+      .list()
+      .filter((rule) => ruleIds.includes(rule.ruleId));
+    const campaignRows = db.prepare(settings.SelectCampaignIdsSql).all();
+    const selectRuleIdsStmt = db.prepare(settings.SelectCampaignRuleIdsSql);
+    const selectMaxPositionStmt = db.prepare(settings.SelectMaxCampaignRulePositionSql);
+    const insertRuleStmt = db.prepare(settings.InsertCampaignRuleIgnoreSql);
+    for (const campaignRow of campaignRows) {
+      const existingRuleIds = new Set(
+        selectRuleIdsStmt.all(campaignRow.id).map((ruleRow) => ruleRow.rule_id),
+      );
+      if (existingRuleIds.size === settings.Zero) {
+        continue;
+      }
+      let nextPosition = Number(selectMaxPositionStmt.get(campaignRow.id).max_position);
+      for (const rule of rulesToAppend) {
+        if (existingRuleIds.has(rule.ruleId)) {
+          continue;
+        }
+        nextPosition += settings.One;
+        insertRuleStmt.run(
+          randomUUID(),
+          campaignRow.id,
+          rule.ruleId,
+          rule.title,
+          JSON.stringify(rule.stages),
+          rule.style,
+          rule.text,
+          CampaignProtocolCopy.flagFrom(rule.enabled),
+          CampaignProtocolCopy.Settings.DisabledFlag,
+          nextPosition,
+          now,
+          now,
+        );
+      }
+    }
+  }
 
   /**
    * @returns {Record<string, string>}

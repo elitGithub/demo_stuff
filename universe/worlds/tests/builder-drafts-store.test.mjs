@@ -15,6 +15,10 @@ import { AmbienceCadence } from '../src/store/enums/AmbienceCadence.mjs';
 import { BuilderSection } from '../src/store/enums/BuilderSection.mjs';
 import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTemplateRole } from '../src/store/enums/CharacterTemplateRole.mjs';
+import { PovTightness } from '../src/store/enums/PovTightness.mjs';
+import { ProseDensity } from '../src/store/enums/ProseDensity.mjs';
+import { ShowTell } from '../src/store/enums/ShowTell.mjs';
+import { VocabularyRegister } from '../src/store/enums/VocabularyRegister.mjs';
 import { BuilderDraftState } from '../public/components/BuilderDraftState.mjs';
 
 const Fixture = Object.freeze({
@@ -22,7 +26,7 @@ const Fixture = Object.freeze({
   TempPrefix: 'worlds-builder-drafts-store-test-',
   FreshDbName: 'fresh-v16.sqlite',
   UpgradeDbName: 'upgrade-v15.sqlite',
-  ExpectedLatestVersion: 34,
+  ExpectedLatestVersion: 35,
   VersionSixteen: 16,
   Zero: 0,
   One: 1,
@@ -459,6 +463,79 @@ describe('BuilderDraft validation', () => {
         { partial: true },
       ),
       RangeError,
+    );
+  });
+
+  it('validates and normalizes all 8 scenario prose dials when present while preserving empty scenario objects', () => {
+    const suite = Object.freeze({
+      Title: 'Prose Dials Draft',
+      StyleAnchor: 'Raymond Chandler',
+      GenreFlavor: 'Gritty maritime mystery',
+      RawAvoidWords: 'suddenly, Suddenly;\napparently\t  suddenly ,smirk',
+      ExpectedAvoidWords: 'suddenly, apparently, smirk',
+      SessionFocus: 'Trace the harbor ledger tonight',
+      InvalidEnum: 'invalid_mode',
+      AngleBracketText: 'No <tags> allowed',
+      NotAString: 42,
+    });
+    const emptyScenarioDraft = BuilderDraft.emptyDraft();
+    const validatedEmpty = BuilderDraft.validateInput({ draft: emptyScenarioDraft });
+    assert.deepEqual(validatedEmpty.draft.scenario, {});
+
+    const store = new SqliteStore(Fixture.MemoryDb);
+    try {
+      const created = store.createBuilderDraft({
+        title: suite.Title,
+        draft: {
+          ...BuilderDraft.emptyDraft(),
+          scenario: {
+            styleAnchor: suite.StyleAnchor,
+            proseDensity: ProseDensity.Sparse,
+            vocabularyRegister: VocabularyRegister.Hardboiled,
+            showTell: ShowTell.StrictShow,
+            povTightness: PovTightness.Tight,
+            genreFlavor: suite.GenreFlavor,
+            avoidWords: suite.RawAvoidWords,
+            sessionFocus: suite.SessionFocus,
+          },
+        },
+      });
+      const fetched = store.getBuilderDraft(created.id);
+      assert.equal(fetched.draft.scenario.styleAnchor, suite.StyleAnchor);
+      assert.equal(fetched.draft.scenario.proseDensity, ProseDensity.Sparse);
+      assert.equal(fetched.draft.scenario.vocabularyRegister, VocabularyRegister.Hardboiled);
+      assert.equal(fetched.draft.scenario.showTell, ShowTell.StrictShow);
+      assert.equal(fetched.draft.scenario.povTightness, PovTightness.Tight);
+      assert.equal(fetched.draft.scenario.genreFlavor, suite.GenreFlavor);
+      assert.equal(fetched.draft.scenario.avoidWords, suite.ExpectedAvoidWords);
+      assert.equal(fetched.draft.scenario.sessionFocus, suite.SessionFocus);
+    } finally {
+      store.close();
+    }
+
+    assert.throws(
+      () => BuilderDraft.validateInput({ draft: { scenario: { proseDensity: suite.InvalidEnum } } }, { partial: true }),
+      RangeError,
+    );
+    assert.throws(
+      () => BuilderDraft.validateInput({ draft: { scenario: { vocabularyRegister: suite.InvalidEnum } } }, { partial: true }),
+      RangeError,
+    );
+    assert.throws(
+      () => BuilderDraft.validateInput({ draft: { scenario: { showTell: suite.InvalidEnum } } }, { partial: true }),
+      RangeError,
+    );
+    assert.throws(
+      () => BuilderDraft.validateInput({ draft: { scenario: { povTightness: suite.InvalidEnum } } }, { partial: true }),
+      RangeError,
+    );
+    assert.throws(
+      () => BuilderDraft.validateInput({ draft: { scenario: { styleAnchor: suite.AngleBracketText } } }, { partial: true }),
+      RangeError,
+    );
+    assert.throws(
+      () => BuilderDraft.validateInput({ draft: { scenario: { genreFlavor: suite.NotAString } } }, { partial: true }),
+      TypeError,
     );
   });
 });

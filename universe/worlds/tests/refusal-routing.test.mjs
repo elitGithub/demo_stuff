@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { CharacterBrain } from '../src/engine/CharacterBrain.mjs';
 import { ContentGuidance } from '../src/engine/ContentGuidance.mjs';
+import { Narrator } from '../src/engine/Narrator.mjs';
+import { ProseDials } from '../src/engine/ProseDials.mjs';
 import { ReplyStream } from '../src/engine/ReplyStream.mjs';
+import { ToneBlock } from '../src/engine/ToneBlock.mjs';
 import { ContentRefusalError } from '../src/openrouter/ContentRefusalError.mjs';
 import { OpenRouterClient } from '../src/openrouter/OpenRouterClient.mjs';
 import { RefusalDetector } from '../src/openrouter/RefusalDetector.mjs';
@@ -9,9 +13,12 @@ import { RefusalRouter } from '../src/openrouter/RefusalRouter.mjs';
 import { RefusalStreamBuffer } from '../src/openrouter/RefusalStreamBuffer.mjs';
 import { ReplyLogAction } from '../src/openrouter/ReplyLogAction.mjs';
 import { AbortError } from '../src/store/AbortError.mjs';
+import { SceneStyleProfile } from '../src/store/SceneStyleProfile.mjs';
 import { ContentCeiling } from '../src/store/enums/ContentCeiling.mjs';
+import { ProseDensity } from '../src/store/enums/ProseDensity.mjs';
 import { RefusalPolicy } from '../src/store/enums/RefusalPolicy.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
+import { ShowTell } from '../src/store/enums/ShowTell.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
 
 const FIXTURE = Object.freeze({
@@ -1518,5 +1525,70 @@ describe('ContentGuidance explicit framing, custom text, and strict option valid
       () => ContentGuidance.stageGuidanceLine(ContentCeiling.ExplicitNsfw, { sceneStyle: guidanceSuite.InvalidSceneStyle }),
       RangeError,
     );
+  });
+
+  it('omits both per-scene and campaign proseSample on nonExplicitRetry across Explicit, ExplicitOpen, and ExplicitNsfw for Narrator and CharacterBrain', () => {
+    const sampleRetrySuite = Object.freeze({
+      One: 1,
+      CampaignId: 'camp-refusal-sample',
+      Premise: 'Quiet harbor inn after dusk.',
+      CampaignSample: 'Salt air drifted over the cedar beams.',
+      SceneSample: 'Candlelight traced damp shoulders across the quilt.',
+      StyleText: 'Candid physical intimacy.',
+      CharacterMeta: Object.freeze({ name: 'Lize' }),
+      CharCard: Object.freeze({ personalitySummary: 'Direct and poised.' }),
+      Direction: Object.freeze({ reacting: 'Frost', beatGoal: 'Answer warmly.' }),
+      ThisTurn: 'Frost closes the shutters.',
+      ExplicitCeilings: Object.freeze([
+        ContentCeiling.Explicit,
+        ContentCeiling.ExplicitOpen,
+        ContentCeiling.ExplicitNsfw,
+      ]),
+    });
+    const sceneProfile = SceneStyleProfile.validate(SceneStyle.Explicit, {
+      text: sampleRetrySuite.StyleText,
+      proseDensity: ProseDensity.Sparse,
+      showTell: ShowTell.StrictShow,
+      proseSample: sampleRetrySuite.SceneSample,
+    });
+
+    for (const ceiling of sampleRetrySuite.ExplicitCeilings) {
+      const campaign = {
+        id: sampleRetrySuite.CampaignId,
+        premise: sampleRetrySuite.Premise,
+        contentCeiling: ceiling,
+        proseSample: sampleRetrySuite.CampaignSample,
+      };
+      const narratorRetry = Narrator.buildMessages({
+        campaign,
+        sceneStyle: SceneStyle.Explicit,
+        styleText: sampleRetrySuite.StyleText,
+        sceneStyleProfile: sceneProfile,
+        nonExplicitRetry: true,
+        thisTurn: sampleRetrySuite.ThisTurn,
+      });
+      const narratorFinal = narratorRetry[narratorRetry.length - sampleRetrySuite.One].content;
+      assert.equal(narratorFinal.includes(sampleRetrySuite.SceneSample), false);
+      assert.equal(narratorFinal.includes(sampleRetrySuite.CampaignSample), false);
+      assert.equal(narratorFinal.includes(`${ToneBlock.Settings.Label.ContentGuidance}:`), false);
+      assert.equal(narratorFinal.includes(ProseDials.Settings.Descriptors.ProseDensity[ProseDensity.Sparse]), true);
+
+      const brainRetry = CharacterBrain.buildMessages({
+        campaign,
+        character: sampleRetrySuite.CharacterMeta,
+        card: sampleRetrySuite.CharCard,
+        sceneStyle: SceneStyle.Explicit,
+        styleText: sampleRetrySuite.StyleText,
+        sceneStyleProfile: sceneProfile,
+        direction: sampleRetrySuite.Direction,
+        nonExplicitRetry: true,
+        thisTurn: sampleRetrySuite.ThisTurn,
+      });
+      const brainFinal = brainRetry[brainRetry.length - sampleRetrySuite.One].content;
+      assert.equal(brainFinal.includes(sampleRetrySuite.SceneSample), false);
+      assert.equal(brainFinal.includes(sampleRetrySuite.CampaignSample), false);
+      assert.equal(brainFinal.includes(`${ToneBlock.Settings.Label.ContentGuidance}:`), false);
+      assert.equal(brainFinal.includes(ProseDials.Settings.Descriptors.ShowTell[ShowTell.StrictShow]), true);
+    }
   });
 });

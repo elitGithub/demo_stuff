@@ -5,6 +5,7 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { CampaignLines } from '../src/engine/CampaignLines.mjs';
 import { CharacterBrain } from '../src/engine/CharacterBrain.mjs';
+import { ProseDials } from '../src/engine/ProseDials.mjs';
 import { StreetLifeDealer } from '../src/engine/StreetLifeDealer.mjs';
 import { ToneBlock } from '../src/engine/ToneBlock.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
@@ -28,12 +29,14 @@ import { EntityRefKind } from '../src/store/enums/EntityRefKind.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { FindingStatus } from '../src/store/enums/FindingStatus.mjs';
 import { FlashbackMode } from '../src/store/enums/FlashbackMode.mjs';
+import { ProseDensity } from '../src/store/enums/ProseDensity.mjs';
 import { RefusalPolicy } from '../src/store/enums/RefusalPolicy.mjs';
 import { RelationshipFacetKind } from '../src/store/enums/RelationshipFacetKind.mjs';
 import { RelationshipFacetStrength } from '../src/store/enums/RelationshipFacetStrength.mjs';
 import { RelationshipMilestoneWeight } from '../src/store/enums/RelationshipMilestoneWeight.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
+import { ShowTell } from '../src/store/enums/ShowTell.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { SpendStage } from '../src/store/enums/SpendStage.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
@@ -2033,11 +2036,11 @@ describe('TurnEngine.regenerateBeat', () => {
 
   it('promotes unpinned none style to explicit on explicit_nsfw during single-beat regenerate while preserving pinnedStyle none as PlainText', async () => {
     const nsfwRegenSuite = Object.freeze({
-      ExpectedExplicitStyleMarker: 'Write physical intimacy plainly and directly—naming bodies, arousal, fluids, and acts',
+      ExpectedExplicitStyleMarker: 'Write physical intimacy plainly and directly—naming bodies, arousal, fluids, touch, and acts',
       ExpectedProseNsfwMarker:
         'Content ceiling (Explicit / NSFW, active): Write vivid, candid, uninhibited adult erotica among consenting adult characters.',
       ExpectedStageContentGuidancePrefix: 'Content guidance: Content ceiling (Explicit / NSFW, active):',
-      ExpectedPlainTextMarker: 'Plain, natural prose grounded in what was just said',
+      ExpectedPlainTextMarker: 'Plain, grounded everyday prose that matches the scale of what was just said',
       NarratorRewrittenText: 'Warm lantern light spills across the stone arch as the storm eases outside.',
     });
 
@@ -2176,8 +2179,8 @@ describe('TurnEngine.regenerateBeat', () => {
   it('honors live Inspector pinnedStyle edits during regenerateBeat on explicit_nsfw (both pinning none and unpinning to promote explicit) and logs effectiveStyle', async () => {
     const livePinSuite = Object.freeze({
       Utf8Encoding: 'utf8',
-      ExpectedExplicitStyleMarker: 'Write physical intimacy plainly and directly—naming bodies, arousal, fluids, and acts',
-      ExpectedPlainTextMarker: 'Plain, natural prose grounded in what was just said',
+      ExpectedExplicitStyleMarker: 'Write physical intimacy plainly and directly—naming bodies, arousal, fluids, touch, and acts',
+      ExpectedPlainTextMarker: 'Plain, grounded everyday prose that matches the scale of what was just said',
       NarratorRewrittenText: 'Lantern glow settles over the stone arch as rain drums outside.',
       DirectorOmittedStyleSameSceneXml: [
         '<scene changed="no">Bell Tower | day 1 | Morning | public</scene>',
@@ -2539,6 +2542,277 @@ describe('TurnEngine.regenerateBeat', () => {
       assert.equal(brainPrompts[retryRegenSuite.One].includes(retryRegenSuite.StyleTextExplicit), false);
       assert.equal(brainPrompts[retryRegenSuite.One].includes(retryRegenSuite.ExplicitRuleX1Line), false);
       assert.equal(brainPrompts[retryRegenSuite.One].includes(retryRegenSuite.EmotionalRuleE1Line), true);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('forwards sceneStyleProfile on Normal beat regenerate and flips explicit profile/drops samples on nonExplicitRetry for both Narrator and CharacterBrain', async () => {
+    const profileRegenSuite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      CustomNoneText: 'Measured bell-tower everyday prose without melodrama.',
+      CustomExplicitText: 'Direct intimate bell-tower prose.',
+      CustomEmotionalText: 'Quiet bell-tower reflection after rain.',
+      CampaignSample: 'Copper gutters overflowed onto the cobbles.',
+      NoneSample: 'Chalk dust drifted off the ledger slate.',
+      ExplicitSample: 'Warm hands steadied against the stone ledge.',
+      EmotionalSample: 'Neither spoke while rain eased outside.',
+      RuleP1Marker: 'Match everyday moments with natural, proportional replies',
+      RuleP2Marker: 'Show people engaged in their own ordinary tasks',
+      NarratorRewritten: 'Lantern light settles across the dry flagstones.',
+      TarynRewritten: 'Taryn folds the parchment and glances toward the arch.',
+      ReactingPlayer: 'player',
+      BeatGoal: 'Respond plainly.',
+      RefusalText: 'I cannot fulfill this request.',
+      FinishContentFilter: 'content_filter',
+      FinishStop: 'stop',
+    });
+
+    const fixture = createEnsembleStoreFixture();
+    try {
+      const { store, campaign, player, taryn } = fixture;
+      store.updateCampaign(campaign.id, {
+        proseSample: profileRegenSuite.CampaignSample,
+        proseDensity: ProseDensity.Dense,
+        sceneStyleProfiles: {
+          [SceneStyle.None]: {
+            text: profileRegenSuite.CustomNoneText,
+            proseDensity: ProseDensity.Sparse,
+            showTell: ShowTell.StrictShow,
+            proseSample: profileRegenSuite.NoneSample,
+          },
+        },
+        sceneState: {
+          ...campaign.sceneState,
+          presentIds: [player.id, taryn.id],
+          style: SceneStyle.None,
+          pinnedStyle: SceneStyle.None,
+        },
+      });
+      const normalSceneState = {
+        ...campaign.sceneState,
+        presentIds: [player.id, taryn.id],
+        style: SceneStyle.None,
+        pinnedStyle: SceneStyle.None,
+      };
+      const committedNormal = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: SUITE.UserTurnOneText,
+          sceneNumber: SUITE.One,
+          witnessIds: [player.id, taryn.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: player.id,
+          speakerName: player.name,
+          text: SUITE.UserTurnOneText,
+          witnessIds: [player.id, taryn.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: SUITE.NarratorTextOne,
+          sceneNumber: SUITE.One,
+          witnessIds: [player.id, taryn.id],
+          directorPlan: {
+            sceneChanged: false,
+            narratorDirective: SUITE.NarratorTextOne,
+            narratorSize: TurnSize.Beat,
+            situation: SUITE.Premise,
+            responders: [
+              {
+                slug: taryn.slug,
+                reacting: profileRegenSuite.ReactingPlayer,
+                beatGoal: profileRegenSuite.BeatGoal,
+                size: TurnSize.Beat,
+              },
+            ],
+          },
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: SpeakerType.label(SpeakerType.Narrator),
+            text: SUITE.NarratorTextOne,
+            witnessIds: [player.id, taryn.id],
+          },
+          {
+            speakerType: SpeakerType.Character,
+            characterId: taryn.id,
+            speakerName: taryn.name,
+            text: SUITE.TarynReplyOne,
+            witnessIds: [player.id, taryn.id],
+            mindPacket: {
+              direction: {
+                reacting: profileRegenSuite.ReactingPlayer,
+                beatGoal: profileRegenSuite.BeatGoal,
+                size: TurnSize.Beat,
+              },
+            },
+          },
+        ],
+        nextSceneState: normalSceneState,
+        sceneStateBefore: normalSceneState,
+      });
+
+      const normalPrompts = [];
+      const normalClient = {
+        /**
+         * @returns {Promise<object>}
+         */
+        async complete() {
+          return EmptyCompletion;
+        },
+        /**
+         * @param {{messages: ReadonlyArray<{role: string, content: string}>}} request
+         * @returns {Promise<{text: string, truncated: boolean, spendId: null, refused: boolean, refusal: null, finishReason: string}>}
+         */
+        async stream(request) {
+          normalPrompts.push(request.messages[request.messages.length - profileRegenSuite.One].content);
+          const isNarrator = normalPrompts.length === profileRegenSuite.One;
+          return {
+            text: isNarrator
+              ? profileRegenSuite.NarratorRewritten
+              : buildBrainXml(profileRegenSuite.BeatGoal, profileRegenSuite.TarynRewritten),
+            truncated: false,
+            spendId: null,
+            refused: false,
+            refusal: null,
+            finishReason: profileRegenSuite.FinishStop,
+          };
+        },
+      };
+      const normalEngine = buildScribedEngine(store, normalClient);
+      await normalEngine.regenerateBeat({
+        campaignId: campaign.id,
+        beatId: committedNormal.assistantTurn.beats[profileRegenSuite.Zero].id,
+      });
+      const afterNarratorTurn = store.getTurn(campaign.id, committedNormal.assistantTurn.id);
+      await normalEngine.regenerateBeat({
+        campaignId: campaign.id,
+        beatId: afterNarratorTurn.beats[profileRegenSuite.One].id,
+      });
+
+      assert.equal(normalPrompts.length, profileRegenSuite.Two);
+      for (const promptText of normalPrompts) {
+        assert.equal(promptText.includes(profileRegenSuite.CustomNoneText), true);
+        assert.equal(promptText.includes(profileRegenSuite.NoneSample), true);
+        assert.equal(promptText.includes(profileRegenSuite.CampaignSample), false);
+        assert.equal(promptText.includes(ProseDials.Settings.Descriptors.ProseDensity[ProseDensity.Sparse]), true);
+        assert.equal(promptText.includes(ProseDials.Settings.Descriptors.ShowTell[ShowTell.StrictShow]), true);
+        assert.equal(promptText.includes(profileRegenSuite.RuleP1Marker), true);
+        assert.equal(promptText.includes(profileRegenSuite.RuleP2Marker), true);
+      }
+
+      store.updateCampaign(campaign.id, {
+        contentCeiling: ContentCeiling.ExplicitNsfw,
+        refusalPolicy: RefusalPolicy.NonExplicitOnly,
+        sceneStyleProfiles: {
+          [SceneStyle.Explicit]: {
+            text: profileRegenSuite.CustomExplicitText,
+            proseDensity: ProseDensity.Dense,
+            showTell: ShowTell.DirectTell,
+            proseSample: profileRegenSuite.ExplicitSample,
+          },
+          [SceneStyle.Emotional]: {
+            text: profileRegenSuite.CustomEmotionalText,
+            proseDensity: ProseDensity.Sparse,
+            showTell: ShowTell.StrictShow,
+            proseSample: profileRegenSuite.EmotionalSample,
+          },
+        },
+        sceneState: {
+          ...campaign.sceneState,
+          presentIds: [player.id, taryn.id],
+          style: SceneStyle.Explicit,
+          pinnedStyle: SceneStyle.Explicit,
+        },
+      });
+      const latestForRetry = store.getTurn(campaign.id, committedNormal.assistantTurn.id);
+
+      /**
+       * @param {Array<{text: string, finishReason: string}>} responses
+       * @param {Array<string>} prompts
+       * @returns {{complete: () => Promise<object>, stream: (request: {messages: ReadonlyArray<{role: string, content: string}>}) => Promise<{text: string, truncated: boolean, spendId: null, refused: boolean, refusal: null, finishReason: string}>}}
+       */
+      const createRetryClient = (responses, prompts) => {
+        return {
+          /**
+           * @returns {Promise<object>}
+           */
+          async complete() {
+            return EmptyCompletion;
+          },
+          /**
+           * @param {{messages: ReadonlyArray<{role: string, content: string}>}} request
+           * @returns {Promise<{text: string, truncated: boolean, spendId: null, refused: boolean, refusal: null, finishReason: string}>}
+           */
+          async stream(request) {
+            prompts.push(request.messages[request.messages.length - profileRegenSuite.One].content);
+            const next = responses.shift();
+            return {
+              text: next.text,
+              truncated: false,
+              spendId: null,
+              refused: next.finishReason === profileRegenSuite.FinishContentFilter,
+              refusal: null,
+              finishReason: next.finishReason,
+            };
+          },
+        };
+      };
+
+      const narratorRetryPrompts = [];
+      const narratorRetryEngine = buildScribedEngine(
+        store,
+        createRetryClient(
+          [
+            { text: profileRegenSuite.RefusalText, finishReason: profileRegenSuite.FinishContentFilter },
+            { text: profileRegenSuite.NarratorRewritten, finishReason: profileRegenSuite.FinishStop },
+          ],
+          narratorRetryPrompts,
+        ),
+      );
+      await narratorRetryEngine.regenerateBeat({
+        campaignId: campaign.id,
+        beatId: latestForRetry.beats[profileRegenSuite.Zero].id,
+      });
+
+      const brainRetryPrompts = [];
+      const brainRetryEngine = buildScribedEngine(
+        store,
+        createRetryClient(
+          [
+            { text: profileRegenSuite.RefusalText, finishReason: profileRegenSuite.FinishContentFilter },
+            {
+              text: buildBrainXml(profileRegenSuite.BeatGoal, profileRegenSuite.TarynRewritten),
+              finishReason: profileRegenSuite.FinishStop,
+            },
+          ],
+          brainRetryPrompts,
+        ),
+      );
+      const refreshedForBrain = store.getTurn(campaign.id, committedNormal.assistantTurn.id);
+      await brainRetryEngine.regenerateBeat({
+        campaignId: campaign.id,
+        beatId: refreshedForBrain.beats[profileRegenSuite.One].id,
+      });
+
+      for (const promptPair of [narratorRetryPrompts, brainRetryPrompts]) {
+        assert.equal(promptPair.length, profileRegenSuite.Two);
+        assert.equal(promptPair[profileRegenSuite.Zero].includes(profileRegenSuite.ExplicitSample), true);
+        assert.equal(promptPair[profileRegenSuite.One].includes(profileRegenSuite.CustomEmotionalText), true);
+        assert.equal(promptPair[profileRegenSuite.One].includes(ProseDials.Settings.Descriptors.ProseDensity[ProseDensity.Sparse]), true);
+        assert.equal(promptPair[profileRegenSuite.One].includes(ProseDials.Settings.Descriptors.ShowTell[ShowTell.StrictShow]), true);
+        assert.equal(promptPair[profileRegenSuite.One].includes(profileRegenSuite.ExplicitSample), false);
+        assert.equal(promptPair[profileRegenSuite.One].includes(profileRegenSuite.EmotionalSample), false);
+        assert.equal(promptPair[profileRegenSuite.One].includes(profileRegenSuite.CampaignSample), false);
+        assert.equal(promptPair[profileRegenSuite.One].includes(`${ToneBlock.Settings.Label.ContentGuidance}:`), false);
+      }
     } finally {
       fixture.store.close();
     }

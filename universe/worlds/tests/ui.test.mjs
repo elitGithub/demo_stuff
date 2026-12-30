@@ -51,6 +51,7 @@ import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { HookStatus } from '../src/store/enums/HookStatus.mjs';
 import { LoreCategory } from '../src/store/enums/LoreCategory.mjs';
+import { SceneStyleOptions } from '../public/components/SceneStyleOptions.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
@@ -119,7 +120,7 @@ const UiConstants = Object.freeze({
   }),
   SceneStyleLabel: Object.freeze({
     Automatic: 'Automatic',
-    ActiveNone: 'Active style: None',
+    ActiveNone: 'Active style: Normal',
     ActiveCombat: 'Active style: Combat',
     ActiveCombatPinned: 'Active style: Combat (pinned)',
     ActiveBanterPinned: 'Active style: Banter (pinned)',
@@ -58576,5 +58577,41 @@ describe('Task 3: World direction, Content guidance editor, and WorldsApp Save g
     assert.ok(globalBanner.textContent.includes(suite.Sample.CastRefreshFailureError));
     assert.equal(globalBanner.classList.contains(suite.Css.IsDanger), true);
     assert.deepEqual(harness.unexpected, []);
+  });
+});
+
+describe('SceneStyleOptions parity with SceneStyle.Defaults', () => {
+  it('exposes all eight editable styles with Normal first and matching defaultText and tokens', () => {
+    const paritySuite = Object.freeze({
+      ExpectedOrder: Object.freeze([
+        SceneStyle.None,
+        SceneStyle.Explicit,
+        SceneStyle.Combat,
+        SceneStyle.Tension,
+        SceneStyle.Emotional,
+        SceneStyle.Banter,
+        SceneStyle.Travel,
+        SceneStyle.Investigation,
+      ]),
+      ExpectedTokens: Object.freeze({
+        [SceneStyle.None]: 'slate',
+        [SceneStyle.Explicit]: 'rose',
+        [SceneStyle.Combat]: 'coral',
+        [SceneStyle.Tension]: 'amber',
+        [SceneStyle.Emotional]: 'plum',
+        [SceneStyle.Banter]: 'teal',
+        [SceneStyle.Travel]: 'sage',
+        [SceneStyle.Investigation]: 'indigo',
+      }),
+    });
+    assert.deepEqual(
+      SceneStyleOptions.map((option) => option.value),
+      paritySuite.ExpectedOrder,
+    );
+    for (const option of SceneStyleOptions) {
+      assert.equal(option.label, SceneStyle.label(option.value));
+      assert.equal(option.token, paritySuite.ExpectedTokens[option.value]);
+      assert.equal(option.defaultText, SceneStyle.Defaults[option.value]);
+    }
   });
 });

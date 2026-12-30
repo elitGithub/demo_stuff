@@ -14,6 +14,7 @@ import { Narrator } from '../src/engine/Narrator.mjs';
 import { OpeningTurnParser } from '../src/engine/OpeningTurnParser.mjs';
 import { PlayerMessageReader } from '../src/engine/PlayerMessageReader.mjs';
 import { PlayerOverrules } from '../src/engine/PlayerOverrules.mjs';
+import { ProseDials } from '../src/engine/ProseDials.mjs';
 import { ProseGuidance } from '../src/engine/ProseGuidance.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { RuleLines } from '../src/engine/RuleLines.mjs';
@@ -37,6 +38,8 @@ import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { ContentCeiling } from '../src/store/enums/ContentCeiling.mjs';
 import { DirectorInitiative } from '../src/store/enums/DirectorInitiative.mjs';
 import { EncounterNpcPresence } from '../src/store/enums/EncounterNpcPresence.mjs';
+import { PovTightness } from '../src/store/enums/PovTightness.mjs';
+import { ProseDensity } from '../src/store/enums/ProseDensity.mjs';
 import { ProsePov } from '../src/store/enums/ProsePov.mjs';
 import { ProseTense } from '../src/store/enums/ProseTense.mjs';
 import { ReasoningEffort } from '../src/store/enums/ReasoningEffort.mjs';
@@ -46,6 +49,7 @@ import { RuleStage } from '../src/store/enums/RuleStage.mjs';
 import { SceneSetting } from '../src/store/enums/SceneSetting.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
+import { ShowTell } from '../src/store/enums/ShowTell.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { TimeCause } from '../src/store/enums/TimeCause.mjs';
 import { TimeOfDay } from '../src/store/enums/TimeOfDay.mjs';
@@ -53,6 +57,7 @@ import { TurnDuration } from '../src/store/enums/TurnDuration.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
 import { TurnSize } from '../src/store/enums/TurnSize.mjs';
+import { VocabularyRegister } from '../src/store/enums/VocabularyRegister.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { AuthorityLine } from './support/AuthorityLine.mjs';
 import { CampaignRuleText } from './support/CampaignRuleText.mjs';
@@ -3685,6 +3690,7 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
             [ToneBlock.Settings.Label.Tone, Fixture.CampaignStyleNotes],
             [ToneBlock.Settings.Label.SceneStyle, SceneStyle.PlainText],
           ]),
+          ...RuleLines.style(world.store.listCampaignRules(world.campaign.id), RuleStage.Narrator, SceneStyle.None),
           TurnEngine.Settings.SceneAnchorPrefix,
         ].join(Narrator.Settings.LineSeparator);
         const calls = await runSoloRulesTurn(world);
@@ -6087,10 +6093,19 @@ describe('Wave 4 Task 3: Solo Narrator prose controls, proseSample, RequestBudge
         thisTurn: suite.ThisTurn,
       });
       NarratorMessageShape.assertAlternates(messages);
-      assert.equal(messages[suite.One].role, suite.RoleUser);
-      assert.equal(messages[suite.One].content, ProseGuidance.Settings.NarratorCalibrationUserLine);
-      assert.equal(messages[suite.Two].role, suite.RoleAssistant);
-      assert.equal(messages[suite.Two].content, suite.ProseSampleTrimmed);
+      const stageNote = NarratorMessageShape.stageNoteBody(NarratorMessageShape.finalUserContent(messages));
+      assert.equal(stageNote.includes(ToneBlock.Settings.StyleAnchorPrecedenceLine), true);
+      assert.equal(
+        stageNote.includes(ToneBlock.Settings.ProseSampleHeader[ProseDials.Settings.StageNarrator]),
+        true,
+      );
+      assert.equal(stageNote.includes(suite.ProseSampleTrimmed), true);
+      assert.equal(
+        messages
+          .slice(suite.Zero, messages.length - suite.One)
+          .some((msg) => msg.content.includes(suite.ProseSampleTrimmed)),
+        false,
+      );
     }
 
     for (const blankSample of suite.BlankSamples) {
@@ -6153,8 +6168,20 @@ describe('Wave 4 Task 3: Solo Narrator prose controls, proseSample, RequestBudge
 
       const narratorMessages = calls[suite.One].payload.messages;
       NarratorMessageShape.assertAlternates(narratorMessages);
-      assert.equal(narratorMessages[suite.One].content, ProseGuidance.Settings.NarratorCalibrationUserLine);
-      assert.equal(narratorMessages[suite.Two].content, suite.ProseSampleTrimmed);
+      const narratorStage = NarratorMessageShape.stageNoteBody(
+        NarratorMessageShape.finalUserContent(narratorMessages),
+      );
+      assert.equal(
+        narratorStage.includes(ToneBlock.Settings.ProseSampleHeader[ProseDials.Settings.StageNarrator]),
+        true,
+      );
+      assert.equal(narratorStage.includes(suite.ProseSampleTrimmed), true);
+      assert.equal(
+        narratorMessages
+          .slice(suite.Zero, narratorMessages.length - suite.One)
+          .some((msg) => msg.content.includes(suite.ProseSampleTrimmed)),
+        false,
+      );
       assert.equal(
         narratorMessages[suite.Zero].content.includes(
           ProseGuidance.soloRuleParagraphTarget(ReplyLength.Novelistic),
@@ -8854,7 +8881,7 @@ describe('Explicit / NSFW active prompting and omitted <style> promotion (Freeus
     ExpectedFadeToBlackProseMarker: 'Content ceiling (Fade to black): Keep romance and intimacy non-explicit',
     ExpectedProseNonExplicitMarker: 'WITHOUT sexually explicit, graphic, or anatomical detail',
     ExcludedDoNotFadeMarker: 'Name sexual anatomy, arousal, bodily fluids',
-    ExpectedEmotionalStyleMarker: 'Plain, unhurried prose that lets moments breathe.',
+    ExpectedEmotionalStyleMarker: 'Unhurried, plain-spoken prose that gives weight and breathing room to what passes between people.',
     PlayerTurnTwoInput:
       'I stretch out of bed on a lazy Saturday morning, switch on the explicit morning news, grab coffee while listening to Mrs Wilson outside the fence, eat half a sandwich, and step out onto the suburban street toward the shopping center.',
     DirectorOmittedStyleXml: [
@@ -8925,13 +8952,13 @@ describe('Explicit / NSFW active prompting and omitted <style> promotion (Freeus
     ExplicitRuleX1Line:
       '- Once an intimate beat reaches its natural finish, transition smoothly into whatever fits the campaign premise and moment—conversation, daily routine, rest, or the next scene.',
     EmotionalRuleE1Line: '- Give serious moments full emotional weight and breathing room.',
-    ExpectedExplicitStyleMarker: 'Write physical intimacy plainly and directly—naming bodies, arousal, fluids, and acts',
+    ExpectedExplicitStyleMarker: 'Write physical intimacy plainly and directly—naming bodies, arousal, fluids, touch, and acts',
     ExpectedExplicitStyleTailMarker:
-      'Keep characters in their own voices and let the mood follow the world: casual where it is everyday, charged or tender where it is not.',
-    ExpectedCombatStyleMarker: 'Crisp, kinetic blow-by-blow prose',
-    ExpectedTensionStyleMarker: 'Taut and spare.',
+      "Let rhythm follow the moment with lingering physical responsiveness and distinct, vocal character voices that match the world's mood.",
+    ExpectedCombatStyleMarker: 'Crisp, kinetic blow-by-blow prose in short, punchy sentences',
+    ExpectedTensionStyleMarker: 'Taut, economical prose with sharp timing',
     ExpectedGlossaryIntimacyMarker: 'World default: Intimacy',
-    ExcludedPlainTextMarker: 'Plain, natural prose grounded in what was just said',
+    ExcludedPlainTextMarker: 'Plain, grounded everyday prose that matches the scale of what was just said',
     ExcludedExplicitOpenMarker: 'Content ceiling (Explicit, world-driven):',
     ExcludedExplicitOpenStyleDescMarker:
       '- explicit: sex is happening in the scene now, or an active NPC or cast member is initiating or escalating into it',
@@ -9574,5 +9601,345 @@ describe('Solo Director and Solo Narrator worldDirection and custom content guid
       ),
       true,
     );
+  });
+
+  it('Solo Director injects SESSION FOCUS after WORLD DIRECTION or STYLE NOTES, omits blank, and rejects non-string', async () => {
+    const soloSessionSuite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      CampaignId: 'solo-session-focus-1',
+      Location: 'Iron Bridge',
+      Premise: 'An iron bridge across misty falls.',
+      StyleNotes: 'Spare borderland realism.',
+      WorldDirection: 'Travelers trade favors before silver.',
+      SessionFocus: 'Track the missing surveyor across the gorge.',
+      PaddedSessionFocus: '  Track the missing surveyor across the gorge.  ',
+      BlankSessionFocus: '   ',
+      InvalidSessionFocus: 123,
+      TurnInput: 'Rowan checks the rope bolts.',
+      DirectorModel: 'openrouter/solo-dir',
+      StyleNotesHeader: 'STYLE NOTES:\n',
+      DirectorReplyXml: [
+        '<scene changed="no">Iron Bridge | day 1 | Morning | public</scene>',
+        '<duration>short</duration>',
+        '<busy>sparse</busy>',
+        '<setting>outdoors</setting>',
+        '<situation>Mist curls over the bridge planking.</situation>',
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        '<pacing>narrator_only</pacing>',
+        '<narrator size="beat">The bridge watchman points down the canyon trail.</narrator>',
+        '<style>none</style>',
+      ].join('\n'),
+    });
+    const preState = {
+      sceneNumber: soloSessionSuite.One,
+      day: soloSessionSuite.One,
+      timeLabel: TimeOfDay.label(TimeOfDay.Morning),
+      location: soloSessionSuite.Location,
+      sceneType: SceneType.Public,
+      presentIds: [],
+      remoteIds: [],
+      offscreenNotes: {},
+      style: SceneStyle.None,
+      pinnedStyle: null,
+      facts: [],
+    };
+    const idleSoloRoll = {
+      triggered: false,
+      forced: false,
+      plausibilityRequired: false,
+      targetKind: null,
+      stance: null,
+      slots: [],
+      groupCount: soloSessionSuite.Zero,
+      additionalCount: soloSessionSuite.Zero,
+    };
+
+    const withDirCalls = [];
+    await Director.planTurn({
+      campaign: {
+        id: soloSessionSuite.CampaignId,
+        campaignType: CampaignType.Solo,
+        premise: soloSessionSuite.Premise,
+        styleNotes: soloSessionSuite.StyleNotes,
+        worldDirection: soloSessionSuite.WorldDirection,
+        sessionFocus: soloSessionSuite.PaddedSessionFocus,
+        encounterConfig: EncounterConfig.fromObject({}).toObject(),
+      },
+      characters: [],
+      preState,
+      turnInput: soloSessionSuite.TurnInput,
+      mode: TurnMode.Normal,
+      encounterRoll: idleSoloRoll,
+      model: soloSessionSuite.DirectorModel,
+      client: {
+        complete: async (request) => {
+          withDirCalls.push(request);
+          return { text: soloSessionSuite.DirectorReplyXml, spendId: null };
+        },
+      },
+    });
+    const withDirSystem = withDirCalls[soloSessionSuite.Zero].messages[soloSessionSuite.Zero].content;
+    const withDirUser = withDirCalls[soloSessionSuite.Zero].messages[soloSessionSuite.One].content;
+    assert.equal(withDirSystem.includes(Director.Settings.SessionFocusRule), true);
+    assert.equal(
+      withDirUser.indexOf(`${Director.Settings.SessionFocusHeader}${soloSessionSuite.SessionFocus}`) >
+        withDirUser.indexOf(`${Director.Settings.WorldDirectionHeader}${soloSessionSuite.WorldDirection}`),
+      true,
+    );
+
+    const noWorldDirCalls = [];
+    await Director.planTurn({
+      campaign: {
+        id: soloSessionSuite.CampaignId,
+        campaignType: CampaignType.Solo,
+        premise: soloSessionSuite.Premise,
+        styleNotes: soloSessionSuite.StyleNotes,
+        worldDirection: Fixture.EmptyText,
+        sessionFocus: soloSessionSuite.SessionFocus,
+        encounterConfig: EncounterConfig.fromObject({}).toObject(),
+      },
+      characters: [],
+      preState,
+      turnInput: soloSessionSuite.TurnInput,
+      mode: TurnMode.Normal,
+      encounterRoll: idleSoloRoll,
+      model: soloSessionSuite.DirectorModel,
+      client: {
+        complete: async (request) => {
+          noWorldDirCalls.push(request);
+          return { text: soloSessionSuite.DirectorReplyXml, spendId: null };
+        },
+      },
+    });
+    const noWorldDirUser = noWorldDirCalls[soloSessionSuite.Zero].messages[soloSessionSuite.One].content;
+    assert.equal(
+      noWorldDirUser.indexOf(`${Director.Settings.SessionFocusHeader}${soloSessionSuite.SessionFocus}`) >
+        noWorldDirUser.indexOf(`${soloSessionSuite.StyleNotesHeader}${soloSessionSuite.StyleNotes}`),
+      true,
+    );
+
+    const blankCalls = [];
+    await Director.planTurn({
+      campaign: {
+        id: soloSessionSuite.CampaignId,
+        campaignType: CampaignType.Solo,
+        premise: soloSessionSuite.Premise,
+        styleNotes: soloSessionSuite.StyleNotes,
+        sessionFocus: soloSessionSuite.BlankSessionFocus,
+        encounterConfig: EncounterConfig.fromObject({}).toObject(),
+      },
+      characters: [],
+      preState,
+      turnInput: soloSessionSuite.TurnInput,
+      mode: TurnMode.Normal,
+      encounterRoll: idleSoloRoll,
+      model: soloSessionSuite.DirectorModel,
+      client: {
+        complete: async (request) => {
+          blankCalls.push(request);
+          return { text: soloSessionSuite.DirectorReplyXml, spendId: null };
+        },
+      },
+    });
+    assert.equal(
+      blankCalls[soloSessionSuite.Zero].messages[soloSessionSuite.One].content.includes(
+        Director.Settings.SessionFocusHeader,
+      ),
+      false,
+    );
+
+    await assert.rejects(
+      () => Director.planTurn({
+        campaign: {
+          id: soloSessionSuite.CampaignId,
+          campaignType: CampaignType.Solo,
+          premise: soloSessionSuite.Premise,
+          sessionFocus: soloSessionSuite.InvalidSessionFocus,
+          encounterConfig: EncounterConfig.fromObject({}).toObject(),
+        },
+        characters: [],
+        preState,
+        turnInput: soloSessionSuite.TurnInput,
+        mode: TurnMode.Normal,
+        encounterRoll: idleSoloRoll,
+        model: soloSessionSuite.DirectorModel,
+        client: {
+          complete: async () => ({ text: soloSessionSuite.DirectorReplyXml, spendId: null }),
+        },
+      }),
+      TypeError,
+    );
+  });
+
+  it('Solo TurnEngine routes custom Normal profile + global dials + P1/P2 rules and flips explicit profile while dropping proseSample on nonExplicitRetry', async () => {
+    const soloRp43 = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      LargeContext: 65536,
+      CustomNoneText: 'Unadorned frontier trail prose with crisp pacing.',
+      CustomExplicitText: 'Direct intimate frontier loft prose.',
+      CustomEmotionalText: 'Quiet frontier lantern honesty.',
+      CampaignSample: 'Timber rafters groaned under wet snow.',
+      NoneSceneSample: 'Tin cups clinked on the scrubbed counter.',
+      ExplicitSceneSample: 'Her breath warmed the hollow of his throat.',
+      EmotionalSceneSample: 'Silence held while embers settled in the grate.',
+      StyleAnchor: 'Cormac McCarthy',
+      GenreFlavor: 'Frontier mystery',
+      AvoidWords: 'suddenly, shivered',
+      SessionFocus: 'Question the ferryman before the river freezes.',
+      TurnText: 'Rowan asks the ferryman when the last barge crossed.',
+      NarratorNormalReply: 'The ferryman spits over the rail and points upstream.',
+      NarratorRetryReply: 'Quiet lantern glow steadies across the cabin wall.',
+      RefusalText: 'I cannot fulfill that request.',
+      FinishFilter: 'content_filter',
+      RuleP1Marker: 'Match everyday moments with natural, proportional replies',
+      RuleP2Marker: 'Show people engaged in their own ordinary tasks',
+      RuleX1Marker: 'Once an intimate beat reaches its natural finish, transition smoothly',
+      NormalDirectorReply: [
+        '<scene changed="no">North Gate | day 1 | Morning | public</scene>',
+        '<duration>short</duration>',
+        '<busy>sparse</busy>',
+        '<setting>outdoors</setting>',
+        '<situation>The ferryman coils wet rope on the pier.</situation>',
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        '<pacing>narrator_only</pacing>',
+        '<narrator size="beat">The ferryman answers briefly about the dawn barge.</narrator>',
+        '<style>none</style>',
+      ].join('\n'),
+      ExplicitDirectorReply: [
+        '<scene changed="no">North Gate | day 1 | Morning | public</scene>',
+        '<duration>short</duration>',
+        '<busy>sparse</busy>',
+        '<setting>outdoors</setting>',
+        '<situation>Rain drums above the gatehouse overhang.</situation>',
+        '<input>player</input>',
+        '<encounter accepted="no"></encounter>',
+        '<pacing>narrator_only</pacing>',
+        '<narrator size="beat">Continue the intimate beat beside the lantern.</narrator>',
+        '<style>explicit</style>',
+      ].join('\n'),
+    });
+
+    const normalWorld = createSoloWorld();
+    try {
+      normalWorld.store.updateCampaign(normalWorld.campaign.id, {
+        proseSample: soloRp43.CampaignSample,
+        styleAnchor: soloRp43.StyleAnchor,
+        proseDensity: ProseDensity.Dense,
+        vocabularyRegister: VocabularyRegister.Hardboiled,
+        showTell: ShowTell.DirectTell,
+        povTightness: PovTightness.Tight,
+        genreFlavor: soloRp43.GenreFlavor,
+        avoidWords: soloRp43.AvoidWords,
+        sessionFocus: soloRp43.SessionFocus,
+        sceneStyleProfiles: {
+          [SceneStyle.None]: {
+            text: soloRp43.CustomNoneText,
+            proseDensity: ProseDensity.Sparse,
+            showTell: ShowTell.StrictShow,
+            proseSample: soloRp43.NoneSceneSample,
+          },
+        },
+      });
+      const { client, calls } = createScriptedOpenRouterClient([
+        { text: soloRp43.NormalDirectorReply },
+        { type: Fixture.StreamEntryType, text: soloRp43.NarratorNormalReply },
+      ], normalWorld.store);
+      const engine = new TurnEngine({
+        store: normalWorld.store,
+        client,
+        scribeService: normalWorld.throwingScribe,
+        pedantService: normalWorld.throwingPedant,
+        random: RandomSequence.of(Fixture.NoDraws),
+        modelCatalog: createCatalogStub({
+          [Fixture.ModelDirector]: soloRp43.LargeContext,
+          [Fixture.ModelComposer]: soloRp43.LargeContext,
+        }),
+      });
+      await engine.runTurn({ campaignId: normalWorld.campaign.id, text: soloRp43.TurnText });
+
+      const directorUser = calls[soloRp43.Zero].payload.messages[soloRp43.One].content;
+      assert.equal(directorUser.includes(`${Director.Settings.SessionFocusHeader}${soloRp43.SessionFocus}`), true);
+
+      const narratorStage = NarratorMessageShape.stageNoteBody(
+        NarratorMessageShape.finalUserContent(calls[soloRp43.One].payload.messages),
+      );
+      assert.equal(narratorStage.includes(soloRp43.CustomNoneText), true);
+      assert.equal(narratorStage.includes(soloRp43.NoneSceneSample), true);
+      assert.equal(narratorStage.includes(soloRp43.CampaignSample), false);
+      assert.equal(narratorStage.includes(ProseDials.Settings.Descriptors.ProseDensity[ProseDensity.Sparse]), true);
+      assert.equal(narratorStage.includes(ProseDials.Settings.Descriptors.ShowTell[ShowTell.StrictShow]), true);
+      assert.equal(narratorStage.includes(ProseDials.Settings.Descriptors.VocabularyRegister[VocabularyRegister.Hardboiled]), true);
+      assert.equal(narratorStage.includes(ProseDials.Settings.Descriptors.PovTightnessNarrator[PovTightness.Tight]), true);
+      assert.equal(narratorStage.includes(soloRp43.RuleP1Marker), true);
+      assert.equal(narratorStage.includes(soloRp43.RuleP2Marker), true);
+    } finally {
+      normalWorld.store.close();
+    }
+
+    const retryWorld = createSoloWorld();
+    try {
+      retryWorld.store.updateCampaign(retryWorld.campaign.id, {
+        contentCeiling: ContentCeiling.ExplicitNsfw,
+        refusalPolicy: RefusalPolicy.NonExplicitOnly,
+        proseSample: soloRp43.CampaignSample,
+        sceneStyleProfiles: {
+          [SceneStyle.Explicit]: {
+            text: soloRp43.CustomExplicitText,
+            proseDensity: ProseDensity.Dense,
+            showTell: ShowTell.DirectTell,
+            proseSample: soloRp43.ExplicitSceneSample,
+          },
+          [SceneStyle.Emotional]: {
+            text: soloRp43.CustomEmotionalText,
+            proseDensity: ProseDensity.Sparse,
+            showTell: ShowTell.StrictShow,
+            proseSample: soloRp43.EmotionalSceneSample,
+          },
+        },
+      });
+      const { client, calls } = createScriptedOpenRouterClient([
+        { text: soloRp43.ExplicitDirectorReply },
+        { type: Fixture.StreamEntryType, text: soloRp43.RefusalText, finishReason: soloRp43.FinishFilter },
+        { type: Fixture.StreamEntryType, text: soloRp43.NarratorRetryReply },
+      ], retryWorld.store);
+      const engine = new TurnEngine({
+        store: retryWorld.store,
+        client,
+        scribeService: retryWorld.throwingScribe,
+        pedantService: retryWorld.throwingPedant,
+        random: RandomSequence.of(Fixture.NoDraws),
+        modelCatalog: createCatalogStub({
+          [Fixture.ModelDirector]: soloRp43.LargeContext,
+          [Fixture.ModelComposer]: soloRp43.LargeContext,
+        }),
+      });
+      await engine.runTurn({ campaignId: retryWorld.campaign.id, text: soloRp43.TurnText });
+
+      const primaryStage = NarratorMessageShape.stageNoteBody(
+        NarratorMessageShape.finalUserContent(calls[soloRp43.One].payload.messages),
+      );
+      const retryStage = NarratorMessageShape.stageNoteBody(
+        NarratorMessageShape.finalUserContent(calls[soloRp43.Two].payload.messages),
+      );
+      assert.equal(primaryStage.includes(soloRp43.CustomExplicitText), true);
+      assert.equal(primaryStage.includes(soloRp43.ExplicitSceneSample), true);
+      assert.equal(primaryStage.includes(soloRp43.RuleX1Marker), true);
+      assert.equal(retryStage.includes(soloRp43.CustomEmotionalText), true);
+      assert.equal(retryStage.includes(soloRp43.CustomExplicitText), false);
+      assert.equal(retryStage.includes(ProseDials.Settings.Descriptors.ProseDensity[ProseDensity.Sparse]), true);
+      assert.equal(retryStage.includes(ProseDials.Settings.Descriptors.ShowTell[ShowTell.StrictShow]), true);
+      assert.equal(retryStage.includes(soloRp43.ExplicitSceneSample), false);
+      assert.equal(retryStage.includes(soloRp43.EmotionalSceneSample), false);
+      assert.equal(retryStage.includes(soloRp43.CampaignSample), false);
+      assert.equal(retryStage.includes(`${ToneBlock.Settings.Label.ContentGuidance}:`), false);
+      assert.equal(retryStage.includes(soloRp43.RuleX1Marker), false);
+    } finally {
+      retryWorld.store.close();
+    }
   });
 });

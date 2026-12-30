@@ -5,13 +5,23 @@ A mid-to-high fantasy city built around a rigid Adventurer's Guild and its manda
 
 Because every magic user must be documented, unregistered casting is hunted like unlicensed explosives. When a party burns through every reputable mage in the city, they are legally stuck scrolling to the very bottom of the active roster. That is where **[Warrior]**, **[Archer]**, and **[Rogue]** end up: knocking on the door of the last legal name on the list, expecting a forgotten hermit, and finding whoever answers in pajamas.
 
-## 2. The Doorway Rules (Why They Can't Walk Away)
+## 2. World History & Foundations
+- **Continuous Coexistence (No Wipeouts):** Humans and non-human races never displaced each other. Early expansion stalled into mutual dependency: humans settled fertile lowlands and fast trade basins, while elves, dwarves, and specialized races held forests, mountains, and deep corridors. Borders hardened into multi-generational treaties rather than extermination wars.
+- **Real Cultural Friction:** Non-human enclaves are not "humans with pointy ears." Long-lived societies operate on slow, multi-decade contracts and ancestral land rights, clashing constantly with short-lived human cities and Guild clerks who want everything settled by quarter's end.
+- **No Cataclysm or Schism:** Magic licensing was born from **mundane urban disasters**, not an apocalypse. As cities grew dense and adopted magic-assisted infrastructure, a single sloppy apprentice or bad ward could burn down a district or poison a well. Mandatory documentation emerged as a public-safety and liability charter.
+- **Why Guilds Exist:** Without a dark lord, Guilds solve three permanent problems:
+  1. *The Moving Frontier:* Dangerous beasts, unmapped ruins from earlier local kingdoms, and volatile mana pockets keep shifting between safe zones.
+  2. *Jurisdictional Neutrality:* Nobody wants another race's standing army marching through their territory. Contracted Guild parties act as legally neutral problem-solvers.
+  3. *Liability Buffering:* Crowns and merchant houses outsource high-risk or politically radioactive jobs to Guilds backed by written waivers.
+- **Magic-Tech Boundary:** Magic replaces *utility*, not *steel*—regulated municipal ward-lamps, pressurized pipes, cold-storage cellars, transport seals, and basic clockwork/waterwheel hybrids. Travel, armor, swords, and daily labor stay firmly medieval, and Guilds rely on paper ledgers rather than rare, expensive magic scanners.
+
+## 3. The Doorway Rules (Why They Can't Walk Away)
 - **The Registry Rule:** Entering restricted ruins, claiming guild-insured payouts, or crossing sealed border checkpoints requires a registered mage's license number on the party manifest.
 - **Sunk Cost & Hard Clock:** The trio has already been rejected by the upper and middle tiers of the Guild. Walking away from the last name on the list means forfeiting the contract, losing the payout window, or missing an irreversible deadline.
 - **Unregistered = Accomplices:** Hiring an undocumented caster invalidates guild insurance and exposes the entire party to arrest as accomplices.
 - **Character-Agnostic Slot:** The doorway occupant's actual competence, past, and motive are completely open. The world applies the same friction whether they are a con artist, a retired master, a hedge-mage who never updated their papers, or something worse.
 
-## 3. Guild, Licensing & Permit Rules
+## 4. Guild, Licensing & Permit Rules
 
 ### Why Every Mage Registers
 - **The Carrot (Compliance):** Registered casters get legal access to reagents, ward-safe workspaces, contract insurance, and liability protection if a spell goes wrong. Unregistered casters rely on black-market components and carry full legal blame.
@@ -33,57 +43,32 @@ Because every magic user must be documented, unregistered casting is hunted like
 ### Why the Bottom of the List Exists
 Any mandatory registry has a floor. If every mage must be documented, there is always a lowest tier of casters too weak, lazy, eccentric, or retired for Tier 2—yet still legal enough not to be hunted. When everyone above refuses, the bottom line is the only legal signature left in town.
 
-## 4. Party Role-Slots & Name Roster
+## 5. Guild Flavor Roster (Roll 1d5 per Campaign)
+Pick or roll the institution's on-the-ground tone without changing any core licensing or permit rules:
+
+### 1. The Underwriter's Hall (Corporate / Logistics-Heavy)
+- **The Vibe:** Less tavern, more shipping warehouse meets insurance house. Long counters, iron-barred payout cages, attached reagent vaults, dry-goods depots, and rentable safehouses for parties waiting on clearance.
+- **Clerks:** Polite, bored, and obsessed with liability. They measure the pelt, deduct deposits on broken gear, and stamp a receipt.
+
+### 2. The Frontier Ledger (Gritty / Registrar-Driven)
+- **The Vibe:** Heavy oak doors, ink-stained benches, pinned bounty notices over old bloodstains, and a back room full of auditors, scribes, and contracted bounty hunters. No free drinks—just a registry desk behind a partition.
+- **Clerks:** Suspicious and territorial. They assume every party is lying about casualties, hiding an unregistered caster, or creating a legal mess.
+
+### 3. The Neutral Exchange (Cross-Racial Clearinghouse)
+- **The Vibe:** Built specifically to manage human and non-human treaty friction. One side holds human bounty boards and merchant brokers; the other holds elven/dwarven liaison booths, bilingual translators, and locked arbitration rooms.
+- **Clerks:** Hyper-diplomatic to a fault. They speak in careful, hedged clauses so a single manifest wording error doesn't trigger a border incident.
+
+### 4. The Exhausted Waystation (Overstretched & Warm-on-the-Surface)
+- **The Vibe:** The closest to a classic lively guild hall—warm stew, familiar staff, busy notice board—where the cheerfulness is a coping mechanism. Chronically underfunded, drowning in unworked Tier 2/3 contracts, and desperate to move bodies out the door.
+- **Clerks:** Genuinely friendly while pouring tea, right up until they quietly slide over the bottom of the registry or gloss over a nasty risk waiver because they *need* someone to take the job.
+
+### 5. The Tavern Guild (Hospitality Front / Cartel Undertone)
+- **The Vibe:** Operates like a bustling tavern where every clerk is also a server (maids/waiters of any gender), pouring drinks while stamping manifests, tracking debts, and logging bounties.
+- **The Undertone:** The cozy hospitality front masks the possibility that the Guild is actually a ruthless cartel or syndicate running debt traps, quiet disappearances, and monopolized contracts—*or* it really is just a tavern-styled front with sharp bookkeepers. Playable as either a friendly haven or a smiling threat depending on the campaign.
+
+## 6. Party Role-Slots & Name Roster
 
 ### Role-Slots
 - **[Warrior] (Frontline / Negotiator):** Carries the contract, the group's pride, and the direct pitch. Most likely to stare at the pajamas with a fist still raised and try to muscle through the awkwardness.
 - **[Archer] (Recon / Pragmatist):** Dry-humored and practical. Keeps the tension from turning purely hostile, though watches the contract math closely.
-- **[Rogue] (Utility / Skeptic):** Quiet, observant, and guarded. The one most likely to clock that the doorway occupant isn't what the paperwork says—good or bad.
-
-### Name Roster (Pick one per role, or roll per campaign)
-| Set | `[Warrior]` | `[Archer]` | `[Rogue]` | Tone |
-| :--- | :--- | :--- | :--- | :--- |
-| **A** | Brenna | Tamsin | Nadia | Grounded, crisp |
-| **B** | Corinne | Soraia | Petra | Old-world, formal |
-| **C** | Maren | Kestrel | Rina | Blunt, frontier |
-| **D** | Astrid | Linnet | Vera | Sharp, utilitarian |
-
-*(Avoid generic vowel-heavy fantasy defaults when generating new names outside this roster.)*
-
-## 5. Opening Contract Roster (Roll 1d5 per Campaign)
-
-### 1. The "Mage Killers" (Reputation Contract)
-- **Surface Job:** A high-risk, high-pay frontier expedition—good enough money to justify the danger on paper.
-- **The Catch:** The party carries a dark running joke inside the Guild: every mage who partnered with them on their last five quests died. No licensed caster will go near them.
-- **The Truth:** The trio isn't murdering their casters. They simply take lethal, high-payout contracts, and the last five mages were either unlucky or dangerously unprepared for how fast those jobs go sideways.
-- **Friction:** Paranoia, survivor's guilt, and the trio being hyper-defensive about keeping the *sixth* mage alive.
-
-### 2. The Spell Blight Dungeon (Mechanical Contract)
-- **Surface Job:** A massive payout to clear or retrieve an objective inside a sealed, mage-locked dungeon.
-- **The Catch:** The dungeon requires a four-person party centered on a registered mage to break the entry seal—and the interior is afflicted with **Spell Blight**, a rare curse where every spell cast erodes the caster's lifespan or vitality.
-- **The Truth:** Only desperate, reckless, or heavily compensated mages take Spell Blight contracts. Every sensible guild caster passed immediately.
-- **Friction:** Severe resource management. Spellcasting carries a physical cost, forcing the mage to ration magic, rely on traps/mundane tactics, or lean heavily on the three martial fighters.
-
-### 3. The Unclaimed Dead-Zone Inheritance (Audit Contract)
-- **Surface Job:** Escort and witness the legal transfer of a sealed frontier watchtower/estate before a forfeiture window closes.
-- **The Catch:** The estate's failing bloodline ward rewrites local contract and ownership magic. Any registered guild caster who enters risks having active enchantments, familiars, or license privileges seized as "tribute" to stabilize the ward.
-- **The Truth:** The previous owner didn't die peacefully—they locked themselves inside to stop someone else from claiming the title.
-- **Friction:** Zero salvage rights (the estate/Council claims everything inside), professional ruin on the line, and a hard forfeiture deadline.
-
-### 4. The Quiet Erasure (Cover-Up Contract)
-- **Surface Job:** Dismantle an "unstable relic site" two weeks out before it threatens nearby trade routes.
-- **The Catch:** The site is a botched containment project from a joint Guild–Elven pact decades ago, now leaking magic that unravels active spellwork.
-- **The Truth:** The elves aren't hiring a hero; they need a registered stamp to quietly shut down a ticking embarrassment before the Guild is forced to launch an official investigation.
-- **Friction:** Plausible deniability, missing prior teams nobody officially acknowledges, and two institutions waiting to blame the party if it leaks.
-
-### 5. The Hostile Appraisal (Witness Contract)
-- **Surface Job:** Recover a "lost heirloom" from contested ruins and neutralize a minor magical hazard.
-- **The Catch:** The heirloom is a bound, degrading entity that was never meant to be woken up. If the tether snaps during transfer, the registered mage on site absorbs the full magical recoil.
-- **The Truth:** The party doesn't know how to renegotiate the binding safely—they need a licensed caster to take the risk and certify the site cleared.
-- **Friction:** Career mages immediately smell a "meat shield with a license" contract and refuse to sign on without insane leverage.
-
-## 6. Why the Occupant Is Still on the List
-Use whichever fits the character entering the slot:
-- **Bottom of the Registry:** Tier 4 / F-rank, dormant, or grandfathered license kept active to avoid being flagged as unregistered.
-- **Bureaucratic Ghost:** A clerical oversight kept the name active on the public manifest.
-- **Compliance Loophole:** The cheapest, fastest legal signature left in the city.
+- **[Rogue] (Utility / Skeptic):** Quiet, observant, and guarded. The one most likely to clock that the doorway occupant isn't what the paperwork says—good

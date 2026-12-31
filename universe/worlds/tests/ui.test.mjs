@@ -491,6 +491,7 @@ function createFakeDomEnvironment() {
     #className = '';
     #open = false;
     #classList;
+    lastFocusOptions = undefined;
 
     /**
      * @param {string} tagName
@@ -786,12 +787,14 @@ function createFakeDomEnvironment() {
     }
 
     /**
+     * @param {object} [focusOptions]
      * @returns {void}
      */
-    focus() {
+    focus(focusOptions = undefined) {
       if (this.disabled || !this.isConnected) {
         return;
       }
+      this.lastFocusOptions = focusOptions;
       focusedElement = this;
     }
 
@@ -59594,5 +59597,440 @@ describe('Prose & Style Control Layer UI (Task 3)', () => {
     l1SaveGate.resolve();
     await l1SavePromise;
     assert.equal(l1Doc.activeElement, l1DrawerEl.querySelector(fixSuite.Id.DialsSave));
+  });
+});
+
+const ComposerContainmentSuite = Object.freeze({
+  Zero: 0,
+  One: 1,
+  NotFound: -1,
+  Encoding: 'utf8',
+  StylesCssPath: path.join(PublicDirPath, 'styles.css'),
+  Tag: Object.freeze({
+    Div: 'div',
+    Form: 'form',
+  }),
+  Event: Object.freeze({
+    Click: 'click',
+    Input: 'input',
+    Submit: 'submit',
+  }),
+  Attr: Object.freeze({
+    DataReplicatedValue: 'data-replicated-value',
+  }),
+  Class: Object.freeze({
+    Hidden: 'is-hidden',
+    SuggestionChip: '.composer-suggestion-chip',
+    TextareaWrap: '.composer-textarea-wrap',
+  }),
+  Selector: Object.freeze({
+    ComposerBar: '#composer-bar',
+    TextInput: '#composer-text-input',
+    OocInput: '#composer-ooc-input',
+    DiscussBtn: '#composer-discuss-btn',
+    DiscussPanel: '#composer-discuss',
+    DiscussInput: '#composer-discuss-input',
+    DiscussAskBtn: '#composer-discuss-ask-btn',
+    DiscussDismissBtn: '#composer-discuss-dismiss-btn',
+    DiscussUseFirst: '#composer-discuss-use-0',
+    SuggestRepliesBtn: '#composer-suggest-replies-btn',
+    ReplyOptions: '#composer-reply-options',
+    ReplyOptionUseFirst: '#composer-reply-option-use-0',
+    SuggestEventBtn: '#composer-suggest-event-btn',
+    EventSuggestion: '#composer-event-suggestion',
+    EventUseBtn: '#composer-event-use-btn',
+    FlashbackToggle: '#composer-flashback-toggle',
+    FlashbackLocation: '#composer-flashback-location',
+    FlashbackPanel: '#composer-flashback-panel',
+  }),
+  Label: Object.freeze({
+    OocToggle: 'OOC Nudge',
+  }),
+  Css: Object.freeze({
+    AppShell: '.app-shell',
+    StoryPane: '.story-pane',
+    ChatStage: '.chat-stage',
+    ComposerBar: '.composer-bar',
+    ComposerBarScroll: '.composer-bar-scroll',
+    ComposerBarScrollChildren: '.composer-bar-scroll > .phase-banner, .composer-bar-scroll > .inline-alert, .composer-bar-scroll > .composer-meta-row, .composer-bar-scroll > .field-group, .composer-bar-scroll > .composer-flashback-cue, .composer-bar-scroll > .composer-controls-row',
+    ComposerReplyOptions: '.composer-reply-options',
+    ComposerReplyOptionsLoaded: '.composer-reply-options:not(.is-loading)',
+    ComposerReplyOptionsHeader: '.composer-reply-options-header',
+    ComposerDiscussList: '.composer-discuss-list',
+    ComposerDiscussInputRow: '.composer-discuss-input-row',
+    ComposerSuggestions: '.composer-suggestions',
+    ComposerPreview: '.composer-preview',
+    ComposerPreviewLoaded: '.composer-preview:not(.is-loading)',
+    ComposerFlashbackPanel: '.composer-flashback-panel',
+    DesktopPanelsGroup: '.composer-flashback-panel, .composer-reply-options',
+    TextareaRuleGroup: '.composer-textarea-wrap::after, .composer-textarea-wrap > .composer-textarea',
+    MediaDesktop: '@media (min-width: 640px)',
+    MediaDesktopTall: '@media (min-width: 960px) and (min-height: 680px)',
+    MediaDesktopShort: '@media (min-width: 640px) and (max-height: 539px)',
+    OverflowHidden: 'overflow: hidden;',
+    OverflowClip: 'overflow: clip;',
+    OverflowAuto: 'overflow: auto;',
+    OverflowYAuto: 'overflow-y: auto;',
+    OverflowYVisible: 'overflow-y: visible;',
+    FlexGrowZeroShrinkOneAuto: 'flex: 0 1 auto;',
+    FlexGrowZeroShrinkZeroAuto: 'flex: 0 0 auto;',
+    FlexGrowOneShrinkOneZero: 'flex: 1 1 0;',
+    FlexGrowOneShrinkOneAuto: 'flex: 1 1 auto;',
+    MinHeightZero: 'min-height: 0;',
+    MinHeightDiscussList: 'min-height: 72px;',
+    MinHeightPreviewLoaded: 'min-height: 72px;',
+    MinHeightReplyOptionsLoaded: 'min-height: 120px;',
+    MinHeightFlashbackPanel: 'min-height: 120px;',
+    MinHeightChatStageDesktop: 'min-height: 96px;',
+    MinHeightShortLandscapeTextarea: 'min-height: 44px;',
+    MaxHeightShortLandscapeTextarea: 'max-height: 24dvh;',
+    PaddingDesktop: 'padding: var(--space-3);',
+    ZIndexSuggestions: 'z-index: 25;',
+    PositionRelative: 'position: relative;',
+  }),
+  Sample: Object.freeze({
+    DiscussQuestion: 'How should I enter the vault?',
+    DiscussSay: 'Watch the patrol rotation first.',
+    MultiParaDraft: 'First paragraph down the stair.\n\nSecond paragraph at the iron door.\n\nThird paragraph listening closely.',
+    ReplyOptionLabel: 'Stealthy',
+    ReplyOptionText: 'Slip behind the marble pillar before the torchbearer turns.',
+    EventSuggestion: Object.freeze({
+      threadId: 'thread-vault',
+      threadTitle: 'The Iron Vault',
+      sourceKind: 'thread',
+      text: 'A chime rings from the upper gallery as the guard shifts.',
+    }),
+    CastSuggestion: Object.freeze({
+      label: '@Lize',
+      prefix: '@Lize: ',
+    }),
+    AtDraft: '@Li',
+    ExpectedChipDraft: '@Lize: ',
+    TestFocusOption: Object.freeze({ preventScroll: false }),
+  }),
+});
+
+describe('Composer overflow containment, non-scrolling focus, and Suggest event clear-before-focus', () => {
+  it('enforces shell clip, composer flex-shrinking, desktop tray overflow-y auto, and short-landscape textarea bounds in styles.css', () => {
+    const suite = ComposerContainmentSuite;
+    const stylesCss = fs.readFileSync(suite.StylesCssPath, suite.Encoding);
+    const rules = parseCssRules(stylesCss);
+
+    const appShellRule = rules.find(
+      (rule) => rule.selector === suite.Css.AppShell && rule.atRules.length === suite.Zero,
+    );
+    assert.notEqual(appShellRule, undefined);
+    const appHiddenIdx = appShellRule.body.indexOf(suite.Css.OverflowHidden);
+    const appClipIdx = appShellRule.body.indexOf(suite.Css.OverflowClip);
+    assert.ok(appHiddenIdx > suite.NotFound);
+    assert.ok(appClipIdx > appHiddenIdx);
+
+    const storyPaneRule = rules.find(
+      (rule) => rule.selector === suite.Css.StoryPane && rule.atRules.length === suite.Zero,
+    );
+    assert.notEqual(storyPaneRule, undefined);
+    assert.equal(storyPaneRule.body.includes(suite.Css.OverflowHidden), false);
+    assert.equal(storyPaneRule.body.includes(suite.Css.OverflowClip), false);
+
+    const chatStageRule = rules.find(
+      (rule) => rule.selector === suite.Css.ChatStage && rule.atRules.length === suite.Zero,
+    );
+    assert.notEqual(chatStageRule, undefined);
+    assert.equal(chatStageRule.body.includes(suite.Css.FlexGrowOneShrinkOneZero), true);
+    assert.equal(chatStageRule.body.includes(suite.Css.MinHeightZero), true);
+
+    const composerBarRule = rules.find(
+      (rule) => rule.selector === suite.Css.ComposerBar && rule.atRules.length === suite.Zero,
+    );
+    assert.notEqual(composerBarRule, undefined);
+    assert.equal(composerBarRule.body.includes(suite.Css.PositionRelative), true);
+    assert.equal(composerBarRule.body.includes(suite.Css.FlexGrowZeroShrinkOneAuto), true);
+    assert.equal(composerBarRule.body.includes(suite.Css.MinHeightZero), true);
+    assert.equal(composerBarRule.body.includes(suite.Css.OverflowHidden), false);
+    assert.equal(composerBarRule.body.includes(suite.Css.OverflowClip), false);
+    assert.equal(composerBarRule.body.includes(suite.Css.OverflowAuto), false);
+    assert.equal(composerBarRule.body.includes(suite.Css.OverflowYAuto), false);
+
+    const scrollBodyRule = rules.find(
+      (rule) => rule.selector === suite.Css.ComposerBarScroll && rule.atRules.length === suite.Zero,
+    );
+    assert.notEqual(scrollBodyRule, undefined);
+    assert.equal(scrollBodyRule.body.includes(suite.Css.FlexGrowZeroShrinkOneAuto), true);
+    assert.equal(scrollBodyRule.body.includes(suite.Css.MinHeightZero), true);
+    assert.equal(scrollBodyRule.body.includes(suite.Css.OverflowYAuto), true);
+
+    const desktopScrollBodyRule = rules.find(
+      (rule) =>
+        rule.selector === suite.Css.ComposerBarScroll &&
+        rule.atRules.includes(suite.Css.MediaDesktop),
+    );
+    assert.notEqual(desktopScrollBodyRule, undefined);
+    assert.equal(desktopScrollBodyRule.body.includes(suite.Css.PaddingDesktop), true);
+
+    const directChildrenRule = rules.find(
+      (rule) => rule.selector === suite.Css.ComposerBarScrollChildren && rule.atRules.length === suite.Zero,
+    );
+    assert.notEqual(directChildrenRule, undefined);
+    assert.equal(directChildrenRule.body.includes(suite.Css.FlexGrowZeroShrinkZeroAuto), true);
+
+    for (const panelSelector of [
+      suite.Css.ComposerReplyOptions,
+      suite.Css.ComposerPreview,
+    ]) {
+      const panelRule = rules.find(
+        (rule) => rule.selector === panelSelector && rule.atRules.length === suite.Zero,
+      );
+      assert.notEqual(panelRule, undefined);
+      assert.equal(panelRule.body.includes(suite.Css.FlexGrowZeroShrinkOneAuto), true);
+      assert.equal(panelRule.body.includes(suite.Css.MinHeightZero), true);
+    }
+
+    const previewLoadedRule = rules.find(
+      (rule) => rule.selector === suite.Css.ComposerPreviewLoaded && rule.atRules.length === suite.Zero,
+    );
+    assert.notEqual(previewLoadedRule, undefined);
+    assert.equal(previewLoadedRule.body.includes(suite.Css.MinHeightPreviewLoaded), true);
+
+    const flashbackPanelRule = rules.find(
+      (rule) => rule.selector === suite.Css.ComposerFlashbackPanel && rule.atRules.length === suite.Zero,
+    );
+    assert.notEqual(flashbackPanelRule, undefined);
+    assert.equal(flashbackPanelRule.body.includes(suite.Css.FlexGrowZeroShrinkOneAuto), true);
+    assert.equal(flashbackPanelRule.body.includes(suite.Css.MinHeightFlashbackPanel), true);
+
+    const replyOptionsRule = rules.find(
+      (rule) => rule.selector === suite.Css.ComposerReplyOptions && rule.atRules.length === suite.Zero,
+    );
+    assert.equal(replyOptionsRule.body.includes(suite.Css.OverflowYAuto), true);
+
+    const replyOptionsLoadedRule = rules.find(
+      (rule) => rule.selector === suite.Css.ComposerReplyOptionsLoaded && rule.atRules.length === suite.Zero,
+    );
+    assert.notEqual(replyOptionsLoadedRule, undefined);
+    assert.equal(replyOptionsLoadedRule.body.includes(suite.Css.MinHeightReplyOptionsLoaded), true);
+
+    const replyHeaderRule = rules.find(
+      (rule) => rule.selector === suite.Css.ComposerReplyOptionsHeader && rule.atRules.length === suite.Zero,
+    );
+    assert.notEqual(replyHeaderRule, undefined);
+    assert.equal(replyHeaderRule.body.includes(suite.Css.FlexGrowZeroShrinkZeroAuto), true);
+
+    const discussListRule = rules.find(
+      (rule) => rule.selector === suite.Css.ComposerDiscussList && rule.atRules.length === suite.Zero,
+    );
+    assert.notEqual(discussListRule, undefined);
+    assert.equal(discussListRule.body.includes(suite.Css.FlexGrowOneShrinkOneAuto), true);
+    assert.equal(discussListRule.body.includes(suite.Css.MinHeightDiscussList), true);
+
+    const discussInputRowRule = rules.find(
+      (rule) => rule.selector === suite.Css.ComposerDiscussInputRow && rule.atRules.length === suite.Zero,
+    );
+    assert.notEqual(discussInputRowRule, undefined);
+    assert.equal(discussInputRowRule.body.includes(suite.Css.FlexGrowZeroShrinkZeroAuto), true);
+
+    const suggestionsRule = rules.find(
+      (rule) => rule.selector === suite.Css.ComposerSuggestions && rule.atRules.length === suite.Zero,
+    );
+    assert.notEqual(suggestionsRule, undefined);
+    assert.equal(suggestionsRule.body.includes(suite.Css.ZIndexSuggestions), true);
+
+    const desktopPanelRule = rules.find(
+      (rule) =>
+        rule.selector === suite.Css.DesktopPanelsGroup &&
+        rule.atRules.includes(suite.Css.MediaDesktop),
+    );
+    assert.notEqual(desktopPanelRule, undefined);
+    assert.equal(desktopPanelRule.body.includes(suite.Css.OverflowYAuto), true);
+    assert.equal(desktopPanelRule.body.includes(suite.Css.OverflowYVisible), false);
+
+    const desktopTallChatRule = rules.find(
+      (rule) =>
+        rule.selector === suite.Css.ChatStage &&
+        rule.atRules.includes(suite.Css.MediaDesktopTall),
+    );
+    assert.notEqual(desktopTallChatRule, undefined);
+    assert.equal(desktopTallChatRule.body.includes(suite.Css.MinHeightChatStageDesktop), true);
+
+    const desktopTextareaIdx = rules.findIndex(
+      (rule) =>
+        rule.selector === suite.Css.TextareaRuleGroup &&
+        rule.atRules.includes(suite.Css.MediaDesktop),
+    );
+    const shortTextareaIdx = rules.findIndex(
+      (rule) =>
+        rule.selector === suite.Css.TextareaRuleGroup &&
+        rule.atRules.includes(suite.Css.MediaDesktopShort),
+    );
+    assert.ok(desktopTextareaIdx > suite.NotFound);
+    assert.ok(shortTextareaIdx > suite.NotFound);
+    assert.equal(rules[shortTextareaIdx].body.includes(suite.Css.MinHeightShortLandscapeTextarea), true);
+    assert.equal(rules[shortTextareaIdx].body.includes(suite.Css.MaxHeightShortLandscapeTextarea), true);
+    assert.ok(shortTextareaIdx > desktopTextareaIdx);
+  });
+
+  it('keeps FakeElement.focus backward-compatible and skips lastFocusOptions when disabled or disconnected', () => {
+    const suite = ComposerContainmentSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const disconnectedEl = documentRef.createElement(suite.Tag.Div);
+    disconnectedEl.focus(suite.Sample.TestFocusOption);
+    assert.equal(disconnectedEl.lastFocusOptions, undefined);
+    assert.equal(documentRef.activeElement, documentRef.body);
+
+    const connectedEl = documentRef.createElement(suite.Tag.Div);
+    documentRef.body.append(connectedEl);
+    connectedEl.disabled = true;
+    connectedEl.focus(suite.Sample.TestFocusOption);
+    assert.equal(connectedEl.lastFocusOptions, undefined);
+    assert.equal(documentRef.activeElement, documentRef.body);
+
+    connectedEl.disabled = false;
+    connectedEl.focus();
+    assert.equal(connectedEl.lastFocusOptions, undefined);
+    assert.equal(documentRef.activeElement, connectedEl);
+
+    connectedEl.focus(suite.Sample.TestFocusOption);
+    assert.deepEqual(connectedEl.lastFocusOptions, suite.Sample.TestFocusOption);
+  });
+
+  it('passes preventScroll: true at ComposerBar focus sites and keeps Talk it over open on Use', async (testContext) => {
+    const suite = ComposerContainmentSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const composerEl = shell.querySelector(suite.Selector.ComposerBar);
+
+    const composer = new ComposerBar({
+      container: composerEl,
+      documentRef,
+      onSend: () => {},
+      onStop: () => {},
+      onStartFlashback: async () => ({}),
+      onSuggestReplies: async () => ({
+        options: [{ label: suite.Sample.ReplyOptionLabel, text: suite.Sample.ReplyOptionText }],
+      }),
+      onDiscuss: async () => ({
+        say: suite.Sample.DiscussSay,
+        draft: suite.Sample.MultiParaDraft,
+      }),
+    });
+    testContext.after(() => {
+      composer.destroy();
+    });
+
+    composer.setCampaignActive(true);
+    composer.setCastSuggestions([suite.Sample.CastSuggestion]);
+
+    const oocButton = findButton(composerEl, suite.Label.OocToggle);
+    const oocInput = composerEl.querySelector(suite.Selector.OocInput);
+    await oocButton.dispatchEvent(suite.Event.Click);
+    assert.equal(documentRef.activeElement, oocInput);
+    assert.equal(oocInput.lastFocusOptions?.preventScroll, true);
+
+    const discussButton = composerEl.querySelector(suite.Selector.DiscussBtn);
+    const discussPanel = composerEl.querySelector(suite.Selector.DiscussPanel);
+    const discussInput = composerEl.querySelector(suite.Selector.DiscussInput);
+    await discussButton.dispatchEvent(suite.Event.Click);
+    assert.equal(discussPanel.classList.contains(suite.Class.Hidden), false);
+    assert.equal(documentRef.activeElement, discussInput);
+    assert.equal(discussInput.lastFocusOptions?.preventScroll, true);
+
+    discussInput.lastFocusOptions = undefined;
+    discussInput.value = suite.Sample.DiscussQuestion;
+    await discussInput.dispatchEvent(suite.Event.Input);
+    await composerEl.querySelector(suite.Selector.DiscussAskBtn).dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => composerEl.querySelector(suite.Selector.DiscussUseFirst) !== null);
+    assert.equal(documentRef.activeElement, discussInput);
+    assert.equal(discussInput.lastFocusOptions?.preventScroll, true);
+
+    const textarea = composerEl.querySelector(suite.Selector.TextInput);
+    const textareaWrap = composerEl.querySelector(suite.Class.TextareaWrap);
+    await composerEl.querySelector(suite.Selector.DiscussUseFirst).dispatchEvent(suite.Event.Click);
+    assert.equal(discussPanel.classList.contains(suite.Class.Hidden), false);
+    assert.equal(textarea.value, suite.Sample.MultiParaDraft);
+    assert.equal(textareaWrap.getAttribute(suite.Attr.DataReplicatedValue), suite.Sample.MultiParaDraft);
+    assert.equal(textarea.selectionStart, suite.Sample.MultiParaDraft.length);
+    assert.equal(textarea.selectionEnd, suite.Sample.MultiParaDraft.length);
+    assert.equal(documentRef.activeElement, textarea);
+    assert.equal(textarea.lastFocusOptions?.preventScroll, true);
+
+    await composerEl.querySelector(suite.Selector.DiscussDismissBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(discussPanel.classList.contains(suite.Class.Hidden), true);
+    assert.equal(documentRef.activeElement, discussButton);
+    assert.equal(discussButton.lastFocusOptions?.preventScroll, true);
+
+    textarea.lastFocusOptions = undefined;
+    textarea.value = suite.Sample.AtDraft;
+    textarea.selectionStart = suite.Sample.AtDraft.length;
+    textarea.selectionEnd = suite.Sample.AtDraft.length;
+    await textarea.dispatchEvent(suite.Event.Input);
+    const chipButton = composerEl.querySelector(suite.Class.SuggestionChip);
+    assert.notEqual(chipButton, null);
+    await chipButton.dispatchEvent(suite.Event.Click);
+    assert.equal(textarea.value, suite.Sample.ExpectedChipDraft);
+    assert.equal(documentRef.activeElement, textarea);
+    assert.equal(textarea.lastFocusOptions?.preventScroll, true);
+
+    const suggestRepliesBtn = composerEl.querySelector(suite.Selector.SuggestRepliesBtn);
+    await suggestRepliesBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(
+      () => !composerEl.querySelector(suite.Selector.ReplyOptions).classList.contains(suite.Class.Hidden),
+    );
+    textarea.lastFocusOptions = undefined;
+    await composerEl.querySelector(suite.Selector.ReplyOptionUseFirst).dispatchEvent(suite.Event.Click);
+    assert.equal(composerEl.querySelector(suite.Selector.ReplyOptions).classList.contains(suite.Class.Hidden), true);
+    assert.equal(textarea.value, suite.Sample.ReplyOptionText);
+    assert.equal(documentRef.activeElement, textarea);
+    assert.equal(textarea.lastFocusOptions?.preventScroll, true);
+
+    await composerEl.querySelector(suite.Selector.FlashbackToggle).dispatchEvent(suite.Event.Click);
+    const flashbackPanel = composerEl.querySelector(suite.Selector.FlashbackPanel);
+    const flashbackForm = flashbackPanel.querySelector(suite.Tag.Form);
+    assert.notEqual(flashbackForm, null);
+    await flashbackForm.dispatchEvent(suite.Event.Submit);
+    const flashbackLocationInput = composerEl.querySelector(suite.Selector.FlashbackLocation);
+    assert.notEqual(flashbackLocationInput, null);
+    assert.equal(documentRef.activeElement, flashbackLocationInput);
+    assert.equal(flashbackLocationInput.lastFocusOptions?.preventScroll, true);
+  });
+
+  it('hides Suggest event tray before focusing textarea on Use and passes preventScroll: true', async (testContext) => {
+    const suite = ComposerContainmentSuite;
+    const { documentRef, createRootShell } = createFakeDomEnvironment();
+    const shell = createRootShell();
+    const composerEl = shell.querySelector(suite.Selector.ComposerBar);
+
+    const composer = new ComposerBar({
+      container: composerEl,
+      documentRef,
+      onSend: () => {},
+      onStop: () => {},
+      onSuggestEvent: async () => suite.Sample.EventSuggestion,
+    });
+    testContext.after(() => {
+      composer.destroy();
+    });
+
+    composer.setCampaignActive(true);
+    const suggestEventBtn = composerEl.querySelector(suite.Selector.SuggestEventBtn);
+    const eventTrayEl = composerEl.querySelector(suite.Selector.EventSuggestion);
+    const textarea = composerEl.querySelector(suite.Selector.TextInput);
+
+    await suggestEventBtn.dispatchEvent(suite.Event.Click);
+    await waitForUiSyncCondition(() => !eventTrayEl.classList.contains(suite.Class.Hidden));
+
+    const focusSpyCalls = [];
+    const originalFocus = textarea.focus.bind(textarea);
+    textarea.focus = (focusOptions = undefined) => {
+      focusSpyCalls.push({
+        trayHiddenAtFocus: eventTrayEl.classList.contains(suite.Class.Hidden),
+        focusOptions,
+      });
+      originalFocus(focusOptions);
+    };
+
+    await composerEl.querySelector(suite.Selector.EventUseBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(focusSpyCalls.length, suite.One);
+    assert.equal(focusSpyCalls[suite.Zero].trayHiddenAtFocus, true);
+    assert.equal(focusSpyCalls[suite.Zero].focusOptions?.preventScroll, true);
+    assert.equal(textarea.value, suite.Sample.EventSuggestion.text);
   });
 });

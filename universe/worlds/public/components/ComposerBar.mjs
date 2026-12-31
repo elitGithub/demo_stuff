@@ -72,6 +72,7 @@ export class ComposerBar {
   });
 
   static #Class = Object.freeze({
+    ScrollBody: 'composer-bar-scroll',
     PhaseBanner: 'phase-banner',
     InlineAlert: 'inline-alert',
     MetaRow: 'composer-meta-row',
@@ -352,6 +353,8 @@ export class ComposerBar {
     One: 1,
   });
 
+  static #FocusOptions = Object.freeze({ preventScroll: true });
+
   #container;
   #documentRef;
   #onSend;
@@ -583,8 +586,8 @@ export class ComposerBar {
       );
       this.#collapseMobileTools();
       this.#updateControls();
-      if (this.#oocExpanded && typeof this.#oocInput.focus === 'function') {
-        this.#oocInput.focus();
+      if (this.#oocExpanded) {
+        this.#focusElement(this.#oocInput);
       }
     });
 
@@ -818,9 +821,7 @@ export class ComposerBar {
         this.#discussOpen = true;
         this.#updateControls();
       }
-      if (typeof this.#discussInput.focus === ComposerBar.#OptionValidation.FunctionType) {
-        this.#discussInput.focus();
-      }
+      this.#focusElement(this.#discussInput);
     });
 
     this.#remindButton = this.#documentRef.createElement(ComposerBar.#Tag.Button);
@@ -1112,7 +1113,9 @@ export class ComposerBar {
     this.#previewEl.className = `${ComposerBar.#Class.Preview} ${ComposerBar.#Class.IsHidden}`;
     this.#previewEl.setAttribute(ComposerBar.#Attr.AriaLive, ComposerBar.#Attr.Polite);
 
-    this.#container.replaceChildren(
+    const scrollBody = this.#documentRef.createElement(ComposerBar.#Tag.Div);
+    scrollBody.className = ComposerBar.#Class.ScrollBody;
+    scrollBody.append(
       this.#phaseBanner,
       this.#alertBox,
       metaRow,
@@ -1121,10 +1124,14 @@ export class ComposerBar {
       this.#replyOptionsEl,
       this.#eventSuggestionEl,
       this.#discussPanelEl,
-      this.#suggestionsEl,
       this.#flashbackCueEl,
       controlsRow,
       this.#previewEl,
+    );
+
+    this.#container.replaceChildren(
+      this.#suggestionsEl,
+      scrollBody,
     );
 
     this.#renderFlashbackCue();
@@ -1485,9 +1492,7 @@ export class ComposerBar {
     AutoGrowTextarea.sync(this.#textareaWrap, this.#textarea);
     this.#textarea.selectionStart = nextText.length;
     this.#textarea.selectionEnd = nextText.length;
-    if (typeof this.#textarea.focus === 'function') {
-      this.#textarea.focus();
-    }
+    this.#focusElement(this.#textarea);
     this.#syncSuggestions();
     this.clearPreview();
     this.#updateControls();
@@ -1620,12 +1625,20 @@ export class ComposerBar {
       !this.#toolsToggleButton.disabled
         ? this.#toolsToggleButton
         : triggerButton;
+    this.#focusElement(focusTarget);
+  }
+
+  /**
+   * @param {HTMLElement | null | undefined} element
+   * @returns {void}
+   */
+  #focusElement(element) {
     if (
-      focusTarget !== undefined &&
-      focusTarget !== null &&
-      typeof focusTarget.focus === ComposerBar.#OptionValidation.FunctionType
+      element !== undefined &&
+      element !== null &&
+      typeof element.focus === ComposerBar.#OptionValidation.FunctionType
     ) {
-      focusTarget.focus();
+      element.focus(ComposerBar.#FocusOptions);
     }
   }
 
@@ -1750,9 +1763,7 @@ export class ComposerBar {
         const caretAfter = activeTrigger.atIndex + entry.prefix.length;
         this.#textarea.selectionStart = caretAfter;
         this.#textarea.selectionEnd = caretAfter;
-        if (typeof this.#textarea.focus === 'function') {
-          this.#textarea.focus();
-        }
+        this.#focusElement(this.#textarea);
         this.#syncSuggestions();
         this.clearPreview();
       });
@@ -2033,8 +2044,8 @@ export class ComposerBar {
           this.#discussListEl.scrollTop = this.#discussListEl.scrollHeight;
         }
         this.#updateControls();
-        if (succeeded && typeof this.#discussInput.focus === ComposerBar.#OptionValidation.FunctionType) {
-          this.#discussInput.focus();
+        if (succeeded) {
+          this.#focusElement(this.#discussInput);
         }
       }
     }
@@ -2487,8 +2498,8 @@ export class ComposerBar {
       if (this.#isInputBlocked()) {
         return;
       }
-      this.setDraftText(suggestion.text);
       this.clearEventSuggestion();
+      this.setDraftText(suggestion.text);
     });
 
     footerEl.append(useBtn);
@@ -3059,9 +3070,7 @@ export class ComposerBar {
 
     if (focusElementId.length > ComposerBar.#Numbers.Zero) {
       const targetFocus = this.#flashbackPanelEl.querySelector(`${ComposerBar.#Selector.IdPrefix}${focusElementId}`);
-      if (targetFocus !== null && typeof targetFocus.focus === 'function') {
-        targetFocus.focus({ preventScroll: true });
-      }
+      this.#focusElement(targetFocus);
     }
   }
 

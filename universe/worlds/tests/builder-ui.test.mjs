@@ -12,6 +12,7 @@ import { BuilderView } from '../public/components/BuilderView.mjs';
 import { BuilderWorldSection } from '../public/components/BuilderWorldSection.mjs';
 import { CharacterEditorView } from '../public/components/CharacterEditorView.mjs';
 import { ConfirmModal } from '../public/components/ConfirmModal.mjs';
+import { ProseDialOptions } from '../public/components/ProseDialOptions.mjs';
 import { TimeOfDayOptions } from '../public/components/TimeOfDayOptions.mjs';
 import { RuleDefaults } from '../src/store/RuleDefaults.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
@@ -6475,5 +6476,157 @@ describe('Task 3: World direction in BuilderDraftState and BuilderScenarioSectio
       `${Array.from(suite.ValidDirection).length}${suite.MaxCounterSuffix}`,
     );
     assert.equal(mutatedCount, suite.One);
+  });
+
+  it('BuilderScenarioSection renders collapsible Prose dials with presets, BuilderView auto-expands on validation failure, and wizard launch forwards all 8 dials', async () => {
+    const suite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Title: 'Moonlit Spire',
+      AllDefault: 'All default',
+      FiveActive: '5 active',
+      SixActive: '6 active',
+      CustomFocus: 'Uncover the harbor informant',
+      InvalidFocus: 'Bad <focus>',
+      CustomAvoid: 'orbs, suddenly',
+      WizardCampaignId: 'camp-wiz-dials',
+      AriaInvalid: 'aria-invalid',
+      TrueStr: 'true',
+      OptionTag: 'option',
+      Selector: Object.freeze({
+        ProseDialsSection: `#${BuilderDraftState.FieldIds.ProseDialsSection}`,
+        ProseDialsBadge: '#builder-prose-dials-badge',
+        NoirPresetBtn: '#builder-prose-preset-sparse_noir',
+        ResetDialsBtn: '#builder-prose-reset-dials-btn',
+        DensitySelect: `#${BuilderDraftState.FieldIds.ScenarioProseDensity}`,
+        RegisterSelect: `#${BuilderDraftState.FieldIds.ScenarioVocabularyRegister}`,
+        ShowTellSelect: `#${BuilderDraftState.FieldIds.ScenarioShowTell}`,
+        PovTightnessSelect: `#${BuilderDraftState.FieldIds.ScenarioPovTightness}`,
+        SessionFocusInput: `#${BuilderDraftState.FieldIds.ScenarioSessionFocus}`,
+        AvoidWordsInput: `#${BuilderDraftState.FieldIds.ScenarioAvoidWords}`,
+      }),
+    });
+
+    const emptyDraft = BuilderDraftState.createEmptyDraft();
+    assert.deepEqual(
+      {
+        styleAnchor: emptyDraft.scenario.styleAnchor,
+        proseDensity: emptyDraft.scenario.proseDensity,
+        vocabularyRegister: emptyDraft.scenario.vocabularyRegister,
+        showTell: emptyDraft.scenario.showTell,
+        povTightness: emptyDraft.scenario.povTightness,
+        genreFlavor: emptyDraft.scenario.genreFlavor,
+        avoidWords: emptyDraft.scenario.avoidWords,
+        sessionFocus: emptyDraft.scenario.sessionFocus,
+      },
+      ProseDialOptions.defaultDialValues(),
+    );
+
+    const invalidDraft = BuilderDraftState.normalizeDraft({
+      scenario: {
+        title: suite.Title,
+        sessionFocus: suite.InvalidFocus,
+      },
+    });
+    const invalidValidation = BuilderDraftState.validateFullDraft(invalidDraft);
+    assert.equal(invalidValidation.valid, false);
+    const dialErr = invalidValidation.errors.find(
+      (err) => err.fieldId === BuilderDraftState.FieldIds.ScenarioSessionFocus,
+    );
+    assert.notEqual(dialErr, undefined);
+    assert.equal(dialErr.expandProseDialsSection, true);
+
+    const { documentRef, createShellRoot } = createFakeDom();
+    const root = createShellRoot();
+    const container = root.querySelector(Fixtures.Selector.BuilderView);
+    const modalRoot = root.querySelector(Fixtures.Selector.ModalRoot);
+    const confirmModal = new ConfirmModal({ modalRoot, documentRef });
+    const wizardPayloads = [];
+
+    const view = new BuilderView({
+      container,
+      documentRef,
+      storage: null,
+      api: {
+        listBuilderDrafts: async () => ({ items: [], total: Fixtures.Zero, nextCursor: null }),
+        createBuilderDraft: async (payload) => ({ draft: { id: Fixtures.DraftIdOne, ...payload } }),
+        updateBuilderDraft: async (id, payload) => ({ draft: { id, ...payload } }),
+        createCampaignFromWizard: async (payload) => {
+          wizardPayloads.push(payload);
+          return { campaign: { id: suite.WizardCampaignId, title: payload.title } };
+        },
+      },
+      confirmModal,
+      onCampaignCreated: async () => {},
+      autoSaveDebounceMs: Fixtures.TimeoutMs,
+    });
+
+    try {
+      await view.open();
+      const titleInput = container.querySelector(Fixtures.Selector.ScenarioTitle);
+      titleInput.value = suite.Title;
+      titleInput.dispatchEvent({ type: Fixtures.InputEvent, target: titleInput });
+
+      const dialsSectionBefore = container.querySelector(suite.Selector.ProseDialsSection);
+      assert.equal(dialsSectionBefore.open, false);
+      assert.equal(container.querySelector(suite.Selector.ProseDialsBadge).textContent, suite.AllDefault);
+
+      const densityOptions = container.querySelector(suite.Selector.DensitySelect).querySelectorAll(suite.OptionTag);
+      assert.deepEqual(
+        densityOptions.map((opt) => opt.value),
+        ProseDialOptions.DensityOptions.map((opt) => opt.value),
+      );
+
+      const focusInputBefore = container.querySelector(suite.Selector.SessionFocusInput);
+      focusInputBefore.value = suite.InvalidFocus;
+      focusInputBefore.dispatchEvent({ type: Fixtures.InputEvent, target: focusInputBefore });
+
+      container.querySelector(Fixtures.Selector.SectionOpeningBtn).click();
+      container.querySelector(Fixtures.Selector.CreateCampaignBtn).click();
+
+      const dialsSectionAfter = container.querySelector(suite.Selector.ProseDialsSection);
+      assert.equal(dialsSectionAfter.open, true);
+      const focusedInput = container.querySelector(suite.Selector.SessionFocusInput);
+      assert.equal(focusedInput.getAttribute(suite.AriaInvalid), suite.TrueStr);
+      assert.equal(documentRef.activeElement, focusedInput);
+      assert.equal(wizardPayloads.length, suite.Zero);
+
+      container.querySelector(suite.Selector.NoirPresetBtn).click();
+      assert.equal(container.querySelector(suite.Selector.DensitySelect).value, ProseDialOptions.Density.Sparse);
+      assert.equal(container.querySelector(suite.Selector.RegisterSelect).value, ProseDialOptions.Register.Hardboiled);
+      assert.equal(container.querySelector(suite.Selector.ShowTellSelect).value, ProseDialOptions.ShowTell.StrictShow);
+      assert.equal(container.querySelector(suite.Selector.PovTightnessSelect).value, ProseDialOptions.PovTightness.Tight);
+
+      const repairedFocus = container.querySelector(suite.Selector.SessionFocusInput);
+      repairedFocus.value = suite.CustomFocus;
+      repairedFocus.dispatchEvent({ type: Fixtures.InputEvent, target: repairedFocus });
+      assert.equal(container.querySelector(suite.Selector.ProseDialsBadge).textContent, suite.SixActive);
+
+      container.querySelector(suite.Selector.ResetDialsBtn).click();
+      assert.equal(container.querySelector(suite.Selector.DensitySelect).value, ProseDialOptions.Density.Unset);
+      assert.equal(container.querySelector(suite.Selector.ProseDialsBadge).textContent, suite.AllDefault);
+
+      container.querySelector(suite.Selector.NoirPresetBtn).click();
+      assert.equal(container.querySelector(suite.Selector.ProseDialsBadge).textContent, suite.FiveActive);
+      const avoidInput = container.querySelector(suite.Selector.AvoidWordsInput);
+      avoidInput.value = suite.CustomAvoid;
+      avoidInput.dispatchEvent({ type: Fixtures.InputEvent, target: avoidInput });
+
+      container.querySelector(Fixtures.Selector.SectionOpeningBtn).click();
+      container.querySelector(Fixtures.Selector.CreateCampaignBtn).click();
+      await waitUntil(() => wizardPayloads.length === suite.One);
+
+      const launched = wizardPayloads[suite.Zero];
+      assert.equal(launched.proseDensity, ProseDialOptions.Density.Sparse);
+      assert.equal(launched.vocabularyRegister, ProseDialOptions.Register.Hardboiled);
+      assert.equal(launched.showTell, ProseDialOptions.ShowTell.StrictShow);
+      assert.equal(launched.povTightness, ProseDialOptions.PovTightness.Tight);
+      assert.equal(launched.avoidWords, suite.CustomAvoid);
+      assert.equal(launched.styleAnchor, Fixtures.Empty);
+      assert.equal(launched.sessionFocus, Fixtures.Empty);
+      assert.ok(launched.genreFlavor.length > suite.Zero);
+    } finally {
+      view.destroy();
+    }
   });
 });

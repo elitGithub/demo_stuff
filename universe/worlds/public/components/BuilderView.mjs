@@ -20,6 +20,7 @@ export class BuilderView {
     StatusDotPrefix: 'builder-status-dot is-',
     SectionBtnPrefix: 'builder-section-btn-',
     TableSectionId: 'builder-table-section',
+    ProseDialsSectionId: BuilderScenarioSection.Settings.Ids.ProseDialsSection,
     ModelsCadenceSectionId: BuilderScenarioSection.Settings.Ids.ModelsCadenceSection,
     ValueType: Object.freeze({
       Object: 'object',
@@ -1500,8 +1501,12 @@ export class BuilderView {
               const shouldExpandCadence =
                 firstError.expandCadenceSection === true ||
                 firstError.fieldId.startsWith(BuilderDraftState.FieldIds.CadencePrefix);
+              const shouldExpandProseDials = firstError.expandProseDialsSection === true;
               if (shouldExpandCadence) {
                 this.#scenarioSection.expandModelsCadence();
+              }
+              if (shouldExpandProseDials) {
+                this.#scenarioSection.expandProseDials();
               }
               if (firstError.expandTableSection === true) {
                 this.#worldSection.expandTableSection?.();
@@ -1518,6 +1523,12 @@ export class BuilderView {
                 const cadenceSection = this.#container.querySelector(`#${cfg.ModelsCadenceSectionId}`);
                 if (cadenceSection !== null) {
                   cadenceSection.open = true;
+                }
+              }
+              if (shouldExpandProseDials) {
+                const proseDialsSection = this.#container.querySelector(`#${cfg.ProseDialsSectionId}`);
+                if (proseDialsSection !== null) {
+                  proseDialsSection.open = true;
                 }
               }
               const targetField = this.#container.querySelector(`#${focusFieldId}`);

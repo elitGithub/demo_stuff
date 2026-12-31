@@ -2787,6 +2787,7 @@ textarea.field-control {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  min-width: 0;
 }
 
 .field-label {
@@ -3300,6 +3301,286 @@ textarea.field-control {
   min-height: 76px;
   font-size: 0.875rem;
   line-height: 1.45;
+}
+
+.scene-style-profile-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.style-pill-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.preset-pill-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.style-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 36px;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-surface-elevated);
+  color: var(--text-primary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.style-pill:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.style-pill:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.style-pill.is-active {
+  font-weight: 700;
+  box-shadow: 0 0 0 2px var(--border-accent);
+}
+
+.style-pill:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.style-pill-label {
+  line-height: 1.2;
+}
+
+.style-pill-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background-color: currentColor;
+  flex-shrink: 0;
+}
+
+.style-profile-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.style-pill--slate {
+  background-color: var(--avatar-slate-bg);
+  color: var(--avatar-slate-fg);
+  border-color: var(--avatar-slate-border);
+}
+
+.style-pill--slate.is-active {
+  box-shadow: 0 0 0 2px var(--avatar-slate-border);
+}
+
+.style-pill--rose {
+  background-color: var(--avatar-rose-bg);
+  color: var(--avatar-rose-fg);
+  border-color: var(--avatar-rose-border);
+}
+
+.style-pill--rose.is-active {
+  box-shadow: 0 0 0 2px var(--avatar-rose-border);
+}
+
+.style-pill--coral {
+  background-color: var(--avatar-coral-bg);
+  color: var(--avatar-coral-fg);
+  border-color: var(--avatar-coral-border);
+}
+
+.style-pill--coral.is-active {
+  box-shadow: 0 0 0 2px var(--avatar-coral-border);
+}
+
+.style-pill--amber {
+  background-color: var(--avatar-amber-bg);
+  color: var(--avatar-amber-fg);
+  border-color: var(--avatar-amber-border);
+}
+
+.style-pill--amber.is-active {
+  box-shadow: 0 0 0 2px var(--avatar-amber-border);
+}
+
+.style-pill--plum {
+  background-color: var(--avatar-plum-bg);
+  color: var(--avatar-plum-fg);
+  border-color: var(--avatar-plum-border);
+}
+
+.style-pill--plum.is-active {
+  box-shadow: 0 0 0 2px var(--avatar-plum-border);
+}
+
+.style-pill--teal {
+  background-color: var(--avatar-teal-bg);
+  color: var(--avatar-teal-fg);
+  border-color: var(--avatar-teal-border);
+}
+
+.style-pill--teal.is-active {
+  box-shadow: 0 0 0 2px var(--avatar-teal-border);
+}
+
+.style-pill--sage {
+  background-color: var(--avatar-sage-bg);
+  color: var(--avatar-sage-fg);
+  border-color: var(--avatar-sage-border);
+}
+
+.style-pill--sage.is-active {
+  box-shadow: 0 0 0 2px var(--avatar-sage-border);
+}
+
+.style-pill--indigo {
+  background-color: var(--avatar-indigo-bg);
+  color: var(--avatar-indigo-fg);
+  border-color: var(--avatar-indigo-border);
+}
+
+.style-pill--indigo.is-active {
+  box-shadow: 0 0 0 2px var(--avatar-indigo-border);
+}
+
+.style-profile-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  border-left: 4px solid var(--border-strong);
+  background-color: var(--bg-surface-elevated);
+}
+
+.style-profile-card--slate {
+  border-left-color: var(--avatar-slate-border);
+}
+
+.style-profile-card--rose {
+  border-left-color: var(--avatar-rose-border);
+}
+
+.style-profile-card--coral {
+  border-left-color: var(--avatar-coral-border);
+}
+
+.style-profile-card--amber {
+  border-left-color: var(--avatar-amber-border);
+}
+
+.style-profile-card--plum {
+  border-left-color: var(--avatar-plum-border);
+}
+
+.style-profile-card--teal {
+  border-left-color: var(--avatar-teal-border);
+}
+
+.style-profile-card--sage {
+  border-left-color: var(--avatar-sage-border);
+}
+
+.style-profile-card--indigo {
+  border-left-color: var(--avatar-indigo-border);
+}
+
+.style-profile-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.style-profile-status {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.prose-card-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.prose-dials-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.prose-section-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+}
+
+.prose-section-card--dials {
+  border-left: 4px solid var(--avatar-indigo-border);
+  background-color: var(--bg-surface-elevated);
+}
+
+.prose-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.prose-dials-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.prose-dials-badge.is-active {
+  background-color: var(--avatar-teal-bg);
+  color: var(--avatar-teal-fg);
+  border-color: var(--avatar-teal-border);
+}
+
+.inspector-prose-dials-card {
+  border-left: 4px solid var(--avatar-teal-border);
+  background-color: var(--bg-surface-elevated);
+  border-radius: var(--radius-md);
+}
+
+.builder-prose-dials-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
 .preset-chip-row {
@@ -5972,6 +6253,10 @@ textarea.field-control {
   }
 
   .builder-draft-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .prose-dials-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 

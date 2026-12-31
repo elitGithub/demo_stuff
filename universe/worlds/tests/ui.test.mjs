@@ -12,6 +12,8 @@ import { AvatarEditorModal } from '../public/components/AvatarEditorModal.mjs';
 import { AvatarPromptBuilder } from '../public/components/AvatarPromptBuilder.mjs';
 import { BeatTextFormatter } from '../public/components/BeatTextFormatter.mjs';
 import { BrainTab } from '../public/components/BrainTab.mjs';
+import { BuilderDraftState } from '../public/components/BuilderDraftState.mjs';
+import { BuilderScenarioSection } from '../public/components/BuilderScenarioSection.mjs';
 import { CampaignEditorView } from '../public/components/CampaignEditorView.mjs';
 import { CampaignIcon } from '../public/components/CampaignIcon.mjs';
 import { CharacterCardSchema } from '../public/components/CharacterCardSchema.mjs';
@@ -28,10 +30,12 @@ import { InspectorDrawer } from '../public/components/InspectorDrawer.mjs';
 import { LorebookSection } from '../public/components/LorebookSection.mjs';
 import { ModalLayer } from '../public/components/ModalLayer.mjs';
 import { ModelCatalogView } from '../public/components/ModelCatalogView.mjs';
+import { ProseDialOptions } from '../public/components/ProseDialOptions.mjs';
 import { RelationshipsSection } from '../public/components/RelationshipsSection.mjs';
 import { RelationsSubTab } from '../public/components/RelationsSubTab.mjs';
 import { SceneImageModal } from '../public/components/SceneImageModal.mjs';
 import { SceneRibbon } from '../public/components/SceneRibbon.mjs';
+import { SceneStyleProfileEditor } from '../public/components/SceneStyleProfileEditor.mjs';
 import { StoryReminderPanel } from '../public/components/StoryReminderPanel.mjs';
 import { TimeOfDayOptions } from '../public/components/TimeOfDayOptions.mjs';
 import { VisualStylePresets } from '../public/components/VisualStylePresets.mjs';
@@ -51,13 +55,17 @@ import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { FindingKind } from '../src/store/enums/FindingKind.mjs';
 import { HookStatus } from '../src/store/enums/HookStatus.mjs';
 import { LoreCategory } from '../src/store/enums/LoreCategory.mjs';
+import { PovTightness } from '../src/store/enums/PovTightness.mjs';
+import { ProseDensity } from '../src/store/enums/ProseDensity.mjs';
 import { SceneStyleOptions } from '../public/components/SceneStyleOptions.mjs';
 import { SceneStyle } from '../src/store/enums/SceneStyle.mjs';
 import { SceneType } from '../src/store/enums/SceneType.mjs';
+import { ShowTell } from '../src/store/enums/ShowTell.mjs';
 import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { TimeOfDay } from '../src/store/enums/TimeOfDay.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
 import { TurnRole } from '../src/store/enums/TurnRole.mjs';
+import { VocabularyRegister } from '../src/store/enums/VocabularyRegister.mjs';
 import { createFakeModelCatalog } from './support/createFakeModelCatalog.mjs';
 
 const PublicDirPath = path.resolve(import.meta.dirname, '..', 'public');
@@ -1812,12 +1820,14 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       'components/LorebookSection.mjs',
       'components/ModalLayer.mjs',
       'components/ModelCatalogView.mjs',
+      'components/ProseDialOptions.mjs',
       'components/RelationsSubTab.mjs',
       'components/RelationshipsSection.mjs',
       'components/SceneChangeSummary.mjs',
       'components/SceneImageModal.mjs',
       'components/SceneRibbon.mjs',
       'components/SceneStyleOptions.mjs',
+      'components/SceneStyleProfileEditor.mjs',
       'components/StoryReminderPanel.mjs',
       'components/TimeOfDayOptions.mjs',
       'components/VisualStylePresets.mjs',
@@ -1906,6 +1916,14 @@ describe('Static Screen-Law, Security, and Code-Law Audit across public/**', () 
       '.scene-style-status',
       '.settings-styles-section',
       '.settings-style-textarea',
+      '.style-pill-bar',
+      '.style-pill',
+      '.style-pill-dot',
+      '.style-profile-card',
+      '.prose-card-group',
+      '.prose-dials-badge',
+      '.preset-pill-bar',
+      '.inspector-prose-dials-card',
       '.preset-chip-row',
       '.preset-chip',
       '.weighted-group',
@@ -3170,10 +3188,12 @@ describe('Live WorldsServer static serving and WorldsApp boot integration', () =
       ['/components/ItemsSubTab.mjs', 'application/javascript; charset=utf-8'],
       ['/components/ModalLayer.mjs', 'application/javascript; charset=utf-8'],
       ['/components/ModelCatalogView.mjs', 'application/javascript; charset=utf-8'],
+      ['/components/ProseDialOptions.mjs', 'application/javascript; charset=utf-8'],
       ['/components/RelationsSubTab.mjs', 'application/javascript; charset=utf-8'],
       ['/components/SceneChangeSummary.mjs', 'application/javascript; charset=utf-8'],
       ['/components/SceneRibbon.mjs', 'application/javascript; charset=utf-8'],
       ['/components/SceneStyleOptions.mjs', 'application/javascript; charset=utf-8'],
+      ['/components/SceneStyleProfileEditor.mjs', 'application/javascript; charset=utf-8'],
       ['/components/TimeOfDayOptions.mjs', 'application/javascript; charset=utf-8'],
       ['/components/WorldDefaultChoices.mjs', 'application/javascript; charset=utf-8'],
     ];
@@ -6232,9 +6252,12 @@ describe('Reply tuning UI: sequential boxes, Thoughts toggle, phase labels, Sett
     assert.ok(labels.includes(UiConstants.SettingsText.ReplyReserveLabel));
     assert.ok(drawerEl.textContent.includes(UiConstants.SettingsText.SceneStylesHeading));
     for (const styleValue of SceneStyle.EditableValues) {
-      assert.ok(labels.includes(SceneStyle.label(styleValue)));
-      assert.notEqual(drawerEl.querySelector(`#settings-scene-style-${styleValue}`), null);
+      const styleTab = drawerEl.querySelector(`#settings-scene-style-tab-${styleValue}`);
+      assert.notEqual(styleTab, null);
+      assert.equal(styleTab.textContent, SceneStyle.label(styleValue));
     }
+    assert.notEqual(drawerEl.querySelector(`#settings-scene-style-${SceneStyle.None}`), null);
+    assert.equal(drawerEl.querySelector(`#settings-scene-style-${SceneStyle.Combat}`), null);
 
     const maxRepliesInput = drawerEl.querySelector('#settings-max-replies');
     assert.equal(maxRepliesInput.value, '1');
@@ -6267,7 +6290,9 @@ describe('Reply tuning UI: sequential boxes, Thoughts toggle, phase labels, Sett
     validReserve.value = '2500';
     await validReserve.dispatchEvent('input');
 
+    await drawerEl.querySelector(`#settings-scene-style-tab-${SceneStyle.Combat}`).dispatchEvent('click');
     const combatStyleArea = drawerEl.querySelector(`#settings-scene-style-${SceneStyle.Combat}`);
+    assert.notEqual(combatStyleArea, null);
     combatStyleArea.value = 'Custom intense combat pacing.';
     await combatStyleArea.dispatchEvent('input');
 
@@ -6275,13 +6300,15 @@ describe('Reply tuning UI: sequential boxes, Thoughts toggle, phase labels, Sett
     assert.equal(putRequests.length, 1);
     assert.equal(putRequests[0].maxRepliesPerCharacter, 2);
     assert.equal(putRequests[0].replyReserve, 2500);
-    assert.equal(putRequests[0].sceneStyles[SceneStyle.Combat], 'Custom intense combat pacing.');
+    assert.equal(Object.hasOwn(putRequests[0], 'sceneStyles'), false);
+    assert.equal(putRequests[0].sceneStyleProfiles[SceneStyle.Combat].text, 'Custom intense combat pacing.');
     assert.ok(drawerEl.textContent.includes(UiConstants.SettingsText.SavedSuccess));
 
     const persisted = await liveApi.getSettings();
     assert.equal(persisted.maxRepliesPerCharacter, 2);
     assert.equal(persisted.replyReserve, 2500);
     assert.equal(persisted.sceneStyles[SceneStyle.Combat], 'Custom intense combat pacing.');
+    assert.equal(persisted.sceneStyleProfiles[SceneStyle.Combat].text, 'Custom intense combat pacing.');
 
     const dirtyMaxReplies = drawerEl.querySelector('#settings-max-replies');
     dirtyMaxReplies.value = '4';
@@ -6303,6 +6330,7 @@ describe('Reply tuning UI: sequential boxes, Thoughts toggle, phase labels, Sett
     );
 
     const { drawer, drawerEl: isolatedDrawerEl, documentRef: isolatedDoc } = createDrawerHarness();
+    await isolatedDrawerEl.querySelector(`#settings-scene-style-tab-${SceneStyle.Combat}`).dispatchEvent('click');
     const combatField = isolatedDrawerEl.querySelector(`#settings-scene-style-${SceneStyle.Combat}`);
     combatField.focus();
     combatField.selectionStart = 4;
@@ -19825,6 +19853,7 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
         TextPrefix: '#campaign-rule-text-',
         ErrorPrefix: '#campaign-rule-error-',
         StylePrefix: '#campaign-scene-style-',
+        StyleTabPrefix: '#campaign-scene-style-tab-',
         ResetRulesBtn: '#campaign-reset-rules-btn',
         ResetStylesBtn: '#campaign-reset-styles-btn',
         ResetContentGuidanceBtn: '#campaign-reset-content-guidance-btn',
@@ -19837,6 +19866,7 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
       Key: Object.freeze({
         Rules: 'rules',
         SceneStyles: 'sceneStyles',
+        SceneStyleProfiles: 'sceneStyleProfiles',
         RuleSwitches: 'ruleSwitches',
       }),
       Css: Object.freeze({
@@ -20021,6 +20051,8 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
         assert.equal(modalRoot.querySelector(`${RulesSuite.Id.EnabledPrefix}${rule.ruleId}`).checked, rule.enabled);
         assert.notEqual(modalRoot.querySelector(`${RulesSuite.Id.TextPrefix}${rule.ruleId}`), null);
       }
+      assert.notEqual(modalRoot.querySelector(`${RulesSuite.Id.StyleTabPrefix}${SceneStyle.Banter}`), null);
+      await modalRoot.querySelector(`${RulesSuite.Id.StyleTabPrefix}${SceneStyle.Banter}`).dispatchEvent(SoloUiSuite.Event.Click);
       assert.notEqual(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${SceneStyle.Banter}`), null);
     });
 
@@ -20038,6 +20070,7 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
         assert.notEqual(ruleLabel.querySelector(LorebookSuite.Css.RequiredMarker), null);
       }
       for (const [styleKey, styleText] of Object.entries(HarnessDefaults.Protocol.sceneStyles)) {
+        await modalRoot.querySelector(`${RulesSuite.Id.StyleTabPrefix}${styleKey}`).dispatchEvent(SoloUiSuite.Event.Click);
         assert.equal(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${styleKey}`).value, styleText);
       }
 
@@ -20046,6 +20079,7 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
       firstBox.checked = toggledFirst;
       await firstBox.dispatchEvent(SoloUiSuite.Event.Change);
       await typeValue(modalRoot.querySelector(`${RulesSuite.Id.TextPrefix}${ThirdRule.ruleId}`), RulesSuite.Text.PaddedRuleText);
+      await modalRoot.querySelector(`${RulesSuite.Id.StyleTabPrefix}${SceneStyle.Banter}`).dispatchEvent(SoloUiSuite.Event.Click);
       await typeValue(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${SceneStyle.Banter}`), RulesSuite.Text.EditedStyleText);
       await submitModal(modalRoot);
 
@@ -20055,7 +20089,15 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
         { ruleId: ThirdRule.ruleId, text: RulesSuite.Text.TrimmedRuleText },
       ]);
       assert.equal(firstPayload[RulesSuite.Key.Rules].some((entry) => entry.ruleId === SecondRule.ruleId), false);
-      assert.deepEqual(firstPayload[RulesSuite.Key.SceneStyles], { [SceneStyle.Banter]: RulesSuite.Text.EditedStyleText });
+      assert.deepEqual(firstPayload[RulesSuite.Key.SceneStyleProfiles], {
+        [SceneStyle.Banter]: {
+          text: RulesSuite.Text.EditedStyleText,
+          proseDensity: ProseDensity.Inherit,
+          showTell: ShowTell.Inherit,
+          proseSample: '',
+        },
+      });
+      assert.equal(Object.hasOwn(firstPayload, RulesSuite.Key.SceneStyles), false);
       assert.equal(Object.hasOwn(firstPayload, RulesSuite.Key.RuleSwitches), false);
 
       modal.open({ campaign: buildEditCampaign(), settings: null, characters: [], loadProtocol: loadFixtureProtocol });
@@ -20064,6 +20106,7 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
       const secondPayload = savedPayloads[SoloUiSuite.Sample.One];
       assert.equal(Object.hasOwn(secondPayload, RulesSuite.Key.Rules), false);
       assert.equal(Object.hasOwn(secondPayload, RulesSuite.Key.SceneStyles), false);
+      assert.equal(Object.hasOwn(secondPayload, RulesSuite.Key.SceneStyleProfiles), false);
     });
 
     it('shows a loading line while loadProtocol is pending and an error line when it rejects; Save still sends title and premise', async () => {
@@ -20361,6 +20404,7 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
       await submitModal(modalRoot);
       assert.notEqual(modalRoot.querySelector(`${RulesSuite.Id.ErrorPrefix}${SecondRule.ruleId}`), null);
 
+      await modalRoot.querySelector(`${RulesSuite.Id.StyleTabPrefix}${SceneStyle.Banter}`).dispatchEvent(SoloUiSuite.Event.Click);
       await typeValue(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${SceneStyle.Banter}`), RulesSuite.Text.DraftStyleText);
       await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Encounters);
       const autoAdvanceBox = modalRoot.querySelector(RulesSuite.Id.AutoAdvanceClockInput);
@@ -20428,7 +20472,9 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
       styleGate.resolve(defaultProtocol);
       await styleClickPromise;
 
+      await modalRoot.querySelector(`${RulesSuite.Id.StyleTabPrefix}${SceneStyle.Banter}`).dispatchEvent(SoloUiSuite.Event.Click);
       assert.equal(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${SceneStyle.Banter}`).value, RulesSuite.Text.UpdatedBanterText);
+      await modalRoot.querySelector(`${RulesSuite.Id.StyleTabPrefix}${SceneStyle.Tension}`).dispatchEvent(SoloUiSuite.Event.Click);
       assert.equal(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${SceneStyle.Tension}`).value, RulesSuite.Text.UpdatedTensionText);
       assert.equal(modalRoot.querySelector(`${RulesSuite.Id.TextPrefix}${SecondRule.ruleId}`).value, RulesSuite.Text.DraftRuleText);
       await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Encounters);
@@ -20458,10 +20504,21 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
         { ruleId: RulesSuite.Text.NewDefaultRuleId, enabled: false, text: RulesSuite.Text.NewDefaultRuleText },
         { ruleId: ThirdRule.ruleId, text: RulesSuite.Text.UpdatedThirdRuleText },
       ]);
-      assert.deepEqual(savedPayload[RulesSuite.Key.SceneStyles], {
-        [SceneStyle.Banter]: RulesSuite.Text.UpdatedBanterText,
-        [SceneStyle.Tension]: RulesSuite.Text.UpdatedTensionText,
+      assert.deepEqual(savedPayload[RulesSuite.Key.SceneStyleProfiles], {
+        [SceneStyle.Banter]: {
+          text: RulesSuite.Text.UpdatedBanterText,
+          proseDensity: ProseDensity.Inherit,
+          showTell: ShowTell.Inherit,
+          proseSample: '',
+        },
+        [SceneStyle.Tension]: {
+          text: RulesSuite.Text.UpdatedTensionText,
+          proseDensity: ProseDensity.Inherit,
+          showTell: ShowTell.Inherit,
+          proseSample: '',
+        },
       });
+      assert.equal(Object.hasOwn(savedPayload, RulesSuite.Key.SceneStyles), false);
     });
 
     it('shows inline section alerts when loadDefaultProtocol rejects or throws and drops stale settle on close or reopen', async () => {
@@ -20483,6 +20540,7 @@ describe('Playable Solo UI (ChatView, CampaignEditorView, GlossaryTab, Encounter
       await waitForRules(modalRoot);
 
       await typeValue(modalRoot.querySelector(`${RulesSuite.Id.TextPrefix}${FirstRule.ruleId}`), RulesSuite.Text.DraftRuleText);
+      await modalRoot.querySelector(`${RulesSuite.Id.StyleTabPrefix}${SceneStyle.Banter}`).dispatchEvent(SoloUiSuite.Event.Click);
       await typeValue(modalRoot.querySelector(`${RulesSuite.Id.StylePrefix}${SceneStyle.Banter}`), RulesSuite.Text.DraftStyleText);
 
       await modalRoot.querySelector(RulesSuite.Id.ResetRulesBtn).dispatchEvent(SoloUiSuite.Event.Click);
@@ -25077,9 +25135,15 @@ describe(PINNING_AND_RESET_APP_SUITE.SuiteName, () => {
       { ruleId: firstRule.ruleId, enabled: !firstRule.enabled, text: suite.Sample.UpdatedRuleText },
       { ruleId: suite.Sample.NewRuleId, enabled: true, text: suite.Sample.NewRuleText },
     ]);
-    assert.deepEqual(patchRequests[suite.Zero].body.sceneStyles, {
-      [SceneStyle.Banter]: suite.Sample.UpdatedBanterText,
+    assert.deepEqual(patchRequests[suite.Zero].body.sceneStyleProfiles, {
+      [SceneStyle.Banter]: {
+        text: suite.Sample.UpdatedBanterText,
+        proseDensity: ProseDensity.Inherit,
+        showTell: ShowTell.Inherit,
+        proseSample: '',
+      },
     });
+    assert.equal(Object.hasOwn(patchRequests[suite.Zero].body, 'sceneStyles'), false);
     assert.deepEqual(harness.unexpected, []);
   });
 
@@ -58613,5 +58677,922 @@ describe('SceneStyleOptions parity with SceneStyle.Defaults', () => {
       assert.equal(option.token, paritySuite.ExpectedTokens[option.value]);
       assert.equal(option.defaultText, SceneStyle.Defaults[option.value]);
     }
+  });
+});
+
+describe('Prose & Style Control Layer UI (Task 3)', () => {
+  const Task3UiSuite = Object.freeze({
+    Zero: 0,
+    One: 1,
+    Four: 4,
+    Five: 5,
+    Eight: 8,
+    Ten: 10,
+    TwentyOne: 21,
+    Thirty: 30,
+    ReplyReserveDefault: 1200,
+    Empty: '',
+    Tag: Object.freeze({
+      Div: 'div',
+      Aside: 'aside',
+    }),
+    Event: Object.freeze({
+      Click: 'click',
+      Input: 'input',
+      Change: 'change',
+      Submit: 'submit',
+    }),
+    Attr: Object.freeze({
+      AriaSelected: 'aria-selected',
+      AriaInvalid: 'aria-invalid',
+      True: 'true',
+    }),
+    Css: Object.freeze({
+      IsLoading: 'is-loading',
+      StylePillDot: '.style-pill-dot',
+      ProseCardGroup: '.prose-card-group',
+      OptionTag: 'option',
+      FormTag: 'form',
+      DangerAlertClass: 'is-danger',
+    }),
+    Id: Object.freeze({
+      CampaignProseSample: '#campaign-prose-sample-input',
+      CampaignDialsBadge: '#campaign-prose-dials-badge',
+      CampaignPresetPrefix: '#campaign-prose-preset-',
+      CampaignResetDialsBtn: '#campaign-prose-reset-dials-btn',
+      CampaignDensity: '#campaign-prose-density-select',
+      CampaignRegister: '#campaign-vocabulary-register-select',
+      CampaignShowTell: '#campaign-show-tell-select',
+      CampaignPovTightness: '#campaign-pov-tightness-select',
+      CampaignStyleAnchor: '#campaign-style-anchor-input',
+      CampaignGenreFlavor: '#campaign-genre-flavor-input',
+      CampaignSessionFocus: '#campaign-session-focus-input',
+      CampaignAvoidWords: '#campaign-avoid-words-input',
+      CampaignStyleTabPrefix: '#campaign-scene-style-tab-',
+      CampaignStylePrefix: '#campaign-scene-style-',
+      CampaignStyleDensitySuffix: '-density',
+      CampaignStyleShowTellSuffix: '-show-tell',
+      CampaignStyleSampleSuffix: '-sample',
+      InspectorDialsForm: '#inspector-prose-dials-form',
+      InspectorDialsBadge: '#inspector-prose-dials-badge',
+      InspectorDensity: '#inspector-prose-density',
+      InspectorSessionFocus: '#inspector-prose-session-focus',
+      InspectorDialsCancel: '#inspector-prose-dials-cancel',
+      InspectorDialsSave: '#inspector-prose-dials-save',
+      InspectorSettingsStyleTabPrefix: '#settings-scene-style-tab-',
+      InspectorSettingsStylePrefix: '#settings-scene-style-',
+      InspectorSettingsDirectorModel: '#settings-model-director',
+      InspectorDrawer: '#inspector-drawer',
+      EditCampaignBtn: '#edit-campaign-btn',
+      CampaignEditorView: '#campaign-editor-view',
+    }),
+    Method: Object.freeze({
+      Patch: 'PATCH',
+      Get: 'GET',
+    }),
+    Path: Object.freeze({
+      CampOne: '/api/campaigns/camp-1',
+      EncountersSuffix: '/encounter-npcs',
+    }),
+    Sample: Object.freeze({
+      CampaignId: 'camp-prose-ui',
+      CampaignTitle: 'Harbor Nights',
+      CampaignPremise: 'Mist on the quay.',
+      ReplyLength: 'detailed',
+      ProsePov: 'third_person',
+      ProseTense: 'past',
+      ContentCeiling: 'explicit',
+      AmbienceCadence: 'occasional',
+      RefusalPolicy: 'non_explicit_then_fallback',
+      DirectorInitiative: 'balanced',
+      MinimalCampaignId: 'camp-no-cb',
+      MinimalCampaignTitle: 'Minimal',
+      LiveCampaignId: 'camp-live',
+      LiveCampaignTitle: 'Live Dials',
+      SettingsTabId: 'settings',
+      Models: Object.freeze({
+        director: 'openrouter/dir',
+        composer: 'openrouter/comp',
+        main: 'openrouter/main',
+        recurring: 'openrouter/rec',
+        scribe: 'openrouter/scribe',
+      }),
+    }),
+    Text: Object.freeze({
+      AllDefault: 'All default',
+      FiveActive: '5 active',
+      TwoActive: '2 active',
+      OneActive: '1 active',
+      SettingsTab: 'Settings',
+      ProseDialsSaved: 'Prose dials saved.',
+      KeepStyleNotes: 'Keep existing campaign style notes.',
+      KeepWorldDirection: 'Keep standing world norms.',
+      KeepProseSample: 'Keep existing campaign prose sample.',
+      CustomAnchor: 'Raymond Chandler cadence',
+      CustomFocus: 'Tighten harbor intrigue',
+      CustomAvoid: 'suddenly, orbs, smirks',
+      ForbiddenFocus: 'Bad <focus> tag',
+      ControlSample: 'Broken\u0007sample',
+      CustomCombatText: 'Lean kinetic sword exchanges.',
+      CustomCombatSample: 'Steel rang against the wet flagstones.',
+      CustomExplicitSample: 'Direct unhurried physical warmth.',
+      DirtyDirectorModel: 'openrouter/dirty-director',
+      TermPrefix: 'word',
+      CommaSpace: ', ',
+      TabNone: 'none',
+      NoirPresetId: 'sparse_noir',
+      KeySceneStyles: 'sceneStyles',
+      KeySceneStyleProfiles: 'sceneStyleProfiles',
+    }),
+  });
+
+  it('matches ProseDialOptions enum tables and validates dials and scene style profiles', () => {
+    const suite = Task3UiSuite;
+    assert.deepEqual(
+      ProseDialOptions.DensityOptions.map((option) => option.value),
+      ProseDensity.AllValues,
+    );
+    for (const option of ProseDialOptions.DensityOptions) {
+      assert.equal(option.label, ProseDensity.label(option.value));
+    }
+    assert.deepEqual(
+      ProseDialOptions.DensityOverrideOptions.map((option) => option.value),
+      ProseDensity.OverrideValues,
+    );
+    for (const option of ProseDialOptions.DensityOverrideOptions) {
+      assert.equal(option.label, ProseDensity.overrideLabel(option.value));
+    }
+    assert.deepEqual(
+      ProseDialOptions.RegisterOptions.map((option) => option.value),
+      VocabularyRegister.AllValues,
+    );
+    for (const option of ProseDialOptions.RegisterOptions) {
+      assert.equal(option.label, VocabularyRegister.label(option.value));
+    }
+    assert.deepEqual(
+      ProseDialOptions.ShowTellOptions.map((option) => option.value),
+      ShowTell.AllValues,
+    );
+    for (const option of ProseDialOptions.ShowTellOptions) {
+      assert.equal(option.label, ShowTell.label(option.value));
+    }
+    assert.deepEqual(
+      ProseDialOptions.ShowTellOverrideOptions.map((option) => option.value),
+      ShowTell.OverrideValues,
+    );
+    for (const option of ProseDialOptions.ShowTellOverrideOptions) {
+      assert.equal(option.label, ShowTell.overrideLabel(option.value));
+    }
+    assert.deepEqual(
+      ProseDialOptions.PovTightnessOptions.map((option) => option.value),
+      PovTightness.AllValues,
+    );
+    for (const option of ProseDialOptions.PovTightnessOptions) {
+      assert.equal(option.label, PovTightness.label(option.value));
+    }
+    assert.equal(ProseDialOptions.StarterPresets.length, suite.Five);
+    assert.equal(ProseDialOptions.countActiveDials(ProseDialOptions.defaultDialValues()), suite.Zero);
+    assert.equal(ProseDialOptions.validateProseDials(ProseDialOptions.defaultDialValues()), null);
+
+    const badFocusErr = ProseDialOptions.validateProseDials({
+      ...ProseDialOptions.defaultDialValues(),
+      sessionFocus: suite.Text.ForbiddenFocus,
+    });
+    assert.equal(badFocusErr.field, ProseDialOptions.DialField.SessionFocus);
+
+    const manyTerms = Array.from(
+      { length: suite.TwentyOne },
+      (unusedItem, termIdx) => `${suite.Text.TermPrefix}${termIdx}`,
+    ).join(suite.Text.CommaSpace);
+    const tooManyAvoidErr = ProseDialOptions.validateProseDials({
+      ...ProseDialOptions.defaultDialValues(),
+      avoidWords: manyTerms,
+    });
+    assert.equal(tooManyAvoidErr.field, ProseDialOptions.DialField.AvoidWords);
+
+    const badProfileErr = ProseDialOptions.validateSceneStyleProfile({
+      text: SceneStyle.Defaults[SceneStyle.Combat],
+      proseDensity: ProseDensity.Inherit,
+      showTell: ShowTell.Inherit,
+      proseSample: suite.Text.ControlSample,
+    });
+    assert.equal(badProfileErr.field, ProseDialOptions.ProfileField.ProseSample);
+    assert.equal(
+      SceneStyleProfileEditor.fieldIdFor(
+        suite.Id.CampaignStylePrefix.slice(suite.One),
+        SceneStyle.Combat,
+        ProseDialOptions.ProfileField.ProseSample,
+      ),
+      `${suite.Id.CampaignStylePrefix.slice(suite.One)}${SceneStyle.Combat}${suite.Id.CampaignStyleSampleSuffix}`,
+    );
+  });
+
+  it('CampaignEditorView supports prose mixing board presets, validation, reset, 8-pill scene style editor, dot indicators without eager default fetches, and minimal-stub fallback', async () => {
+    const suite = Task3UiSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const modalRoot = documentRef.createElement(suite.Tag.Div);
+    documentRef.body.append(modalRoot);
+
+    const savedPayloads = [];
+    let defaultProtocolCalls = suite.Zero;
+    const editor = new CampaignEditorView({
+      container: modalRoot,
+      documentRef,
+      onSave: async (payload) => {
+        savedPayloads.push(payload);
+      },
+    });
+
+    const baseCampaign = {
+      id: suite.Sample.CampaignId,
+      campaignType: CampaignType.Ensemble,
+      title: suite.Sample.CampaignTitle,
+      premise: suite.Sample.CampaignPremise,
+      secretPremise: suite.Empty,
+      styleNotes: suite.Text.KeepStyleNotes,
+      worldDirection: suite.Text.KeepWorldDirection,
+      proseSample: suite.Text.KeepProseSample,
+      replyLength: suite.Sample.ReplyLength,
+      prosePov: suite.Sample.ProsePov,
+      proseTense: suite.Sample.ProseTense,
+      contentCeiling: suite.Sample.ContentCeiling,
+      ambienceCadence: suite.Sample.AmbienceCadence,
+      refusalPolicy: suite.Sample.RefusalPolicy,
+      directorInitiative: suite.Sample.DirectorInitiative,
+      encounterPublicOdds: suite.Eight,
+      encounterPrivateOdds: suite.Thirty,
+      autoAdvanceClock: true,
+      scribeInterval: suite.Ten,
+      playerCharacterId: null,
+    };
+
+    editor.open({
+      campaign: baseCampaign,
+      settings: null,
+      characters: [],
+      loadProtocol: async () => ({
+        groups: [],
+        sceneStyles: {
+          ...SceneStyle.Defaults,
+          [SceneStyle.Combat]: suite.Text.CustomCombatText,
+        },
+      }),
+      loadDefaultProtocol: async () => {
+        defaultProtocolCalls += suite.One;
+        return {
+          groups: [],
+          sceneStyles: { ...SceneStyle.Defaults },
+        };
+      },
+    });
+    await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Prose);
+
+    assert.notEqual(modalRoot.querySelector(suite.Css.ProseCardGroup), null);
+    assert.equal(modalRoot.querySelector(suite.Id.CampaignDialsBadge).textContent, suite.Text.AllDefault);
+    assert.equal(defaultProtocolCalls, suite.Zero);
+
+    const densityOptions = modalRoot.querySelector(suite.Id.CampaignDensity).querySelectorAll(suite.Css.OptionTag);
+    assert.deepEqual(
+      densityOptions.map((optionEl) => optionEl.value),
+      ProseDensity.AllValues,
+    );
+
+    await modalRoot.querySelector(`${suite.Id.CampaignPresetPrefix}${suite.Text.NoirPresetId}`).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(suite.Id.CampaignDensity).value, ProseDensity.Sparse);
+    assert.equal(modalRoot.querySelector(suite.Id.CampaignRegister).value, VocabularyRegister.Hardboiled);
+    assert.equal(modalRoot.querySelector(suite.Id.CampaignShowTell).value, ShowTell.StrictShow);
+    assert.equal(modalRoot.querySelector(suite.Id.CampaignPovTightness).value, PovTightness.Tight);
+    assert.ok(modalRoot.querySelector(suite.Id.CampaignGenreFlavor).value.length > suite.Zero);
+    assert.equal(modalRoot.querySelector(suite.Id.CampaignDialsBadge).textContent, suite.Text.FiveActive);
+    assert.equal(modalRoot.querySelector(suite.Id.CampaignProseSample).value, suite.Text.KeepProseSample);
+
+    await modalRoot.querySelector(suite.Id.CampaignResetDialsBtn).dispatchEvent(suite.Event.Click);
+    assert.equal(modalRoot.querySelector(suite.Id.CampaignDensity).value, ProseDensity.Unset);
+    assert.equal(modalRoot.querySelector(suite.Id.CampaignDialsBadge).textContent, suite.Text.AllDefault);
+
+    const anchorInput = modalRoot.querySelector(suite.Id.CampaignStyleAnchor);
+    anchorInput.value = suite.Text.CustomAnchor;
+    await anchorInput.dispatchEvent(suite.Event.Input);
+    const focusInput = modalRoot.querySelector(suite.Id.CampaignSessionFocus);
+    focusInput.value = suite.Text.ForbiddenFocus;
+    await focusInput.dispatchEvent(suite.Event.Input);
+    await modalRoot.querySelector(suite.Css.FormTag).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedPayloads.length, suite.Zero);
+    assert.equal(
+      modalRoot.querySelector(suite.Id.CampaignSessionFocus).getAttribute(suite.Attr.AriaInvalid),
+      suite.Attr.True,
+    );
+
+    const repairedFocus = modalRoot.querySelector(suite.Id.CampaignSessionFocus);
+    repairedFocus.value = suite.Text.CustomFocus;
+    await repairedFocus.dispatchEvent(suite.Event.Input);
+    const avoidInput = modalRoot.querySelector(suite.Id.CampaignAvoidWords);
+    avoidInput.value = suite.Text.CustomAvoid;
+    await avoidInput.dispatchEvent(suite.Event.Input);
+
+    await openCampaignEditorSection(modalRoot, CampaignEditorView.Section.Protocol);
+    await waitUntil(() => modalRoot.querySelector(`${suite.Id.CampaignStyleTabPrefix}${suite.Text.TabNone}`) !== null);
+    assert.equal(defaultProtocolCalls, suite.Zero);
+    assert.equal(
+      modalRoot.querySelector(`${suite.Id.CampaignStyleTabPrefix}${suite.Text.TabNone}`).getAttribute(suite.Attr.AriaSelected),
+      suite.Attr.True,
+    );
+    assert.equal(
+      modalRoot.querySelector(`${suite.Id.CampaignStyleTabPrefix}${suite.Text.TabNone}`).querySelector(suite.Css.StylePillDot),
+      null,
+    );
+    assert.notEqual(
+      modalRoot.querySelector(`${suite.Id.CampaignStyleTabPrefix}${SceneStyle.Combat}`).querySelector(suite.Css.StylePillDot),
+      null,
+    );
+
+    await modalRoot.querySelector(`${suite.Id.CampaignStyleTabPrefix}${SceneStyle.Combat}`).dispatchEvent(suite.Event.Click);
+    assert.equal(
+      modalRoot.querySelector(`${suite.Id.CampaignStylePrefix}${SceneStyle.Combat}`).value,
+      suite.Text.CustomCombatText,
+    );
+    const combatDensitySelect = modalRoot.querySelector(
+      `${suite.Id.CampaignStylePrefix}${SceneStyle.Combat}${suite.Id.CampaignStyleDensitySuffix}`,
+    );
+    combatDensitySelect.value = ProseDensity.Sparse;
+    await combatDensitySelect.dispatchEvent(suite.Event.Change);
+    const combatShowTellSelect = modalRoot.querySelector(
+      `${suite.Id.CampaignStylePrefix}${SceneStyle.Combat}${suite.Id.CampaignStyleShowTellSuffix}`,
+    );
+    combatShowTellSelect.value = ShowTell.StrictShow;
+    await combatShowTellSelect.dispatchEvent(suite.Event.Change);
+    const combatSampleArea = modalRoot.querySelector(
+      `${suite.Id.CampaignStylePrefix}${SceneStyle.Combat}${suite.Id.CampaignStyleSampleSuffix}`,
+    );
+    combatSampleArea.value = suite.Text.CustomCombatSample;
+    await combatSampleArea.dispatchEvent(suite.Event.Input);
+
+    await modalRoot.querySelector(`${suite.Id.CampaignStyleTabPrefix}${SceneStyle.Explicit}`).dispatchEvent(suite.Event.Click);
+    const explicitSampleArea = modalRoot.querySelector(
+      `${suite.Id.CampaignStylePrefix}${SceneStyle.Explicit}${suite.Id.CampaignStyleSampleSuffix}`,
+    );
+    explicitSampleArea.value = suite.Text.ControlSample;
+    await explicitSampleArea.dispatchEvent(suite.Event.Input);
+
+    await modalRoot.querySelector(`${suite.Id.CampaignStyleTabPrefix}${suite.Text.TabNone}`).dispatchEvent(suite.Event.Click);
+    await modalRoot.querySelector(suite.Css.FormTag).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedPayloads.length, suite.Zero);
+    assert.equal(
+      modalRoot.querySelector(`${suite.Id.CampaignStyleTabPrefix}${SceneStyle.Explicit}`).getAttribute(suite.Attr.AriaSelected),
+      suite.Attr.True,
+    );
+    assert.equal(
+      modalRoot
+        .querySelector(`${suite.Id.CampaignStylePrefix}${SceneStyle.Explicit}${suite.Id.CampaignStyleSampleSuffix}`)
+        .getAttribute(suite.Attr.AriaInvalid),
+      suite.Attr.True,
+    );
+
+    const fixedExplicitSample = modalRoot.querySelector(
+      `${suite.Id.CampaignStylePrefix}${SceneStyle.Explicit}${suite.Id.CampaignStyleSampleSuffix}`,
+    );
+    fixedExplicitSample.value = suite.Text.CustomExplicitSample;
+    await fixedExplicitSample.dispatchEvent(suite.Event.Input);
+
+    await modalRoot.querySelector(`${suite.Id.CampaignStyleTabPrefix}${SceneStyle.Combat}`).dispatchEvent(suite.Event.Click);
+    assert.equal(
+      modalRoot.querySelector(`${suite.Id.CampaignStylePrefix}${SceneStyle.Combat}${suite.Id.CampaignStyleSampleSuffix}`).value,
+      suite.Text.CustomCombatSample,
+    );
+
+    await modalRoot.querySelector(suite.Css.FormTag).dispatchEvent(suite.Event.Submit);
+    assert.equal(savedPayloads.length, suite.One);
+    const payload = savedPayloads[suite.Zero];
+    assert.equal(payload.styleAnchor, suite.Text.CustomAnchor);
+    assert.equal(payload.sessionFocus, suite.Text.CustomFocus);
+    assert.equal(payload.avoidWords, suite.Text.CustomAvoid);
+    assert.equal(Object.hasOwn(payload, suite.Text.KeySceneStyles), false);
+    assert.deepEqual(payload[suite.Text.KeySceneStyleProfiles][SceneStyle.Combat], {
+      text: suite.Text.CustomCombatText,
+      proseDensity: ProseDensity.Sparse,
+      showTell: ShowTell.StrictShow,
+      proseSample: suite.Text.CustomCombatSample,
+    });
+    assert.equal(payload.styleNotes, suite.Text.KeepStyleNotes);
+    assert.equal(payload.proseSample, suite.Text.KeepProseSample);
+    assert.deepEqual(payload[suite.Text.KeySceneStyleProfiles][SceneStyle.Explicit], {
+      text: SceneStyle.Defaults[SceneStyle.Explicit],
+      proseDensity: ProseDensity.Inherit,
+      showTell: ShowTell.Inherit,
+      proseSample: suite.Text.CustomExplicitSample,
+    });
+  });
+
+  it('InspectorDrawer gates live Campaign prose dials on campaign & callback, enforces externalBusy, isolates modelDraftDirty, and syncs across CampaignEditorView', async () => {
+    const suite = Task3UiSuite;
+    const { documentRef } = createFakeDomEnvironment();
+    const drawerEl = documentRef.createElement(suite.Tag.Aside);
+    const backdropEl = documentRef.createElement(suite.Tag.Div);
+    documentRef.body.append(drawerEl, backdropEl);
+
+    const minimalDrawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: backdropEl,
+      documentRef,
+      callbacks: {
+        onSaveSettings: async () => {},
+      },
+    });
+    minimalDrawer.setSettings({
+      models: { ...suite.Sample.Models },
+      sceneStyles: { ...SceneStyle.Defaults },
+      publicOdds: suite.Eight,
+      privateOdds: suite.Thirty,
+      scribeInterval: suite.One,
+      maxRepliesPerCharacter: suite.One,
+      replyReserve: suite.ReplyReserveDefault,
+      brainRoundTurns: suite.Four,
+      pedantEnabled: true,
+      dailyWarnUsd: null,
+    });
+    minimalDrawer.setTab(suite.Sample.SettingsTabId);
+    assert.equal(drawerEl.querySelector(suite.Id.InspectorDialsForm), null);
+
+    minimalDrawer.setCampaign({
+      id: suite.Sample.MinimalCampaignId,
+      title: suite.Sample.MinimalCampaignTitle,
+      sceneState: { pinnedStyle: null },
+    });
+    assert.equal(drawerEl.querySelector(suite.Id.InspectorDialsForm), null);
+
+    const saveDialsGate = createDeferred();
+    const dialsPatches = [];
+    const wiredDrawer = new InspectorDrawer({
+      drawerElement: drawerEl,
+      backdropElement: backdropEl,
+      documentRef,
+      callbacks: {
+        onSaveSettings: async () => {},
+        onSaveCampaignProseDials: async (campaignId, patch) => {
+          dialsPatches.push({ campaignId, patch });
+          await saveDialsGate.promise;
+        },
+      },
+    });
+    wiredDrawer.setSettings({
+      models: { ...suite.Sample.Models },
+      sceneStyles: { ...SceneStyle.Defaults },
+      publicOdds: suite.Eight,
+      privateOdds: suite.Thirty,
+      scribeInterval: suite.One,
+      maxRepliesPerCharacter: suite.One,
+      replyReserve: suite.ReplyReserveDefault,
+      brainRoundTurns: suite.Four,
+      pedantEnabled: true,
+      dailyWarnUsd: null,
+    });
+    wiredDrawer.setCampaign({
+      id: suite.Sample.LiveCampaignId,
+      title: suite.Sample.LiveCampaignTitle,
+      proseDensity: ProseDensity.Unset,
+      showTell: ShowTell.Unset,
+      povTightness: PovTightness.Unset,
+      sessionFocus: suite.Empty,
+      sceneState: { pinnedStyle: null },
+    });
+    wiredDrawer.setTab(suite.Sample.SettingsTabId);
+    assert.notEqual(drawerEl.querySelector(suite.Id.InspectorDialsForm), null);
+    assert.equal(drawerEl.querySelector(suite.Id.InspectorDialsBadge).textContent, suite.Text.AllDefault);
+
+    wiredDrawer.setExternalBusy(true);
+    assert.equal(drawerEl.querySelector(suite.Id.InspectorDensity).disabled, true);
+    assert.equal(drawerEl.querySelector(suite.Id.InspectorDialsSave).disabled, true);
+    assert.equal(drawerEl.querySelector(suite.Id.InspectorDialsCancel).disabled, true);
+    wiredDrawer.setExternalBusy(false);
+    assert.equal(drawerEl.querySelector(suite.Id.InspectorDensity).disabled, false);
+
+    const liveFocus = drawerEl.querySelector(suite.Id.InspectorSessionFocus);
+    liveFocus.value = suite.Text.ForbiddenFocus;
+    await liveFocus.dispatchEvent(suite.Event.Input);
+    await drawerEl.querySelector(suite.Id.InspectorDialsSave).dispatchEvent(suite.Event.Click);
+    assert.equal(dialsPatches.length, suite.Zero);
+    assert.equal(
+      listAlertTexts(drawerEl.querySelector(suite.Id.InspectorDialsForm), suite.Css.DangerAlertClass).length,
+      suite.One,
+    );
+    assert.equal(
+      drawerEl.querySelector(suite.Id.InspectorSessionFocus).getAttribute(suite.Attr.AriaInvalid),
+      suite.Attr.True,
+    );
+
+    await drawerEl.querySelector(suite.Id.InspectorDialsCancel).dispatchEvent(suite.Event.Click);
+    assert.equal(drawerEl.querySelector(suite.Id.InspectorSessionFocus).value, suite.Empty);
+    assert.equal(drawerEl.querySelector(suite.Id.InspectorDialsBadge).textContent, suite.Text.AllDefault);
+
+    const densitySelect = drawerEl.querySelector(suite.Id.InspectorDensity);
+    densitySelect.value = ProseDensity.Dense;
+    await densitySelect.dispatchEvent(suite.Event.Change);
+    const focusField = drawerEl.querySelector(suite.Id.InspectorSessionFocus);
+    focusField.value = suite.Text.CustomFocus;
+    await focusField.dispatchEvent(suite.Event.Input);
+    assert.equal(drawerEl.querySelector(suite.Id.InspectorDialsBadge).textContent, suite.Text.TwoActive);
+
+    const directorInput = drawerEl.querySelector(suite.Id.InspectorSettingsDirectorModel);
+    directorInput.value = suite.Text.DirtyDirectorModel;
+    await directorInput.dispatchEvent(suite.Event.Input);
+
+    const savePromise = drawerEl.querySelector(suite.Id.InspectorDialsSave).dispatchEvent(suite.Event.Click);
+    const loadingSaveBtn = drawerEl.querySelector(suite.Id.InspectorDialsSave);
+    assert.equal(loadingSaveBtn.classList.contains(suite.Css.IsLoading), true);
+    assert.equal(loadingSaveBtn.disabled, true);
+    assert.equal(drawerEl.querySelector(suite.Id.InspectorDensity).disabled, true);
+
+    saveDialsGate.resolve();
+    await savePromise;
+    assert.equal(dialsPatches.length, suite.One);
+    assert.deepEqual(dialsPatches[suite.Zero].patch, {
+      proseDensity: ProseDensity.Dense,
+      showTell: ShowTell.Unset,
+      povTightness: PovTightness.Unset,
+      sessionFocus: suite.Text.CustomFocus,
+    });
+    assert.ok(drawerEl.querySelector(suite.Id.InspectorDialsForm).textContent.includes(suite.Text.ProseDialsSaved));
+
+    wiredDrawer.setCampaign(
+      {
+        id: suite.Sample.LiveCampaignId,
+        title: suite.Sample.LiveCampaignTitle,
+        proseDensity: ProseDensity.Sparse,
+        showTell: ShowTell.Unset,
+        povTightness: PovTightness.Unset,
+        sessionFocus: suite.Text.CustomFocus,
+        sceneState: { pinnedStyle: null },
+      },
+      { skipEncounterLoad: true, forceProseDialsHydrate: true },
+    );
+    assert.equal(drawerEl.querySelector(suite.Id.InspectorDensity).value, ProseDensity.Sparse);
+    assert.equal(drawerEl.querySelector(suite.Id.InspectorSettingsDirectorModel).value, suite.Text.DirtyDirectorModel);
+
+    const harness = createBrowserHarness();
+    await harness.app.init();
+    const appDrawer = harness.shell.querySelector(suite.Id.InspectorDrawer);
+    await findButton(appDrawer, suite.Text.SettingsTab).dispatchEvent(suite.Event.Click);
+    await settleApp();
+
+    const appDirectorModel = appDrawer.querySelector(suite.Id.InspectorSettingsDirectorModel);
+    appDirectorModel.value = suite.Text.DirtyDirectorModel;
+    await appDirectorModel.dispatchEvent(suite.Event.Input);
+
+    const encountersBefore = harness.requests.filter(
+      (request) => request.method === suite.Method.Get && request.path.includes(suite.Path.EncountersSuffix),
+    ).length;
+
+    const appDensity = appDrawer.querySelector(suite.Id.InspectorDensity);
+    appDensity.value = ProseDensity.Dense;
+    await appDensity.dispatchEvent(suite.Event.Change);
+    await appDrawer.querySelector(suite.Id.InspectorDialsSave).dispatchEvent(suite.Event.Click);
+    await settleApp();
+
+    const encountersAfter = harness.requests.filter(
+      (request) => request.method === suite.Method.Get && request.path.includes(suite.Path.EncountersSuffix),
+    ).length;
+    assert.equal(encountersAfter, encountersBefore);
+    assert.equal(appDrawer.querySelector(suite.Id.InspectorSettingsDirectorModel).value, suite.Text.DirtyDirectorModel);
+    const dialPatchCalls = harness.requests.filter(
+      (request) => request.method === suite.Method.Patch && request.path === suite.Path.CampOne,
+    );
+    assert.equal(dialPatchCalls.length, suite.One);
+    assert.equal(dialPatchCalls[suite.Zero].body.proseDensity, ProseDensity.Dense);
+
+    const editorRoot = harness.shell.querySelector(suite.Id.CampaignEditorView);
+    await harness.shell.querySelector(suite.Id.EditCampaignBtn).dispatchEvent(suite.Event.Click);
+    await openCampaignEditorSection(editorRoot, CampaignEditorView.Section.Prose);
+    const editorDensity = editorRoot.querySelector(suite.Id.CampaignDensity);
+    editorDensity.value = ProseDensity.Sparse;
+    await editorDensity.dispatchEvent(suite.Event.Change);
+    await editorRoot.querySelector(suite.Css.FormTag).dispatchEvent(suite.Event.Submit);
+    await settleApp();
+
+    assert.equal(appDrawer.querySelector(suite.Id.InspectorDensity).value, ProseDensity.Sparse);
+    assert.equal(appDrawer.querySelector(suite.Id.InspectorDialsBadge).textContent, suite.Text.OneActive);
+
+    await appDrawer
+      .querySelector(`${suite.Id.InspectorSettingsStyleTabPrefix}${SceneStyle.Combat}`)
+      .dispatchEvent(suite.Event.Click);
+    const settingsSample = appDrawer.querySelector(
+      `${suite.Id.InspectorSettingsStylePrefix}${SceneStyle.Combat}${suite.Id.CampaignStyleSampleSuffix}`,
+    );
+    settingsSample.value = suite.Text.ControlSample;
+    await settingsSample.dispatchEvent(suite.Event.Input);
+    await appDrawer
+      .querySelector(`${suite.Id.InspectorSettingsStyleTabPrefix}${suite.Text.TabNone}`)
+      .dispatchEvent(suite.Event.Click);
+    await appDrawer.querySelector(suite.Css.FormTag).dispatchEvent(suite.Event.Submit);
+    await settleApp();
+    assert.equal(
+      appDrawer
+        .querySelector(`${suite.Id.InspectorSettingsStyleTabPrefix}${SceneStyle.Combat}`)
+        .getAttribute(suite.Attr.AriaSelected),
+      suite.Attr.True,
+    );
+    assert.equal(
+      appDrawer
+        .querySelector(`${suite.Id.InspectorSettingsStylePrefix}${SceneStyle.Combat}${suite.Id.CampaignStyleSampleSuffix}`)
+        .getAttribute(suite.Attr.AriaInvalid),
+      suite.Attr.True,
+    );
+    assert.deepEqual(harness.unexpected, []);
+  });
+
+  it('Task 3 Fix Round 1 (M1-M3, L1-L2): isolates dirty prose dials on model save, clears externalBusy on mid-stream switch, enforces phone-first prose-dials-grid and focus/badge cascade', async () => {
+    const fixSuite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Three: 3,
+      Four: 4,
+      Eight: 8,
+      Thirty: 30,
+      ReplyReserveDefault: 1200,
+      Empty: '',
+      Event: Object.freeze({
+        Click: 'click',
+        Input: 'input',
+        Change: 'change',
+        Submit: 'submit',
+      }),
+      Method: Object.freeze({
+        Post: 'POST',
+      }),
+      Path: Object.freeze({
+        CampOneTurns: '/api/campaigns/camp-1/turns',
+        CampTwoTurns: '/api/campaigns/camp-2/turns',
+        StylesCss: path.join(PublicDirPath, 'styles.css'),
+      }),
+      Encoding: 'utf8',
+      Tag: Object.freeze({
+        Div: 'div',
+        Aside: 'aside',
+      }),
+      Id: Object.freeze({
+        Drawer: '#inspector-drawer',
+        SettingsDirector: '#settings-model-director',
+        SettingsForm: 'form',
+        DialsDensity: '#inspector-prose-density',
+        DialsShowTell: '#inspector-prose-show-tell',
+        DialsPovTightness: '#inspector-prose-pov-tightness',
+        DialsSessionFocus: '#inspector-prose-session-focus',
+        DialsCancel: '#inspector-prose-dials-cancel',
+        DialsSave: '#inspector-prose-dials-save',
+        DialsBadge: '#inspector-prose-dials-badge',
+        DialsCard: '#inspector-prose-dials-form',
+        ComposerBar: '#composer-bar',
+        ComposerInput: '#composer-text-input',
+        ChatView: '#chat-view',
+        StyleProfileEditor: '.scene-style-profile-editor',
+      }),
+      Css: Object.freeze({
+        ProseDialsGrid: '.prose-dials-grid',
+        FormGridTwo: '.form-grid-two',
+        FieldGroup: '.field-group',
+        MinWidthZero: 'min-width: 0',
+        StyleProfileBadge: '.style-profile-badge',
+        StylePillSlate: '.style-pill--slate',
+        MediaMin768: '@media (min-width: 768px)',
+        TwoColGrid: 'repeat(2, minmax(0, 1fr))',
+        SingleColGrid: 'minmax(0, 1fr)',
+      }),
+      Text: Object.freeze({
+        SettingsTab: 'Settings',
+        SettingsTabId: 'settings',
+        SecondCampaignId: 'camp-2',
+        LiveCampaignId: 'camp-l1',
+        LiveCampaignTitle: 'Focus Test',
+        UpdatedDirector: 'openrouter/new-director',
+        DirtyFocus: 'Unsaved harbor focus',
+        TwoActive: '2 active',
+        TurnPrompt: 'Look down the alley.',
+        SecondTurnPrompt: 'Check the tavern door.',
+        SendButton: 'Send',
+        ForbiddenFocus: 'Bad <focus> tag',
+        ValidFocus: 'Follow the courier',
+        Models: Object.freeze({
+          director: 'openrouter/dir',
+          composer: 'openrouter/comp',
+          main: 'openrouter/main',
+          recurring: 'openrouter/rec',
+          scribe: 'openrouter/scribe',
+        }),
+      }),
+    });
+
+    const m1Harness = createBrowserHarness();
+    await m1Harness.app.init();
+    const m1Drawer = m1Harness.shell.querySelector(fixSuite.Id.Drawer);
+    await findButton(m1Drawer, fixSuite.Text.SettingsTab).dispatchEvent(fixSuite.Event.Click);
+    await settleApp();
+
+    const m1Density = m1Drawer.querySelector(fixSuite.Id.DialsDensity);
+    m1Density.value = ProseDensity.Dense;
+    await m1Density.dispatchEvent(fixSuite.Event.Change);
+    const m1Focus = m1Drawer.querySelector(fixSuite.Id.DialsSessionFocus);
+    m1Focus.value = fixSuite.Text.DirtyFocus;
+    await m1Focus.dispatchEvent(fixSuite.Event.Input);
+    assert.equal(m1Drawer.querySelector(fixSuite.Id.DialsBadge).textContent, fixSuite.Text.TwoActive);
+
+    const m1Director = m1Drawer.querySelector(fixSuite.Id.SettingsDirector);
+    m1Director.value = fixSuite.Text.UpdatedDirector;
+    await m1Director.dispatchEvent(fixSuite.Event.Input);
+    await m1Drawer.querySelector(fixSuite.Id.SettingsForm).dispatchEvent(fixSuite.Event.Submit);
+    await settleApp();
+
+    assert.equal(m1Drawer.querySelector(fixSuite.Id.DialsDensity).value, ProseDensity.Dense);
+    assert.equal(m1Drawer.querySelector(fixSuite.Id.DialsSessionFocus).value, fixSuite.Text.DirtyFocus);
+    assert.equal(m1Drawer.querySelector(fixSuite.Id.DialsBadge).textContent, fixSuite.Text.TwoActive);
+    assert.deepEqual(m1Harness.unexpected, []);
+
+    const turnGate = createDeferred();
+    let turnStarted = false;
+    const m2Harness = createBrowserHarness({
+      secondCampaign: true,
+      routeOverride: (request) => {
+        if (request.method === fixSuite.Method.Post && request.path === fixSuite.Path.CampOneTurns) {
+          turnStarted = true;
+          return turnGate.promise;
+        }
+        if (request.method === fixSuite.Method.Post && request.path === fixSuite.Path.CampTwoTurns) {
+          const doneFrame = `event: ${UiConstants.SseEvent.Done}\ndata: ${JSON.stringify({ sceneState: BrowserCampaign.sceneState })}\n\n`;
+          return new Response(doneFrame, {
+            status: HarnessDefaults.OkStatus,
+            headers: { [UiConstants.HttpHeader.ContentType]: UiConstants.ContentType.Sse },
+          });
+        }
+        return null;
+      },
+    });
+    await m2Harness.app.init();
+    const m2Drawer = m2Harness.shell.querySelector(fixSuite.Id.Drawer);
+    await findButton(m2Drawer, fixSuite.Text.SettingsTab).dispatchEvent(fixSuite.Event.Click);
+    await settleApp();
+
+    const composerInput = m2Harness.shell.querySelector(fixSuite.Id.ComposerInput);
+    composerInput.value = fixSuite.Text.TurnPrompt;
+    await composerInput.dispatchEvent(fixSuite.Event.Input);
+    const turnSubmitPromise = findButton(
+      m2Harness.shell.querySelector(fixSuite.Id.ComposerBar),
+      fixSuite.Text.SendButton,
+    ).dispatchEvent(fixSuite.Event.Click);
+    await waitUntil(() => turnStarted);
+
+    const sixLiveControlIds = [
+      fixSuite.Id.DialsDensity,
+      fixSuite.Id.DialsShowTell,
+      fixSuite.Id.DialsPovTightness,
+      fixSuite.Id.DialsSessionFocus,
+      fixSuite.Id.DialsCancel,
+      fixSuite.Id.DialsSave,
+    ];
+    for (const controlId of sixLiveControlIds) {
+      assert.equal(m2Drawer.querySelector(controlId).disabled, true);
+    }
+
+    await m2Harness.app.selectCampaign(fixSuite.Text.SecondCampaignId);
+    await turnSubmitPromise;
+    await settleApp();
+
+    for (const controlId of sixLiveControlIds) {
+      assert.equal(m2Drawer.querySelector(controlId).disabled, false);
+    }
+    assert.equal(
+      m2Harness.shell.querySelector(fixSuite.Id.ChatView).textContent.includes(fixSuite.Text.TurnPrompt),
+      false,
+    );
+
+    const campTwoComposerInput = m2Harness.shell.querySelector(fixSuite.Id.ComposerInput);
+    campTwoComposerInput.value = fixSuite.Text.SecondTurnPrompt;
+    await campTwoComposerInput.dispatchEvent(fixSuite.Event.Input);
+    await findButton(
+      m2Harness.shell.querySelector(fixSuite.Id.ComposerBar),
+      fixSuite.Text.SendButton,
+    ).dispatchEvent(fixSuite.Event.Click);
+    await settleApp();
+    const campTwoTurnRequests = m2Harness.requests.filter(
+      (request) => request.method === fixSuite.Method.Post && request.path === fixSuite.Path.CampTwoTurns,
+    );
+    assert.equal(campTwoTurnRequests.length, fixSuite.One);
+    assert.deepEqual(m2Harness.unexpected, []);
+
+    assert.equal(
+      m1Drawer.querySelector(fixSuite.Id.DialsCard).querySelectorAll(fixSuite.Css.ProseDialsGrid).length,
+      fixSuite.One,
+    );
+    assert.equal(
+      m1Drawer.querySelector(fixSuite.Id.DialsCard).querySelectorAll(fixSuite.Css.FormGridTwo).length,
+      fixSuite.Zero,
+    );
+    assert.equal(
+      m1Drawer.querySelector(fixSuite.Id.StyleProfileEditor).querySelectorAll(fixSuite.Css.ProseDialsGrid).length,
+      fixSuite.One,
+    );
+    assert.equal(
+      m1Drawer.querySelector(fixSuite.Id.StyleProfileEditor).querySelectorAll(fixSuite.Css.FormGridTwo).length,
+      fixSuite.Zero,
+    );
+
+    const { documentRef: builderDoc } = createFakeDomEnvironment();
+    const builderHost = builderDoc.createElement(fixSuite.Tag.Div);
+    const builderDraft = BuilderDraftState.createEmptyDraft();
+    const scenarioSection = new BuilderScenarioSection({
+      documentRef: builderDoc,
+      api: {},
+    });
+    scenarioSection.expandProseDials();
+    scenarioSection.render(builderHost, builderDraft);
+    const builderDialsDetails = builderHost.querySelector(`#${BuilderDraftState.FieldIds.ProseDialsSection}`);
+    assert.equal(builderDialsDetails.querySelectorAll(fixSuite.Css.ProseDialsGrid).length, fixSuite.Three);
+    assert.equal(builderDialsDetails.querySelectorAll(fixSuite.Css.FormGridTwo).length, fixSuite.Zero);
+
+    const stylesCss = fs.readFileSync(fixSuite.Path.StylesCss, fixSuite.Encoding);
+    const cssRules = parseCssRules(stylesCss);
+    const fieldGroupRule = cssRules.find(
+      (entry) => entry.selector === fixSuite.Css.FieldGroup && entry.atRules.length === fixSuite.Zero,
+    );
+    assert.notEqual(fieldGroupRule, undefined);
+    assert.equal(fieldGroupRule.body.includes(fixSuite.Css.MinWidthZero), true);
+
+    const proseDialsMobileRule = cssRules.find(
+      (entry) => entry.selector === fixSuite.Css.ProseDialsGrid && entry.atRules.length === fixSuite.Zero,
+    );
+    assert.notEqual(proseDialsMobileRule, undefined);
+    assert.equal(proseDialsMobileRule.body.includes(fixSuite.Css.SingleColGrid), true);
+
+    const proseDialsTabletRule = cssRules.find(
+      (entry) =>
+        entry.selector === fixSuite.Css.ProseDialsGrid &&
+        entry.atRules.includes(fixSuite.Css.MediaMin768),
+    );
+    assert.notEqual(proseDialsTabletRule, undefined);
+    assert.equal(proseDialsTabletRule.body.includes(fixSuite.Css.TwoColGrid), true);
+
+    const badgeIdx = stylesCss.indexOf(fixSuite.Css.StyleProfileBadge);
+    const slateIdx = stylesCss.indexOf(fixSuite.Css.StylePillSlate);
+    assert.ok(badgeIdx > fixSuite.Zero && slateIdx > fixSuite.Zero);
+    assert.ok(badgeIdx < slateIdx);
+
+    const { documentRef: l1Doc } = createFakeDomEnvironment();
+    const l1DrawerEl = l1Doc.createElement(fixSuite.Tag.Aside);
+    const l1BackdropEl = l1Doc.createElement(fixSuite.Tag.Div);
+    l1Doc.body.append(l1DrawerEl, l1BackdropEl);
+    const l1SaveGate = createDeferred();
+    const l1Drawer = new InspectorDrawer({
+      drawerElement: l1DrawerEl,
+      backdropElement: l1BackdropEl,
+      documentRef: l1Doc,
+      callbacks: {
+        onSaveSettings: async () => {},
+        onSaveCampaignProseDials: async () => {
+          await l1SaveGate.promise;
+        },
+      },
+    });
+    const baseSettings = {
+      models: { ...fixSuite.Text.Models },
+      sceneStyles: { ...SceneStyle.Defaults },
+      publicOdds: fixSuite.Eight,
+      privateOdds: fixSuite.Thirty,
+      scribeInterval: fixSuite.One,
+      maxRepliesPerCharacter: fixSuite.One,
+      replyReserve: fixSuite.ReplyReserveDefault,
+      brainRoundTurns: fixSuite.Four,
+      pedantEnabled: true,
+      dailyWarnUsd: null,
+    };
+    l1Drawer.setSettings(baseSettings);
+    l1Drawer.setCampaign({
+      id: fixSuite.Text.LiveCampaignId,
+      title: fixSuite.Text.LiveCampaignTitle,
+      proseDensity: ProseDensity.Unset,
+      showTell: ShowTell.Unset,
+      povTightness: PovTightness.Unset,
+      sessionFocus: fixSuite.Empty,
+      sceneState: { pinnedStyle: null },
+    });
+    l1Drawer.setTab(fixSuite.Text.SettingsTabId);
+
+    const l1FocusInput = l1DrawerEl.querySelector(fixSuite.Id.DialsSessionFocus);
+    l1FocusInput.value = fixSuite.Text.ForbiddenFocus;
+    await l1FocusInput.dispatchEvent(fixSuite.Event.Input);
+    const l1SaveBtn = l1DrawerEl.querySelector(fixSuite.Id.DialsSave);
+    l1SaveBtn.focus();
+    await l1SaveBtn.dispatchEvent(fixSuite.Event.Click);
+    assert.equal(l1Doc.activeElement, l1DrawerEl.querySelector(fixSuite.Id.DialsSessionFocus));
+
+    const l1ValidFocusInput = l1DrawerEl.querySelector(fixSuite.Id.DialsSessionFocus);
+    l1ValidFocusInput.focus();
+    l1ValidFocusInput.value = fixSuite.Text.ValidFocus;
+    await l1ValidFocusInput.dispatchEvent(fixSuite.Event.Input);
+    l1Drawer.setSettings({ ...baseSettings });
+    assert.equal(l1Doc.activeElement, l1DrawerEl.querySelector(fixSuite.Id.DialsSessionFocus));
+
+    const l1SaveBtnValid = l1DrawerEl.querySelector(fixSuite.Id.DialsSave);
+    l1SaveBtnValid.focus();
+    const l1SavePromise = l1SaveBtnValid.dispatchEvent(fixSuite.Event.Click);
+    l1SaveGate.resolve();
+    await l1SavePromise;
+    assert.equal(l1Doc.activeElement, l1DrawerEl.querySelector(fixSuite.Id.DialsSave));
   });
 });

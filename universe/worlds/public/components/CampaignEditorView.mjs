@@ -2,7 +2,9 @@ import { AlertBanner } from './AlertBanner.mjs';
 import { CollapsibleSection } from './CollapsibleSection.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { GlossaryTab } from './GlossaryTab.mjs';
+import { ProseDialOptions } from './ProseDialOptions.mjs';
 import { SceneStyleOptions } from './SceneStyleOptions.mjs';
+import { SceneStyleProfileEditor } from './SceneStyleProfileEditor.mjs';
 import { VisualStylePresets } from './VisualStylePresets.mjs';
 import { WorldDefaultChoices } from './WorldDefaultChoices.mjs';
 
@@ -314,6 +316,14 @@ export class CampaignEditorView {
     'refusalPolicy',
     'directorInitiative',
     'proseSample',
+    'styleAnchor',
+    'proseDensity',
+    'vocabularyRegister',
+    'showTell',
+    'povTightness',
+    'genreFlavor',
+    'avoidWords',
+    'sessionFocus',
     'forcedRelation',
     'encounterPublicOdds',
     'encounterPrivateOdds',
@@ -341,7 +351,6 @@ export class CampaignEditorView {
     TitleRows: 3,
     StyleRows: 2,
     RuleTextRows: 4,
-    SceneStyleRows: 3,
     PoolLinesRows: 4,
   });
 
@@ -368,6 +377,17 @@ export class CampaignEditorView {
     RefusalPolicySelect: 'campaign-refusal-policy-select',
     DirectorInitiativeSelect: 'campaign-modal-director-initiative',
     ProseSampleInput: 'campaign-prose-sample-input',
+    ProseDialsBadge: 'campaign-prose-dials-badge',
+    ProsePresetPrefix: 'campaign-prose-preset-',
+    ProseResetDialsButton: 'campaign-prose-reset-dials-btn',
+    ProseDensitySelect: 'campaign-prose-density-select',
+    VocabularyRegisterSelect: 'campaign-vocabulary-register-select',
+    ShowTellSelect: 'campaign-show-tell-select',
+    PovTightnessSelect: 'campaign-pov-tightness-select',
+    StyleAnchorInput: 'campaign-style-anchor-input',
+    GenreFlavorInput: 'campaign-genre-flavor-input',
+    SessionFocusInput: 'campaign-session-focus-input',
+    AvoidWordsInput: 'campaign-avoid-words-input',
     ForcedRelationInput: 'campaign-forced-relation-input',
     ForcedPresetPrefix: 'campaign-forced-preset-',
     ForcedClearButton: 'campaign-forced-clear',
@@ -449,6 +469,16 @@ export class CampaignEditorView {
     PresetRow: 'preset-chip-row',
     PresetChip: 'preset-chip',
     PresetChipActive: 'preset-chip is-active',
+    ProseCardGroup: 'prose-card-group',
+    ProseSectionCard: 'prose-section-card',
+    ProseSectionCardDials: 'prose-section-card prose-section-card--dials',
+    ProseCardHeader: 'prose-card-header',
+    ProseDialsBadge: 'prose-dials-badge',
+    ProseDialsBadgeActive: 'prose-dials-badge is-active',
+    ProseDialsGrid: 'prose-dials-grid',
+    PresetPillBar: 'preset-pill-bar',
+    StylePillBase: 'style-pill',
+    StylePillTokenPrefix: 'style-pill--',
     ButtonPrimary: 'btn btn-primary',
     ButtonPrimaryLoading: 'btn btn-primary is-loading',
     ButtonSecondary: 'btn btn-secondary',
@@ -502,8 +532,25 @@ export class CampaignEditorView {
     RefusalPolicyLabel: 'Refusal policy',
     DirectorInitiativeLabel: 'Director initiative',
     DirectorInitiativeHint: 'How proactively the Director drives NPCs, active opposition, and scene transitions. Lower it as the player character takes the lead.',
+    CoreProseCardTitle: 'Core Prose & Policy',
+    ProseMixingBoardTitle: 'Prose Mixing Board (Optional Dials)',
+    ResetDials: 'Reset dials',
+    ProseDensityLabel: 'Prose density',
+    VocabularyRegisterLabel: 'Vocabulary register',
+    ShowTellLabel: 'Show / tell',
+    PovTightnessLabel: 'POV tightness',
+    StyleAnchorLabel: 'Style anchor',
+    StyleAnchorPlaceholder: 'Optional author, voice, or cadence touchstone (max 200 chars)',
+    GenreFlavorLabel: 'Genre flavor',
+    GenreFlavorPlaceholder: 'Optional genre notes & tone cues (max 300 chars)',
+    SessionFocusLabel: 'Session focus',
+    SessionFocusPlaceholder: 'Optional arc focus for the current session (max 300 chars)',
+    AvoidWordsLabel: 'Avoid words',
+    AvoidWordsPlaceholder: 'Comma-separated stale words to avoid (up to 20 terms)',
+    AvoidWordsHint: 'Up to 20 comma-separated terms (max 40 characters per term).',
     ProseSampleLabel: 'Prose sample (optional)',
     ProseSamplePlaceholder: 'Optional 1–2 paragraph example of the narrative style and cadence you want the Narrator to match',
+    ProseSampleHint: 'Per-scene prose samples in Rules & Styles override this sample for that scene type.',
     ForcedRelationLabel: 'Forced encounter relation',
     ForcedRelationPlaceholder: 'Optional baseline attitude for new encounters',
     PublicOddsLabel: 'Public odds (1/N, 0=off)',
@@ -826,7 +873,7 @@ export class CampaignEditorView {
         }
       }
       for (const styleEntry of state.styleEntries) {
-        if (styleEntry.text !== styleEntry.loaded) {
+        if (!ProseDialOptions.areProfilesEqual(styleEntry.profile, styleEntry.loaded)) {
           return true;
         }
       }
@@ -956,6 +1003,7 @@ export class CampaignEditorView {
       ? campaign.directorContentGuidance
       : null;
     const initialPools = CampaignEditorView.#poolsToDraft(campaign.streetLifePools);
+    const initialDials = ProseDialOptions.normalizeDialValues(campaign);
     const initialValues = {
       campaignType,
       title: String(campaign.title ?? CampaignEditorView.#Empty),
@@ -994,6 +1042,7 @@ export class CampaignEditorView {
       proseSample: typeof campaign.proseSample === CampaignEditorView.#ValueType.String
         ? campaign.proseSample
         : CampaignEditorView.#Empty,
+      ...initialDials,
       forcedRelation: initialForcedRelation,
       encounterPublicOdds: String(campaign.encounterPublicOdds ?? CampaignEditorView.#Defaults.PublicOdds),
       encounterPrivateOdds: String(campaign.encounterPrivateOdds ?? CampaignEditorView.#Defaults.PrivateOdds),
@@ -1041,6 +1090,7 @@ export class CampaignEditorView {
       loadedRulesById: new Map(),
       groups: [],
       styleEntries: [],
+      activeStyleKey: SceneStyleOptions[CampaignEditorView.#ZeroLength].value,
       defaultContentGuidance: null,
       storedProseContentGuidance,
       storedDirectorContentGuidance,
@@ -1146,11 +1196,18 @@ export class CampaignEditorView {
             };
           }),
         }));
-        state.styleEntries = SceneStyleOptions.map((option) => ({
-          option,
-          loaded: protocol.sceneStyles[option.value],
-          text: protocol.sceneStyles[option.value],
-        }));
+        state.styleEntries = SceneStyleOptions.map((option) => {
+          const normalized = ProseDialOptions.normalizeSceneStyleProfile(
+            option,
+            protocol.sceneStyleProfiles,
+            protocol.sceneStyles,
+          );
+          return {
+            option,
+            loaded: { ...normalized },
+            profile: { ...normalized },
+          };
+        });
         state.defaultContentGuidance = protocol.contentGuidance !== undefined && protocol.contentGuidance !== null
           ? protocol.contentGuidance
           : null;
@@ -1700,6 +1757,20 @@ export class CampaignEditorView {
         }
       }
     } else if (state.activeSection === CampaignEditorView.Section.Prose) {
+      const proseGroup = this.#documentRef.createElement(CampaignEditorView.#Tag.Div);
+      proseGroup.className = CampaignEditorView.#Css.ProseCardGroup;
+
+      const coreProseCard = this.#documentRef.createElement(CampaignEditorView.#Tag.Div);
+      coreProseCard.className = CampaignEditorView.#Css.ProseSectionCard;
+
+      const coreProseHeader = this.#documentRef.createElement(CampaignEditorView.#Tag.Div);
+      coreProseHeader.className = CampaignEditorView.#Css.ProseCardHeader;
+      const coreProseHeading = this.#documentRef.createElement(CampaignEditorView.#Tag.HeadingThree);
+      coreProseHeading.className = CampaignEditorView.#Css.SectionTitle;
+      coreProseHeading.textContent = CampaignEditorView.#Text.CoreProseCardTitle;
+      coreProseHeader.append(coreProseHeading);
+      coreProseCard.append(coreProseHeader);
+
       const proseRow = this.#documentRef.createElement(CampaignEditorView.#Tag.Div);
       proseRow.className = CampaignEditorView.#Css.FieldPair;
       const replyLengthField = this.#createField(
@@ -1838,7 +1909,7 @@ export class CampaignEditorView {
       );
       directorInitiativeField.append(this.#createHintLine(CampaignEditorView.#Text.DirectorInitiativeHint));
       proseRow.append(directorInitiativeField);
-      sectionHost.append(proseRow);
+      coreProseCard.append(proseRow);
 
       const proseSampleInput = this.#documentRef.createElement(CampaignEditorView.#Tag.Textarea);
       proseSampleInput.id = CampaignEditorView.#Ids.ProseSampleInput;
@@ -1852,7 +1923,9 @@ export class CampaignEditorView {
         state.values.proseSample = proseSampleInput.value;
         this.#syncDirtyIndicator();
       });
-      sectionHost.append(this.#createField(CampaignEditorView.#Text.ProseSampleLabel, proseSampleInput));
+      const proseSampleField = this.#createField(CampaignEditorView.#Text.ProseSampleLabel, proseSampleInput);
+      proseSampleField.append(this.#createHintLine(CampaignEditorView.#Text.ProseSampleHint));
+      coreProseCard.append(proseSampleField);
 
       const ambienceField = this.#createField(
         CampaignEditorView.#Text.AmbienceCadenceLabel,
@@ -1872,7 +1945,223 @@ export class CampaignEditorView {
         }),
       );
       ambienceField.append(this.#createHintLine(CampaignEditorView.#Text.AmbienceCadenceHint));
-      sectionHost.append(ambienceField);
+      coreProseCard.append(ambienceField);
+
+      const dialsCard = this.#documentRef.createElement(CampaignEditorView.#Tag.Div);
+      dialsCard.className = CampaignEditorView.#Css.ProseSectionCardDials;
+
+      const dialsHeader = this.#documentRef.createElement(CampaignEditorView.#Tag.Div);
+      dialsHeader.className = CampaignEditorView.#Css.ProseCardHeader;
+      const dialsHeading = this.#documentRef.createElement(CampaignEditorView.#Tag.HeadingThree);
+      dialsHeading.className = CampaignEditorView.#Css.SectionTitle;
+      dialsHeading.textContent = CampaignEditorView.#Text.ProseMixingBoardTitle;
+      const dialsBadge = this.#documentRef.createElement(CampaignEditorView.#Tag.Span);
+      dialsBadge.id = CampaignEditorView.#Ids.ProseDialsBadge;
+      /**
+       * @returns {void}
+       */
+      const syncDialsBadge = () => {
+        const activeCount = ProseDialOptions.countActiveDials(state.values);
+        dialsBadge.className = activeCount > CampaignEditorView.#ZeroLength
+          ? CampaignEditorView.#Css.ProseDialsBadgeActive
+          : CampaignEditorView.#Css.ProseDialsBadge;
+        dialsBadge.textContent = ProseDialOptions.formatActiveBadge(activeCount);
+      };
+      syncDialsBadge();
+      dialsHeader.append(dialsHeading, dialsBadge);
+      dialsCard.append(dialsHeader);
+
+      const presetBar = this.#documentRef.createElement(CampaignEditorView.#Tag.Div);
+      presetBar.className = CampaignEditorView.#Css.PresetPillBar;
+      for (const presetDef of ProseDialOptions.StarterPresets) {
+        const presetBtn = this.#documentRef.createElement(CampaignEditorView.#Tag.Button);
+        presetBtn.id = `${CampaignEditorView.#Ids.ProsePresetPrefix}${presetDef.id}`;
+        presetBtn.type = CampaignEditorView.#ButtonType.Button;
+        presetBtn.className = `${CampaignEditorView.#Css.StylePillBase} ${CampaignEditorView.#Css.StylePillTokenPrefix}${presetDef.token}`;
+        presetBtn.textContent = presetDef.label;
+        presetBtn.disabled = isBusy;
+        presetBtn.addEventListener(CampaignEditorView.#Event.Click, () => {
+          if (this.#isBusy(state)) {
+            return;
+          }
+          Object.assign(state.values, presetDef.dials);
+          this.#renderKeepingFocus({ returnFocusId: presetBtn.id });
+        });
+        presetBar.append(presetBtn);
+      }
+
+      const resetDialsBtn = this.#documentRef.createElement(CampaignEditorView.#Tag.Button);
+      resetDialsBtn.id = CampaignEditorView.#Ids.ProseResetDialsButton;
+      resetDialsBtn.type = CampaignEditorView.#ButtonType.Button;
+      resetDialsBtn.className = CampaignEditorView.#Css.ButtonSecondaryCompact;
+      resetDialsBtn.textContent = CampaignEditorView.#Text.ResetDials;
+      resetDialsBtn.disabled = isBusy;
+      resetDialsBtn.addEventListener(CampaignEditorView.#Event.Click, () => {
+        if (this.#isBusy(state)) {
+          return;
+        }
+        Object.assign(state.values, ProseDialOptions.defaultDialValues());
+        this.#renderKeepingFocus({ returnFocusId: CampaignEditorView.#Ids.ProseResetDialsButton });
+      });
+      presetBar.append(resetDialsBtn);
+      dialsCard.append(presetBar);
+
+      const dialsSelectGrid = this.#documentRef.createElement(CampaignEditorView.#Tag.Div);
+      dialsSelectGrid.className = CampaignEditorView.#Css.ProseDialsGrid;
+      dialsSelectGrid.append(
+        this.#createField(
+          CampaignEditorView.#Text.ProseDensityLabel,
+          this.#createSelect({
+            id: CampaignEditorView.#Ids.ProseDensitySelect,
+            options: ProseDialOptions.DensityOptions,
+            value: state.values.proseDensity,
+            disabled: isBusy,
+            /**
+             * @param {string} nextValue
+             * @returns {void}
+             */
+            onChange: (nextValue) => {
+              state.values.proseDensity = nextValue;
+              syncDialsBadge();
+              this.#syncDirtyIndicator();
+            },
+          }),
+        ),
+        this.#createField(
+          CampaignEditorView.#Text.VocabularyRegisterLabel,
+          this.#createSelect({
+            id: CampaignEditorView.#Ids.VocabularyRegisterSelect,
+            options: ProseDialOptions.RegisterOptions,
+            value: state.values.vocabularyRegister,
+            disabled: isBusy,
+            /**
+             * @param {string} nextValue
+             * @returns {void}
+             */
+            onChange: (nextValue) => {
+              state.values.vocabularyRegister = nextValue;
+              syncDialsBadge();
+              this.#syncDirtyIndicator();
+            },
+          }),
+        ),
+        this.#createField(
+          CampaignEditorView.#Text.ShowTellLabel,
+          this.#createSelect({
+            id: CampaignEditorView.#Ids.ShowTellSelect,
+            options: ProseDialOptions.ShowTellOptions,
+            value: state.values.showTell,
+            disabled: isBusy,
+            /**
+             * @param {string} nextValue
+             * @returns {void}
+             */
+            onChange: (nextValue) => {
+              state.values.showTell = nextValue;
+              syncDialsBadge();
+              this.#syncDirtyIndicator();
+            },
+          }),
+        ),
+        this.#createField(
+          CampaignEditorView.#Text.PovTightnessLabel,
+          this.#createSelect({
+            id: CampaignEditorView.#Ids.PovTightnessSelect,
+            options: ProseDialOptions.PovTightnessOptions,
+            value: state.values.povTightness,
+            disabled: isBusy,
+            /**
+             * @param {string} nextValue
+             * @returns {void}
+             */
+            onChange: (nextValue) => {
+              state.values.povTightness = nextValue;
+              syncDialsBadge();
+              this.#syncDirtyIndicator();
+            },
+          }),
+        ),
+      );
+      dialsCard.append(dialsSelectGrid);
+
+      const dialsTextRowOne = this.#documentRef.createElement(CampaignEditorView.#Tag.Div);
+      dialsTextRowOne.className = CampaignEditorView.#Css.ProseDialsGrid;
+
+      const styleAnchorInput = this.#documentRef.createElement(CampaignEditorView.#Tag.Input);
+      styleAnchorInput.id = CampaignEditorView.#Ids.StyleAnchorInput;
+      styleAnchorInput.type = CampaignEditorView.#InputType.Text;
+      styleAnchorInput.className = CampaignEditorView.#Css.FieldControl;
+      styleAnchorInput.maxLength = ProseDialOptions.Limits.MaxStyleAnchorLength;
+      styleAnchorInput.value = state.values.styleAnchor;
+      styleAnchorInput.disabled = isBusy;
+      styleAnchorInput.placeholder = CampaignEditorView.#Text.StyleAnchorPlaceholder;
+      styleAnchorInput.addEventListener(CampaignEditorView.#Event.Input, () => {
+        state.values.styleAnchor = styleAnchorInput.value;
+        syncDialsBadge();
+        this.#syncDirtyIndicator();
+      });
+
+      const genreFlavorInput = this.#documentRef.createElement(CampaignEditorView.#Tag.Input);
+      genreFlavorInput.id = CampaignEditorView.#Ids.GenreFlavorInput;
+      genreFlavorInput.type = CampaignEditorView.#InputType.Text;
+      genreFlavorInput.className = CampaignEditorView.#Css.FieldControl;
+      genreFlavorInput.maxLength = ProseDialOptions.Limits.MaxGenreFlavorLength;
+      genreFlavorInput.value = state.values.genreFlavor;
+      genreFlavorInput.disabled = isBusy;
+      genreFlavorInput.placeholder = CampaignEditorView.#Text.GenreFlavorPlaceholder;
+      genreFlavorInput.addEventListener(CampaignEditorView.#Event.Input, () => {
+        state.values.genreFlavor = genreFlavorInput.value;
+        syncDialsBadge();
+        this.#syncDirtyIndicator();
+      });
+
+      dialsTextRowOne.append(
+        this.#createField(CampaignEditorView.#Text.StyleAnchorLabel, styleAnchorInput),
+        this.#createField(CampaignEditorView.#Text.GenreFlavorLabel, genreFlavorInput),
+      );
+      dialsCard.append(dialsTextRowOne);
+
+      const dialsTextRowTwo = this.#documentRef.createElement(CampaignEditorView.#Tag.Div);
+      dialsTextRowTwo.className = CampaignEditorView.#Css.ProseDialsGrid;
+
+      const sessionFocusInput = this.#documentRef.createElement(CampaignEditorView.#Tag.Input);
+      sessionFocusInput.id = CampaignEditorView.#Ids.SessionFocusInput;
+      sessionFocusInput.type = CampaignEditorView.#InputType.Text;
+      sessionFocusInput.className = CampaignEditorView.#Css.FieldControl;
+      sessionFocusInput.maxLength = ProseDialOptions.Limits.MaxSessionFocusLength;
+      sessionFocusInput.value = state.values.sessionFocus;
+      sessionFocusInput.disabled = isBusy;
+      sessionFocusInput.placeholder = CampaignEditorView.#Text.SessionFocusPlaceholder;
+      sessionFocusInput.addEventListener(CampaignEditorView.#Event.Input, () => {
+        state.values.sessionFocus = sessionFocusInput.value;
+        syncDialsBadge();
+        this.#syncDirtyIndicator();
+      });
+
+      const avoidWordsInput = this.#documentRef.createElement(CampaignEditorView.#Tag.Input);
+      avoidWordsInput.id = CampaignEditorView.#Ids.AvoidWordsInput;
+      avoidWordsInput.type = CampaignEditorView.#InputType.Text;
+      avoidWordsInput.className = CampaignEditorView.#Css.FieldControl;
+      avoidWordsInput.maxLength = ProseDialOptions.Limits.MaxAvoidWordsLength;
+      avoidWordsInput.value = state.values.avoidWords;
+      avoidWordsInput.disabled = isBusy;
+      avoidWordsInput.placeholder = CampaignEditorView.#Text.AvoidWordsPlaceholder;
+      avoidWordsInput.addEventListener(CampaignEditorView.#Event.Input, () => {
+        state.values.avoidWords = avoidWordsInput.value;
+        syncDialsBadge();
+        this.#syncDirtyIndicator();
+      });
+      const avoidWordsField = this.#createField(CampaignEditorView.#Text.AvoidWordsLabel, avoidWordsInput);
+      avoidWordsField.append(this.#createHintLine(CampaignEditorView.#Text.AvoidWordsHint));
+
+      dialsTextRowTwo.append(
+        this.#createField(CampaignEditorView.#Text.SessionFocusLabel, sessionFocusInput),
+        avoidWordsField,
+      );
+      dialsCard.append(dialsTextRowTwo);
+
+      proseGroup.append(coreProseCard, dialsCard);
+      sectionHost.append(proseGroup);
     } else if (state.activeSection === CampaignEditorView.Section.StreetLife) {
       const streetLifeSection = this.#documentRef.createElement(CampaignEditorView.#Tag.Div);
       streetLifeSection.id = CampaignEditorView.#Ids.StreetLifeSection;
@@ -2427,15 +2716,20 @@ export class CampaignEditorView {
                 errorKey: CampaignEditorView.#StateKey.ResetStylesError,
                 returnFocusId: CampaignEditorView.#Ids.ResetStylesButton,
                 /**
-                 * @param {{sceneStyles: Record<string, string>}} defaults
+                 * @param {{sceneStyles?: Record<string, string>, sceneStyleProfiles?: Record<string, object>}} defaults
                  * @returns {void}
                  */
                 onLoaded: (defaults) => {
                   for (const styleEntry of state.styleEntries) {
-                    const nextStyle = defaults.sceneStyles[styleEntry.option.value];
-                    if (typeof nextStyle === CampaignEditorView.#ValueType.String) {
-                      styleEntry.text = nextStyle;
-                    }
+                    const nextProfile = ProseDialOptions.normalizeSceneStyleProfile(
+                      styleEntry.option,
+                      defaults.sceneStyleProfiles,
+                      defaults.sceneStyles,
+                    );
+                    styleEntry.profile.text = nextProfile.text;
+                    styleEntry.profile.proseDensity = nextProfile.proseDensity;
+                    styleEntry.profile.showTell = nextProfile.showTell;
+                    styleEntry.profile.proseSample = nextProfile.proseSample;
                   }
                 },
               });
@@ -2457,19 +2751,33 @@ export class CampaignEditorView {
          * @returns {void}
          */
         appendLoaded: (section) => {
-          for (const styleEntry of state.styleEntries) {
-            const styleTextarea = this.#documentRef.createElement(CampaignEditorView.#Tag.Textarea);
-            styleTextarea.id = `${CampaignEditorView.#Ids.SceneStylePrefix}${styleEntry.option.value}`;
-            styleTextarea.className = CampaignEditorView.#Css.FieldControl;
-            styleTextarea.rows = CampaignEditorView.#Defaults.SceneStyleRows;
-            styleTextarea.value = styleEntry.text;
-            styleTextarea.disabled = isBusy;
-            styleTextarea.addEventListener(CampaignEditorView.#Event.Input, () => {
-              styleEntry.text = styleTextarea.value;
-              this.#syncDirtyIndicator();
-            });
-            section.append(this.#createField(styleEntry.option.label, styleTextarea));
-          }
+          const profilesByStyle = Object.fromEntries(
+            state.styleEntries.map((styleEntry) => [styleEntry.option.value, styleEntry.profile]),
+          );
+          section.append(
+            SceneStyleProfileEditor.build({
+              documentRef: this.#documentRef,
+              idPrefix: CampaignEditorView.#Ids.SceneStylePrefix,
+              profiles: profilesByStyle,
+              activeStyle: state.activeStyleKey,
+              disabled: isBusy,
+              /**
+               * @param {string} nextStyle
+               * @param {string} tabId
+               * @returns {void}
+               */
+              onSelectStyle: (nextStyle, tabId) => {
+                state.activeStyleKey = nextStyle;
+                this.#renderKeepingFocus({ returnFocusId: tabId });
+              },
+              /**
+               * @returns {void}
+               */
+              onChangeProfile: () => {
+                this.#syncDirtyIndicator();
+              },
+            }),
+          );
         },
       }));
 
@@ -2722,6 +3030,27 @@ export class CampaignEditorView {
         return;
       }
 
+      const proseDialsError = ProseDialOptions.validateProseDials(state.values);
+      if (proseDialsError !== null) {
+        const dialFieldIds = {
+          [ProseDialOptions.DialField.StyleAnchor]: CampaignEditorView.#Ids.StyleAnchorInput,
+          [ProseDialOptions.DialField.ProseDensity]: CampaignEditorView.#Ids.ProseDensitySelect,
+          [ProseDialOptions.DialField.VocabularyRegister]: CampaignEditorView.#Ids.VocabularyRegisterSelect,
+          [ProseDialOptions.DialField.ShowTell]: CampaignEditorView.#Ids.ShowTellSelect,
+          [ProseDialOptions.DialField.PovTightness]: CampaignEditorView.#Ids.PovTightnessSelect,
+          [ProseDialOptions.DialField.GenreFlavor]: CampaignEditorView.#Ids.GenreFlavorInput,
+          [ProseDialOptions.DialField.AvoidWords]: CampaignEditorView.#Ids.AvoidWordsInput,
+          [ProseDialOptions.DialField.SessionFocus]: CampaignEditorView.#Ids.SessionFocusInput,
+        };
+        this.#failValidation(
+          state,
+          CampaignEditorView.Section.Prose,
+          dialFieldIds[proseDialsError.field] ?? CampaignEditorView.#Ids.ProseDensitySelect,
+          proseDialsError.message,
+        );
+        return;
+      }
+
       if (state.streetLifePools.length > CampaignEditorView.#Defaults.MaxPoolsPerCampaign) {
         this.#failValidation(
           state,
@@ -2959,6 +3288,23 @@ export class CampaignEditorView {
       }
 
       if (state.protocolPhase === CampaignEditorView.#ProtocolPhase.Loaded) {
+        for (const styleEntry of state.styleEntries) {
+          const styleProfileError = ProseDialOptions.validateSceneStyleProfile(styleEntry.profile);
+          if (styleProfileError !== null) {
+            state.activeStyleKey = styleEntry.option.value;
+            this.#failValidation(
+              state,
+              CampaignEditorView.Section.Protocol,
+              SceneStyleProfileEditor.fieldIdFor(
+                CampaignEditorView.#Ids.SceneStylePrefix,
+                styleEntry.option.value,
+                styleProfileError.field,
+              ),
+              styleProfileError.message,
+            );
+            return;
+          }
+        }
         for (const fieldDef of CampaignEditorView.#GuidanceFields) {
           const guidanceText = state.values[fieldDef.valueKey];
           if (CampaignEditorView.#ProseSampleForbiddenPattern.test(guidanceText)) {
@@ -3000,6 +3346,14 @@ export class CampaignEditorView {
         refusalPolicy: state.values.refusalPolicy,
         directorInitiative: state.values.directorInitiative,
         proseSample: state.values.proseSample,
+        styleAnchor: state.values.styleAnchor,
+        proseDensity: state.values.proseDensity,
+        vocabularyRegister: state.values.vocabularyRegister,
+        showTell: state.values.showTell,
+        povTightness: state.values.povTightness,
+        genreFlavor: state.values.genreFlavor,
+        avoidWords: state.values.avoidWords,
+        sessionFocus: state.values.sessionFocus,
         encounterPublicOdds: publicOdds,
         encounterPrivateOdds: privateOdds,
         autoAdvanceClock: state.values.autoAdvanceClock,
@@ -3066,11 +3420,19 @@ export class CampaignEditorView {
         if (changedRules.length > CampaignEditorView.#ZeroLength) {
           payload.rules = changedRules;
         }
-        const changedStyles = state.styleEntries
-          .filter((styleEntry) => styleEntry.text !== styleEntry.loaded)
-          .map((styleEntry) => [styleEntry.option.value, styleEntry.text]);
-        if (changedStyles.length > CampaignEditorView.#ZeroLength) {
-          payload.sceneStyles = Object.fromEntries(changedStyles);
+        const changedStyleProfiles = state.styleEntries
+          .filter((styleEntry) => !ProseDialOptions.areProfilesEqual(styleEntry.profile, styleEntry.loaded))
+          .map((styleEntry) => [
+            styleEntry.option.value,
+            {
+              text: styleEntry.profile.text,
+              proseDensity: styleEntry.profile.proseDensity,
+              showTell: styleEntry.profile.showTell,
+              proseSample: styleEntry.profile.proseSample,
+            },
+          ]);
+        if (changedStyleProfiles.length > CampaignEditorView.#ZeroLength) {
+          payload.sceneStyleProfiles = Object.fromEntries(changedStyleProfiles);
         }
         const nextProseGuidance = CampaignEditorView.#effectiveContentGuidance(
           state,

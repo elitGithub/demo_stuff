@@ -10,8 +10,10 @@ import { ImageProviderOptionView } from './ImageProviderOptionView.mjs';
 import { ItemsSubTab } from './ItemsSubTab.mjs';
 import { ModalLayer } from './ModalLayer.mjs';
 import { ModelCatalogView } from './ModelCatalogView.mjs';
+import { ProseDialOptions } from './ProseDialOptions.mjs';
 import { RelationsSubTab } from './RelationsSubTab.mjs';
 import { SceneStyleOptions } from './SceneStyleOptions.mjs';
+import { SceneStyleProfileEditor } from './SceneStyleProfileEditor.mjs';
 import { TimeOfDayOptions } from './TimeOfDayOptions.mjs';
 
 export class InspectorDrawer {
@@ -898,6 +900,37 @@ export class InspectorDrawer {
     ScribeIntervalError: 'Default Scribe interval must be a non-negative integer.',
     DailyWarnError: 'Daily spend warning must be a non-negative number or blank.',
   });
+  static #ProseDialsUi = Object.freeze({
+    CardId: 'inspector-prose-dials-form',
+    BadgeId: 'inspector-prose-dials-badge',
+    DensityId: 'inspector-prose-density',
+    ShowTellId: 'inspector-prose-show-tell',
+    PovTightnessId: 'inspector-prose-pov-tightness',
+    SessionFocusId: 'inspector-prose-session-focus',
+    CancelBtnId: 'inspector-prose-dials-cancel',
+    SaveBtnId: 'inspector-prose-dials-save',
+    CardClass: 'inspector-section inspector-prose-dials-card',
+    HeaderClass: 'prose-card-header',
+    BadgeClass: 'prose-dials-badge',
+    BadgeActiveClass: 'prose-dials-badge is-active',
+    GridClass: 'prose-dials-grid',
+    Heading: 'Campaign prose dials',
+    DensityLabel: 'Prose density',
+    ShowTellLabel: 'Show / tell',
+    PovTightnessLabel: 'POV tightness',
+    SessionFocusLabel: 'Session focus',
+    SessionFocusPlaceholder: 'Optional arc focus for this session (max 300 chars)',
+    SaveButton: 'Save prose dials',
+    SavedSuccess: 'Prose dials saved.',
+    SectionTag: 'section',
+    SpanTag: 'span',
+    OptionTag: 'option',
+    KeydownEvent: 'keydown',
+    EnterKey: 'Enter',
+    AriaInvalidAttr: 'aria-invalid',
+    TrueAttr: 'true',
+    HashPrefix: '#',
+  });
 
   static #CastSearchInputId = 'cast-search-input';
   static #CastArchiveCheckId = 'cast-include-archived';
@@ -1269,6 +1302,7 @@ export class InspectorDrawer {
     rulingsLoadingMore: false,
   };
   #jumpingFindingId = null;
+  #externalBusy = false;
 
   #settingsData = {
     serverSettings: null,
@@ -1284,11 +1318,20 @@ export class InspectorDrawer {
     modelDraftDirty: false,
     nonModelDraftDirty: false,
     globalDraftDirty: false,
+    proseDialsDirty: false,
+    proseDialsSaving: false,
+    proseDialsError: '',
+    proseDialsSuccess: '',
+    proseDialsDraft: ProseDialOptions.normalizeDialValues(null),
+    activeSceneStyle: SceneStyleOptions[InspectorDrawer.#SettingsNumbers.Zero].value,
     draft: {
       models: InspectorDrawer.#buildEmptyModelsDraft(),
       sampling: InspectorDrawer.#buildSamplingDraft(null),
-      sceneStyles: Object.fromEntries(
-        SceneStyleOptions.map((styleOpt) => [styleOpt.value, InspectorDrawer.#EmptyText]),
+      sceneStyleProfiles: Object.fromEntries(
+        SceneStyleOptions.map((styleOpt) => [
+          styleOpt.value,
+          ProseDialOptions.normalizeSceneStyleProfile(styleOpt, null, null),
+        ]),
       ),
       publicOdds: '8',
       privateOdds: '30',
@@ -1472,6 +1515,9 @@ export class InspectorDrawer {
     this.#settingsData.globalDraftDirty = false;
     if (this.#campaign !== null && !this.#settingsData.modelDraftDirty) {
       this.#hydrateCampaignModelDraft();
+    }
+    if (this.#campaign !== null && !this.#settingsData.proseDialsDirty) {
+      this.#hydrateCampaignProseDialsDraft();
     }
     if (this.#isOpen) {
       this.#drawerElement.classList.add('is-open');
@@ -1695,11 +1741,35 @@ export class InspectorDrawer {
   }
 
   /**
-   * @param {object | null} campaign
-   * @param {{resetDraft?: boolean, skipEncounterLoad?: boolean, forceSettingsHydrate?: boolean}} [options]
+   * @param {boolean} busy
    * @returns {void}
    */
-  setCampaign(campaign, { resetDraft = true, skipEncounterLoad = false, forceSettingsHydrate = false } = {}) {
+  setExternalBusy(busy) {
+    const nextBusy = Boolean(busy);
+    if (this.#externalBusy === nextBusy) {
+      return;
+    }
+    this.#externalBusy = nextBusy;
+    if (this.getActiveTab() === InspectorDrawer.#SettingsTabId) {
+      this.#renderKeepingFocus();
+    }
+  }
+
+  /**
+   * @param {object | null} campaign
+   * @param {{resetDraft?: boolean, skipEncounterLoad?: boolean, forceSettingsHydrate?: boolean, forceModelHydrate?: boolean, forceProseDialsHydrate?: boolean}} [options]
+   * @returns {void}
+   */
+  setCampaign(
+    campaign,
+    {
+      resetDraft = true,
+      skipEncounterLoad = false,
+      forceSettingsHydrate = false,
+      forceModelHydrate = false,
+      forceProseDialsHydrate = false,
+    } = {},
+  ) {
     const previousId = this.#campaign?.id ?? null;
     this.#campaign = campaign;
     const nextId = campaign?.id ?? null;
@@ -1715,6 +1785,10 @@ export class InspectorDrawer {
       this.#settingsData.editingGlobalDefaults = false;
       this.#settingsData.modelDraftDirty = false;
       this.#settingsData.globalDraftDirty = false;
+      this.#settingsData.proseDialsDirty = false;
+      this.#settingsData.proseDialsSaving = false;
+      this.#settingsData.proseDialsError = InspectorDrawer.#EmptyText;
+      this.#settingsData.proseDialsSuccess = InspectorDrawer.#EmptyText;
       this.#settingsData.error = InspectorDrawer.#EmptyText;
       this.#setSettingsSuccess(InspectorDrawer.#EmptyText);
       this.#sceneStyleRequestSeq += InspectorDrawer.#SceneParticipants.One;
@@ -1739,7 +1813,7 @@ export class InspectorDrawer {
       this.#hydrateSceneDraftFromCampaign(campaign);
       this.#resetQuickAddNpcState();
       this.#sceneError = InspectorDrawer.#EmptyText;
-      if (previousId !== nextId || forceSettingsHydrate || !this.#settingsData.modelDraftDirty) {
+      if (previousId !== nextId || forceSettingsHydrate || forceModelHydrate || !this.#settingsData.modelDraftDirty) {
         this.#settingsData.modelDraftDirty = false;
         if (campaign !== null) {
           this.#hydrateCampaignModelDraft();
@@ -1747,6 +1821,10 @@ export class InspectorDrawer {
           this.#hydrateNoCampaignModelDraft(this.#settingsData.serverSettings);
         }
       }
+    }
+    if (previousId !== nextId || forceSettingsHydrate || forceProseDialsHydrate || !this.#settingsData.proseDialsDirty) {
+      this.#settingsData.proseDialsDirty = false;
+      this.#hydrateCampaignProseDialsDraft();
     }
     this.#encountersTab.setCampaign(campaign, { resetDraft });
     const inFlashback = campaign?.sceneState?.flashback !== null && campaign?.sceneState?.flashback !== undefined;
@@ -2588,7 +2666,8 @@ export class InspectorDrawer {
     const hasAnyDirty =
       this.#settingsData.modelDraftDirty ||
       this.#settingsData.nonModelDraftDirty ||
-      this.#settingsData.globalDraftDirty;
+      this.#settingsData.globalDraftDirty ||
+      this.#settingsData.proseDialsDirty;
     if (this.getActiveTab() === InspectorDrawer.#SettingsTabId && hasAnyDirty) {
       this.#renderKeepingFocus();
     } else {
@@ -6693,14 +6772,225 @@ export class InspectorDrawer {
         appearanceCard.append(appearanceFooter);
         body.append(appearanceCard);
 
-        const settingsForm = this.#documentRef.createElement(InspectorDrawer.#SettingsText.FormTag);
-        settingsForm.className = InspectorDrawer.#SettingsText.FormClass;
-        settingsForm.noValidate = true;
-
         const busy = this.#settingsData.saving || this.#settingsData.clearingKey;
         const catalog = this.#settingsData.modelCatalog;
         const hasCampaign = this.#campaign !== null;
         const editingGlobalDefaults = hasCampaign && this.#settingsData.editingGlobalDefaults;
+
+        if (
+          hasCampaign &&
+          !editingGlobalDefaults &&
+          typeof this.#callbacks.onSaveCampaignProseDials === InspectorDrawer.#WorldStateUi.FunctionType
+        ) {
+          const dialsUi = InspectorDrawer.#ProseDialsUi;
+          const dialsDraft = this.#settingsData.proseDialsDraft;
+          const dialsBusy = this.#settingsData.proseDialsSaving || this.#externalBusy;
+
+          const dialsCard = this.#documentRef.createElement(dialsUi.SectionTag);
+          dialsCard.id = dialsUi.CardId;
+          dialsCard.className = dialsUi.CardClass;
+
+          const dialsHeader = this.#documentRef.createElement(InspectorDrawer.#SettingsText.DivTag);
+          dialsHeader.className = dialsUi.HeaderClass;
+          const dialsHeading = this.#documentRef.createElement(InspectorDrawer.#SettingsText.HeadingTag);
+          dialsHeading.className = InspectorDrawer.#SettingsText.TitleClass;
+          dialsHeading.textContent = dialsUi.Heading;
+
+          const dialsBadge = this.#documentRef.createElement(dialsUi.SpanTag);
+          dialsBadge.id = dialsUi.BadgeId;
+          /**
+           * @returns {void}
+           */
+          const syncLiveDialsBadge = () => {
+            const activeCount = ProseDialOptions.countActiveDials(dialsDraft, ProseDialOptions.LiveDialKeys);
+            dialsBadge.className = activeCount > InspectorDrawer.#SettingsNumbers.Zero
+              ? dialsUi.BadgeActiveClass
+              : dialsUi.BadgeClass;
+            dialsBadge.textContent = ProseDialOptions.formatActiveBadge(activeCount);
+          };
+          syncLiveDialsBadge();
+          dialsHeader.append(dialsHeading, dialsBadge);
+          dialsCard.append(dialsHeader);
+
+          /**
+           * @returns {Promise<void>}
+           */
+          const submitLiveProseDials = async () => {
+            if (this.#settingsData.proseDialsSaving || this.#externalBusy || this.#campaign === null) {
+              return;
+            }
+            const validationError = ProseDialOptions.validateProseDials({
+              ...ProseDialOptions.defaultDialValues(),
+              proseDensity: dialsDraft.proseDensity,
+              showTell: dialsDraft.showTell,
+              povTightness: dialsDraft.povTightness,
+              sessionFocus: dialsDraft.sessionFocus,
+            });
+            if (validationError !== null) {
+              const liveFieldIds = {
+                [ProseDialOptions.DialField.ProseDensity]: dialsUi.DensityId,
+                [ProseDialOptions.DialField.ShowTell]: dialsUi.ShowTellId,
+                [ProseDialOptions.DialField.PovTightness]: dialsUi.PovTightnessId,
+                [ProseDialOptions.DialField.SessionFocus]: dialsUi.SessionFocusId,
+              };
+              const targetId = liveFieldIds[validationError.field] ?? dialsUi.SessionFocusId;
+              this.#settingsData.proseDialsError = validationError.message;
+              this.#settingsData.proseDialsSuccess = InspectorDrawer.#EmptyText;
+              this.#renderMovingFocus(targetId);
+              const invalidEl = this.#drawerElement.querySelector(`${dialsUi.HashPrefix}${targetId}`);
+              if (invalidEl !== null) {
+                invalidEl.setAttribute(dialsUi.AriaInvalidAttr, dialsUi.TrueAttr);
+              }
+              return;
+            }
+            const targetCampaignId = this.#campaign.id;
+            this.#settingsData.proseDialsSaving = true;
+            this.#settingsData.proseDialsError = InspectorDrawer.#EmptyText;
+            this.#settingsData.proseDialsSuccess = InspectorDrawer.#EmptyText;
+            this.#renderKeepingFocus(dialsUi.SaveBtnId);
+            try {
+              await this.#callbacks.onSaveCampaignProseDials(targetCampaignId, {
+                proseDensity: dialsDraft.proseDensity,
+                showTell: dialsDraft.showTell,
+                povTightness: dialsDraft.povTightness,
+                sessionFocus: dialsDraft.sessionFocus,
+              });
+              if (this.#campaign?.id === targetCampaignId) {
+                this.#settingsData.proseDialsDirty = false;
+                this.#settingsData.proseDialsSuccess = dialsUi.SavedSuccess;
+              }
+            } catch (saveDialsError) {
+              if (this.#campaign?.id === targetCampaignId) {
+                this.#settingsData.proseDialsError = ErrorText.of(saveDialsError);
+              }
+            } finally {
+              if (this.#campaign?.id === targetCampaignId) {
+                this.#settingsData.proseDialsSaving = false;
+                this.#renderKeepingFocus(dialsUi.SaveBtnId);
+              }
+            }
+          };
+
+          const dialsGrid = this.#documentRef.createElement(InspectorDrawer.#SettingsText.DivTag);
+          dialsGrid.className = dialsUi.GridClass;
+
+          const liveSelectSpecs = [
+            {
+              id: dialsUi.DensityId,
+              label: dialsUi.DensityLabel,
+              key: ProseDialOptions.DialField.ProseDensity,
+              options: ProseDialOptions.DensityOptions,
+            },
+            {
+              id: dialsUi.ShowTellId,
+              label: dialsUi.ShowTellLabel,
+              key: ProseDialOptions.DialField.ShowTell,
+              options: ProseDialOptions.ShowTellOptions,
+            },
+            {
+              id: dialsUi.PovTightnessId,
+              label: dialsUi.PovTightnessLabel,
+              key: ProseDialOptions.DialField.PovTightness,
+              options: ProseDialOptions.PovTightnessOptions,
+            },
+          ];
+          for (const spec of liveSelectSpecs) {
+            const selectEl = this.#documentRef.createElement(InspectorDrawer.#SettingsText.SelectTag);
+            selectEl.id = spec.id;
+            selectEl.className = InspectorDrawer.#SettingsText.ControlClass;
+            selectEl.disabled = dialsBusy;
+            for (const optionEntry of spec.options) {
+              const optionEl = this.#documentRef.createElement(dialsUi.OptionTag);
+              optionEl.value = optionEntry.value;
+              optionEl.textContent = optionEntry.label;
+              selectEl.append(optionEl);
+            }
+            selectEl.value = dialsDraft[spec.key];
+            selectEl.addEventListener(InspectorDrawer.#SettingsText.ChangeEvent, () => {
+              dialsDraft[spec.key] = selectEl.value;
+              this.#settingsData.proseDialsDirty = true;
+              this.#settingsData.proseDialsSuccess = InspectorDrawer.#EmptyText;
+              syncLiveDialsBadge();
+            });
+            dialsGrid.append(this.#buildField(spec.label, selectEl));
+          }
+
+          const sessionFocusInput = this.#documentRef.createElement(InspectorDrawer.#SettingsText.InputTag);
+          sessionFocusInput.id = dialsUi.SessionFocusId;
+          sessionFocusInput.type = InspectorDrawer.#SettingsText.TextType;
+          sessionFocusInput.className = InspectorDrawer.#SettingsText.ControlClass;
+          sessionFocusInput.maxLength = ProseDialOptions.Limits.MaxSessionFocusLength;
+          sessionFocusInput.placeholder = dialsUi.SessionFocusPlaceholder;
+          sessionFocusInput.value = dialsDraft.sessionFocus;
+          sessionFocusInput.disabled = dialsBusy;
+          sessionFocusInput.addEventListener(InspectorDrawer.#SettingsText.InputEvent, () => {
+            dialsDraft.sessionFocus = sessionFocusInput.value;
+            this.#settingsData.proseDialsDirty = true;
+            this.#settingsData.proseDialsSuccess = InspectorDrawer.#EmptyText;
+            syncLiveDialsBadge();
+          });
+          sessionFocusInput.addEventListener(dialsUi.KeydownEvent, (keyEvent) => {
+            if (keyEvent.key === dialsUi.EnterKey) {
+              keyEvent.preventDefault();
+              void submitLiveProseDials();
+            }
+          });
+          dialsGrid.append(this.#buildField(dialsUi.SessionFocusLabel, sessionFocusInput));
+          dialsCard.append(dialsGrid);
+
+          if (this.#settingsData.proseDialsError.length > InspectorDrawer.#SettingsNumbers.Zero) {
+            dialsCard.append(
+              this.#buildAlert(this.#settingsData.proseDialsError, InspectorDrawer.#SettingsText.DangerLevel, () => {
+                this.#settingsData.proseDialsError = InspectorDrawer.#EmptyText;
+                this.#renderKeepingFocus();
+              }),
+            );
+          }
+          if (this.#settingsData.proseDialsSuccess.length > InspectorDrawer.#SettingsNumbers.Zero) {
+            dialsCard.append(
+              this.#buildAlert(this.#settingsData.proseDialsSuccess, InspectorDrawer.#SettingsText.SuccessLevel, () => {
+                this.#settingsData.proseDialsSuccess = InspectorDrawer.#EmptyText;
+                this.#renderKeepingFocus();
+              }),
+            );
+          }
+
+          const dialsFooter = this.#documentRef.createElement(InspectorDrawer.#SettingsText.DivTag);
+          dialsFooter.className = InspectorDrawer.#SettingsText.FooterClass;
+          dialsFooter.append(
+            this.#buildButton(InspectorDrawer.#SettingsText.CancelButton, {
+              id: dialsUi.CancelBtnId,
+              variant: InspectorDrawer.#SettingsText.SecondaryVariant,
+              compact: true,
+              disabled: dialsBusy,
+              onClick: () => {
+                if (this.#settingsData.proseDialsSaving || this.#externalBusy) {
+                  return;
+                }
+                this.#settingsData.proseDialsDirty = false;
+                this.#settingsData.proseDialsError = InspectorDrawer.#EmptyText;
+                this.#settingsData.proseDialsSuccess = InspectorDrawer.#EmptyText;
+                this.#hydrateCampaignProseDialsDraft();
+                this.#renderKeepingFocus(dialsUi.CancelBtnId);
+              },
+            }),
+            this.#buildButton(dialsUi.SaveButton, {
+              id: dialsUi.SaveBtnId,
+              variant: InspectorDrawer.#SettingsText.PrimaryVariant,
+              compact: true,
+              busy: this.#settingsData.proseDialsSaving,
+              busyLabel: InspectorDrawer.#SettingsText.SavingLabel,
+              disabled: dialsBusy,
+              onClick: () => submitLiveProseDials(),
+            }),
+          );
+          dialsCard.append(dialsFooter);
+          body.append(dialsCard);
+        }
+
+        const settingsForm = this.#documentRef.createElement(InspectorDrawer.#SettingsText.FormTag);
+        settingsForm.className = InspectorDrawer.#SettingsText.FormClass;
+        settingsForm.noValidate = true;
 
         const settingsTitle = this.#documentRef.createElement(InspectorDrawer.#SettingsText.HeadingTag);
         settingsTitle.className = InspectorDrawer.#SettingsText.TitleClass;
@@ -7118,19 +7408,31 @@ export class InspectorDrawer {
         stylesTitle.textContent = InspectorDrawer.#SceneStylesHeading;
         stylesSection.append(stylesTitle);
 
-        for (const styleOpt of SceneStyleOptions) {
-          const styleTextarea = this.#documentRef.createElement('textarea');
-          styleTextarea.id = `${InspectorDrawer.#SceneStyleTextareaIdPrefix}${styleOpt.value}`;
-          styleTextarea.rows = 3;
-          styleTextarea.className = InspectorDrawer.#SettingsStyleTextareaClass;
-          styleTextarea.value = draft.sceneStyles[styleOpt.value];
-          styleTextarea.disabled = busy;
-          styleTextarea.addEventListener('input', () => {
-            draft.sceneStyles[styleOpt.value] = styleTextarea.value;
-            this.#settingsData.nonModelDraftDirty = true;
-          });
-          stylesSection.append(this.#buildField(styleOpt.label, styleTextarea));
-        }
+        stylesSection.append(
+          SceneStyleProfileEditor.build({
+            documentRef: this.#documentRef,
+            idPrefix: InspectorDrawer.#SceneStyleTextareaIdPrefix,
+            profiles: draft.sceneStyleProfiles,
+            activeStyle: this.#settingsData.activeSceneStyle,
+            disabled: busy,
+            textareaClass: InspectorDrawer.#SettingsStyleTextareaClass,
+            /**
+             * @param {string} nextStyle
+             * @param {string} tabId
+             * @returns {void}
+             */
+            onSelectStyle: (nextStyle, tabId) => {
+              this.#settingsData.activeSceneStyle = nextStyle;
+              this.#renderKeepingFocus(tabId);
+            },
+            /**
+             * @returns {void}
+             */
+            onChangeProfile: () => {
+              this.#settingsData.nonModelDraftDirty = true;
+            },
+          }),
+        );
         settingsForm.append(stylesSection);
 
         const avatarSection = this.#documentRef.createElement(InspectorDrawer.#SettingsText.DivTag);
@@ -7489,8 +7791,44 @@ export class InspectorDrawer {
             return;
           }
 
+          for (const styleOpt of SceneStyleOptions) {
+            const styleProfile = draft.sceneStyleProfiles[styleOpt.value];
+            const profileError = ProseDialOptions.validateSceneStyleProfile(styleProfile);
+            if (profileError !== null) {
+              const failingFieldId = SceneStyleProfileEditor.fieldIdFor(
+                InspectorDrawer.#SceneStyleTextareaIdPrefix,
+                styleOpt.value,
+                profileError.field,
+              );
+              this.#settingsData.activeSceneStyle = styleOpt.value;
+              this.#settingsData.error = profileError.message;
+              this.#renderMovingFocus(failingFieldId);
+              const invalidStyleField = this.#drawerElement.querySelector(
+                `${InspectorDrawer.#ProseDialsUi.HashPrefix}${failingFieldId}`,
+              );
+              if (invalidStyleField !== null) {
+                invalidStyleField.setAttribute(
+                  InspectorDrawer.#ProseDialsUi.AriaInvalidAttr,
+                  InspectorDrawer.#ProseDialsUi.TrueAttr,
+                );
+              }
+              return;
+            }
+          }
+
+          const sceneStyleProfilesPayload = {};
+          for (const styleOpt of SceneStyleOptions) {
+            const styleProfile = draft.sceneStyleProfiles[styleOpt.value];
+            sceneStyleProfilesPayload[styleOpt.value] = {
+              text: styleProfile.text,
+              proseDensity: styleProfile.proseDensity,
+              showTell: styleProfile.showTell,
+              proseSample: styleProfile.proseSample,
+            };
+          }
+
           const globalNonModelPatch = {
-            sceneStyles: { ...draft.sceneStyles },
+            sceneStyleProfiles: sceneStyleProfilesPayload,
             publicOdds,
             privateOdds,
             scribeInterval,
@@ -8010,11 +8348,15 @@ export class InspectorDrawer {
    * @returns {void}
    */
   #hydrateGlobalNonModelDraft(settings) {
-    const nextSceneStyles = {};
+    const nextSceneStyleProfiles = {};
     for (const styleOpt of SceneStyleOptions) {
-      nextSceneStyles[styleOpt.value] = settings.sceneStyles[styleOpt.value];
+      nextSceneStyleProfiles[styleOpt.value] = ProseDialOptions.normalizeSceneStyleProfile(
+        styleOpt,
+        settings.sceneStyleProfiles,
+        settings.sceneStyles,
+      );
     }
-    this.#settingsData.draft.sceneStyles = nextSceneStyles;
+    this.#settingsData.draft.sceneStyleProfiles = nextSceneStyleProfiles;
     this.#settingsData.draft.publicOdds = String(settings.publicOdds);
     this.#settingsData.draft.privateOdds = String(settings.privateOdds);
     this.#settingsData.draft.scribeInterval = String(settings.scribeInterval);
@@ -8063,6 +8405,13 @@ export class InspectorDrawer {
       this.#settingsData.globalDraft.models = InspectorDrawer.#buildEmptyModelsDraft();
     }
     this.#settingsData.globalDraft.sampling = InspectorDrawer.#buildSamplingDraft(serverSettings?.sampling);
+  }
+
+  /**
+   * @returns {void}
+   */
+  #hydrateCampaignProseDialsDraft() {
+    this.#settingsData.proseDialsDraft = ProseDialOptions.normalizeDialValues(this.#campaign);
   }
 
   /**

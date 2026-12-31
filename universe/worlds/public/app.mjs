@@ -946,7 +946,7 @@ export class WorldsApp {
           onSave: async (payload, existingCampaign) => {
             const updated = await this.#api.updateCampaign(existingCampaign.id, payload);
             this.#requestBrainRefresh(existingCampaign.id);
-            this.#applyUpdatedCampaign(updated);
+            this.#applyUpdatedCampaign(updated, { forceSettingsHydrate: true });
             this.#campaignEditorView?.close();
             if (this.#activeWorkspaceView === WorldsApp.#WorkspaceView.CampaignEditor) {
               this.#enterWorkspaceView(WorldsApp.#WorkspaceView.Play);
@@ -1702,6 +1702,19 @@ export class WorldsApp {
           });
           this.#applyUpdatedCampaign(updated, { resetDraft: false });
         },
+        /**
+         * @param {string} campaignId
+         * @param {{proseDensity: string, showTell: string, povTightness: string, sessionFocus: string}} patch
+         * @returns {Promise<void>}
+         * @throws {Error}
+         */
+        onSaveCampaignProseDials: async (campaignId, patch) => {
+          const updated = await this.#api.updateCampaign(campaignId, patch);
+          this.#applyUpdatedCampaign(updated, {
+            skipEncounterLoad: true,
+            forceProseDialsHydrate: true,
+          });
+        },
         onSetPresence: async (characterId, mode) => {
           await this.#setCharacterPresence(characterId, mode);
         },
@@ -2270,7 +2283,7 @@ export class WorldsApp {
             this.#inspectorDrawer.setCampaign(cleanCampaign, {
               resetDraft: true,
               skipEncounterLoad: true,
-              forceSettingsHydrate: true,
+              forceModelHydrate: true,
             });
           }
           this.#inspectorDrawer.setSettingsWarnings(cleanWarnings);
@@ -3715,6 +3728,21 @@ export class WorldsApp {
     }
     this.#avatarEditorModal.close({ restoreFocus: false, runAfterClose: false });
     this.#sceneImageModal.close({ restoreFocus: false });
+    if (this.#activeTurnController !== null) {
+      const turnController = this.#activeTurnController;
+      this.#activeTurnController = null;
+      if (!turnController.signal.aborted) {
+        turnController.abort();
+      }
+      if (this.#chatView.isRegeneratingBeat()) {
+        this.#chatView.clearBeatRegenerating();
+      }
+      this.#chatView.clearStreaming();
+      this.#composerBar.setStreaming(false);
+      this.#storyReminderPanel?.setExternalBusy(false);
+      this.#inspectorDrawer?.setExternalBusy(false);
+      this.#composerBar.setPhase(null);
+    }
     if (this.#castAbortController !== null) {
       this.#castAbortController.abort();
       this.#castAbortController = null;
@@ -3831,10 +3859,18 @@ export class WorldsApp {
 
   /**
    * @param {object} updatedCampaign
-   * @param {{resetDraft?: boolean}} [options]
+   * @param {{resetDraft?: boolean, skipEncounterLoad?: boolean, forceSettingsHydrate?: boolean, forceProseDialsHydrate?: boolean}} [options]
    * @returns {void}
    */
-  #applyUpdatedCampaign(updatedCampaign, { resetDraft = true } = {}) {
+  #applyUpdatedCampaign(
+    updatedCampaign,
+    {
+      resetDraft = true,
+      skipEncounterLoad = false,
+      forceSettingsHydrate = false,
+      forceProseDialsHydrate = false,
+    } = {},
+  ) {
     if (updatedCampaign === null || typeof updatedCampaign !== 'object') {
       return;
     }
@@ -3842,7 +3878,12 @@ export class WorldsApp {
       return entry.id === updatedCampaign.id ? updatedCampaign : entry;
     });
     if (this.#activeCampaignId === updatedCampaign.id) {
-      this.#inspectorDrawer.setCampaign(updatedCampaign, { resetDraft });
+      this.#inspectorDrawer.setCampaign(updatedCampaign, {
+        resetDraft,
+        skipEncounterLoad,
+        forceSettingsHydrate,
+        forceProseDialsHydrate,
+      });
     }
     this.#renderTopBar();
   }
@@ -5808,6 +5849,7 @@ export class WorldsApp {
     this.#composerBar.clearEventSuggestion();
     this.#composerBar.setStreaming(true);
     this.#storyReminderPanel?.setExternalBusy(true);
+    this.#inspectorDrawer?.setExternalBusy(true);
     this.#composerBar.setAlert(null);
     this.#composerBar.setPhase(initialPhase);
     this.#renderTopBar();
@@ -5933,10 +5975,11 @@ export class WorldsApp {
       }
     } finally {
       await this.#refreshHealth();
-      this.#activeTurnController = null;
-      if (this.#activeCampaignId === campaignId && turnLoadSeq === this.#campaignLoadSeq) {
+      if (this.#activeTurnController === controller) {
+        this.#activeTurnController = null;
         this.#composerBar.setStreaming(false);
         this.#storyReminderPanel?.setExternalBusy(false);
+        this.#inspectorDrawer?.setExternalBusy(false);
         this.#composerBar.setPhase(null);
       }
       this.#renderTopBar();

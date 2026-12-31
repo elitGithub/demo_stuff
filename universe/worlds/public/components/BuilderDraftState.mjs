@@ -1,5 +1,6 @@
 import { CharacterCardSchema } from './CharacterCardSchema.mjs';
 import { GlossaryTab } from './GlossaryTab.mjs';
+import { ProseDialOptions } from './ProseDialOptions.mjs';
 import { TimeOfDayOptions } from './TimeOfDayOptions.mjs';
 import { VisualStylePresets } from './VisualStylePresets.mjs';
 
@@ -418,6 +419,15 @@ export class BuilderDraftState {
     ScenarioTitle: 'builder-scenario-title',
     ScenarioWorldDirection: 'builder-scenario-world-direction',
     ScenarioProseSample: 'builder-scenario-prose-sample',
+    ProseDialsSection: 'builder-prose-dials-section',
+    ScenarioStyleAnchor: 'builder-scenario-style-anchor',
+    ScenarioProseDensity: 'builder-scenario-prose-density',
+    ScenarioVocabularyRegister: 'builder-scenario-vocabulary-register',
+    ScenarioShowTell: 'builder-scenario-show-tell',
+    ScenarioPovTightness: 'builder-scenario-pov-tightness',
+    ScenarioGenreFlavor: 'builder-scenario-genre-flavor',
+    ScenarioAvoidWords: 'builder-scenario-avoid-words',
+    ScenarioSessionFocus: 'builder-scenario-session-focus',
     VisualStylePreset: 'builder-visual-style-preset',
     VisualStyleAspect: 'builder-visual-aspect-ratio',
     VisualStyleCustom: 'builder-visual-custom-style',
@@ -732,6 +742,7 @@ export class BuilderDraftState {
         prosePov: BuilderDraftState.ProsePov.ThirdPerson,
         proseTense: BuilderDraftState.ProseTense.Past,
         proseSample: cfg.Empty,
+        ...ProseDialOptions.defaultDialValues(),
         contentCeiling: BuilderDraftState.ContentCeiling.Sensual,
         ambienceCadence: BuilderDraftState.AmbienceCadence.Occasional,
         refusalPolicy: BuilderDraftState.RefusalPolicy.NonExplicitThenFallback,
@@ -892,6 +903,7 @@ export class BuilderDraftState {
         prosePov: sets.ProsePov.has(src.prosePov) ? src.prosePov : BuilderDraftState.ProsePov.ThirdPerson,
         proseTense: sets.ProseTense.has(src.proseTense) ? src.proseTense : BuilderDraftState.ProseTense.Past,
         proseSample: typeof src.proseSample === cfg.ValueType.String ? src.proseSample : cfg.Empty,
+        ...ProseDialOptions.normalizeDialValues(src),
         contentCeiling: sets.ContentCeiling.has(src.contentCeiling)
           ? src.contentCeiling
           : BuilderDraftState.ContentCeiling.Sensual,
@@ -1417,7 +1429,7 @@ export class BuilderDraftState {
 
   /**
    * @param {Record<string, unknown>} draft
-   * @returns {{valid: boolean, errors: Array<{section: string, fieldId: string, message: string, expandTableSection?: boolean}>}}
+   * @returns {{valid: boolean, errors: Array<{section: string, fieldId: string, message: string, expandTableSection?: boolean, expandCadenceSection?: boolean, expandProseDialsSection?: boolean}>}}
    */
   static validateFullDraft(draft) {
     const cfg = BuilderDraftState.#Settings;
@@ -1516,6 +1528,26 @@ export class BuilderDraftState {
         section: sec.Scenario,
         fieldId: ids.ScenarioProseSample,
         message: cfg.Errors.ProseSampleLength,
+      });
+    }
+
+    const proseDialsError = ProseDialOptions.validateProseDials(draft.scenario);
+    if (proseDialsError !== null) {
+      const dialFieldIds = {
+        [ProseDialOptions.DialField.StyleAnchor]: ids.ScenarioStyleAnchor,
+        [ProseDialOptions.DialField.ProseDensity]: ids.ScenarioProseDensity,
+        [ProseDialOptions.DialField.VocabularyRegister]: ids.ScenarioVocabularyRegister,
+        [ProseDialOptions.DialField.ShowTell]: ids.ScenarioShowTell,
+        [ProseDialOptions.DialField.PovTightness]: ids.ScenarioPovTightness,
+        [ProseDialOptions.DialField.GenreFlavor]: ids.ScenarioGenreFlavor,
+        [ProseDialOptions.DialField.AvoidWords]: ids.ScenarioAvoidWords,
+        [ProseDialOptions.DialField.SessionFocus]: ids.ScenarioSessionFocus,
+      };
+      errors.push({
+        section: sec.Scenario,
+        fieldId: dialFieldIds[proseDialsError.field] ?? ids.ScenarioProseDensity,
+        message: proseDialsError.message,
+        expandProseDialsSection: true,
       });
     }
 
@@ -2081,6 +2113,7 @@ export class BuilderDraftState {
     }
 
     const normalizedVisualStyle = VisualStylePresets.normalizeVisualStyle(draft.scenario.visualStyle);
+    const normalizedDials = ProseDialOptions.normalizeDialValues(draft.scenario);
 
     const payload = {
       campaignType: draft.campaignType,
@@ -2098,6 +2131,14 @@ export class BuilderDraftState {
       prosePov: draft.scenario.prosePov,
       proseTense: draft.scenario.proseTense,
       proseSample: draft.scenario.proseSample,
+      styleAnchor: normalizedDials.styleAnchor,
+      proseDensity: normalizedDials.proseDensity,
+      vocabularyRegister: normalizedDials.vocabularyRegister,
+      showTell: normalizedDials.showTell,
+      povTightness: normalizedDials.povTightness,
+      genreFlavor: normalizedDials.genreFlavor,
+      avoidWords: normalizedDials.avoidWords,
+      sessionFocus: normalizedDials.sessionFocus,
       contentCeiling: draft.scenario.contentCeiling,
       ambienceCadence: sets.AmbienceCadence.has(draft.scenario.ambienceCadence)
         ? draft.scenario.ambienceCadence

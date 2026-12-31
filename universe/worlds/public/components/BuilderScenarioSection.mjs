@@ -2,6 +2,7 @@ import { BuilderDraftState } from './BuilderDraftState.mjs';
 import { CollapsibleSection } from './CollapsibleSection.mjs';
 import { ErrorText } from './ErrorText.mjs';
 import { ModelCatalogView } from './ModelCatalogView.mjs';
+import { ProseDialOptions } from './ProseDialOptions.mjs';
 import { WorldDefaultChoices } from './WorldDefaultChoices.mjs';
 
 export class BuilderScenarioSection {
@@ -19,6 +20,7 @@ export class BuilderScenarioSection {
     CounterSlash: '/',
     DigitsPattern: /^\d+$/,
     AiPanelKey: 'scenario_ai',
+    ProseDialsKey: 'prose_dials',
     ModelsCadenceKey: 'models_cadence',
     ValueType: Object.freeze({
       Object: 'object',
@@ -82,6 +84,18 @@ export class BuilderScenarioSection {
       DirectorInitiative: 'builder-scenario-director-initiative',
       ProseSample: BuilderDraftState.FieldIds.ScenarioProseSample,
       ProseCounter: 'builder-prose-sample-counter',
+      ProseDialsSection: BuilderDraftState.FieldIds.ProseDialsSection,
+      ProseDialsBadge: 'builder-prose-dials-badge',
+      ProsePresetPrefix: 'builder-prose-preset-',
+      ProseResetDialsBtn: 'builder-prose-reset-dials-btn',
+      StyleAnchor: BuilderDraftState.FieldIds.ScenarioStyleAnchor,
+      ProseDensity: BuilderDraftState.FieldIds.ScenarioProseDensity,
+      VocabularyRegister: BuilderDraftState.FieldIds.ScenarioVocabularyRegister,
+      ShowTell: BuilderDraftState.FieldIds.ScenarioShowTell,
+      PovTightness: BuilderDraftState.FieldIds.ScenarioPovTightness,
+      GenreFlavor: BuilderDraftState.FieldIds.ScenarioGenreFlavor,
+      AvoidWords: BuilderDraftState.FieldIds.ScenarioAvoidWords,
+      SessionFocus: BuilderDraftState.FieldIds.ScenarioSessionFocus,
       AiSection: 'builder-scenario-ai-section',
       PlotIdea: 'builder-plot-idea',
       HooksCount: 'builder-hooks-count',
@@ -125,6 +139,13 @@ export class BuilderScenarioSection {
       ButtonSecondaryLoading: 'btn btn-secondary is-loading',
       ButtonSecondaryCompact: 'btn btn-secondary btn-compact',
       ButtonDangerCompact: 'btn is-danger btn-compact',
+      ProseDialsSummary: 'card-section-title builder-prose-dials-summary',
+      ProseDialsBadge: 'prose-dials-badge',
+      ProseDialsBadgeActive: 'prose-dials-badge is-active',
+      ProseDialsGrid: 'prose-dials-grid',
+      PresetPillBar: 'preset-pill-bar',
+      StylePillBase: 'style-pill',
+      StylePillTokenPrefix: 'style-pill--',
     }),
     Text: Object.freeze({
       CoreHeading: 'Scenario & Premise',
@@ -155,6 +176,20 @@ export class BuilderScenarioSection {
       DirectorInitiativeHint: 'How proactively the Director drives NPCs, active opposition, and scene transitions. Lower it as the player character takes the lead.',
       ProseSampleLabel: 'Prose sample (optional)',
       ProseSamplePlaceholder: 'Optional 1-2 paragraph example of narrative style and cadence (max 2,000 chars)',
+      ProseDialsTitle: 'Prose dials (optional)',
+      ResetDials: 'Reset dials',
+      ProseDensityLabel: 'Prose density',
+      VocabularyRegisterLabel: 'Vocabulary register',
+      ShowTellLabel: 'Show / tell',
+      PovTightnessLabel: 'POV tightness',
+      StyleAnchorLabel: 'Style anchor',
+      StyleAnchorPlaceholder: 'Optional author, voice, or cadence touchstone (max 200 chars)',
+      GenreFlavorLabel: 'Genre flavor',
+      GenreFlavorPlaceholder: 'Optional genre notes & tone cues (max 300 chars)',
+      SessionFocusLabel: 'Session focus',
+      SessionFocusPlaceholder: 'Optional arc focus for the opening session (max 300 chars)',
+      AvoidWordsLabel: 'Avoid words',
+      AvoidWordsPlaceholder: 'Comma-separated stale words to avoid (up to 20 terms)',
       HooksHeading: 'Story Hooks',
       AiSectionTitle: 'AI Generate Scenario & Hooks',
       PlotIdeaLabel: 'Plot idea',
@@ -243,6 +278,13 @@ export class BuilderScenarioSection {
    */
   expandModelsCadence() {
     this.#openKeys.add(BuilderScenarioSection.Settings.ModelsCadenceKey);
+  }
+
+  /**
+   * @returns {void}
+   */
+  expandProseDials() {
+    this.#openKeys.add(BuilderScenarioSection.Settings.ProseDialsKey);
   }
 
   /**
@@ -723,6 +765,240 @@ export class BuilderScenarioSection {
     });
     proseCard.append(proseGroup);
     stack.append(proseCard);
+
+    const normalizedScenarioDials = ProseDialOptions.normalizeDialValues(draft.scenario);
+    for (const dialKey of ProseDialOptions.DialKeys) {
+      if (draft.scenario[dialKey] === undefined) {
+        draft.scenario[dialKey] = normalizedScenarioDials[dialKey];
+      }
+    }
+
+    const proseDialsPanel = CollapsibleSection.build({
+      documentRef: this.#documentRef,
+      id: cfg.Ids.ProseDialsSection,
+      key: cfg.ProseDialsKey,
+      title: cfg.Text.ProseDialsTitle,
+      openKeys: this.#openKeys,
+    });
+    const proseDialsSummary = proseDialsPanel.details.querySelector(
+      `#${cfg.Ids.ProseDialsSection}${CollapsibleSection.Settings.SummaryIdSuffix}`,
+    );
+    const proseDialsBadge = this.#documentRef.createElement(cfg.Tag.Span);
+    proseDialsBadge.id = cfg.Ids.ProseDialsBadge;
+    /**
+     * @returns {void}
+     */
+    const syncProseDialsBadge = () => {
+      const activeCount = ProseDialOptions.countActiveDials(draft.scenario);
+      proseDialsBadge.className = activeCount > cfg.Zero
+        ? cfg.Css.ProseDialsBadgeActive
+        : cfg.Css.ProseDialsBadge;
+      proseDialsBadge.textContent = ProseDialOptions.formatActiveBadge(activeCount);
+    };
+    syncProseDialsBadge();
+    if (proseDialsSummary !== null) {
+      proseDialsSummary.className = cfg.Css.ProseDialsSummary;
+      const summaryLabelSpan = this.#documentRef.createElement(cfg.Tag.Span);
+      summaryLabelSpan.textContent = cfg.Text.ProseDialsTitle;
+      proseDialsSummary.replaceChildren(summaryLabelSpan, proseDialsBadge);
+    }
+
+    const presetBar = this.#documentRef.createElement(cfg.Tag.Div);
+    presetBar.className = cfg.Css.PresetPillBar;
+    for (const presetDef of ProseDialOptions.StarterPresets) {
+      const presetBtn = this.#documentRef.createElement(cfg.Tag.Button);
+      presetBtn.id = `${cfg.Ids.ProsePresetPrefix}${presetDef.id}`;
+      presetBtn.type = cfg.InputType.Button;
+      presetBtn.className = `${cfg.Css.StylePillBase} ${cfg.Css.StylePillTokenPrefix}${presetDef.token}`;
+      presetBtn.textContent = presetDef.label;
+      presetBtn.disabled = isBusy;
+      presetBtn.addEventListener(cfg.Event.Click, () => {
+        Object.assign(draft.scenario, presetDef.dials);
+        this.#onDraftMutated();
+        this.#onRerender(presetBtn.id);
+      });
+      presetBar.append(presetBtn);
+    }
+    const resetDialsBtn = this.#documentRef.createElement(cfg.Tag.Button);
+    resetDialsBtn.id = cfg.Ids.ProseResetDialsBtn;
+    resetDialsBtn.type = cfg.InputType.Button;
+    resetDialsBtn.className = cfg.Css.ButtonSecondaryCompact;
+    resetDialsBtn.textContent = cfg.Text.ResetDials;
+    resetDialsBtn.disabled = isBusy;
+    resetDialsBtn.addEventListener(cfg.Event.Click, () => {
+      Object.assign(draft.scenario, ProseDialOptions.defaultDialValues());
+      this.#onDraftMutated();
+      this.#onRerender(cfg.Ids.ProseResetDialsBtn);
+    });
+    presetBar.append(resetDialsBtn);
+    proseDialsPanel.content.append(presetBar);
+
+    const dialsSelectGrid = this.#documentRef.createElement(cfg.Tag.Div);
+    dialsSelectGrid.className = cfg.Css.ProseDialsGrid;
+    dialsSelectGrid.append(
+      this.#createField(
+        cfg.Text.ProseDensityLabel,
+        this.#createSelect({
+          id: cfg.Ids.ProseDensity,
+          value: draft.scenario.proseDensity,
+          options: ProseDialOptions.DensityOptions,
+          disabled: isBusy,
+          /**
+           * @param {string} nextVal
+           * @returns {void}
+           */
+          onChange: (nextVal) => {
+            draft.scenario.proseDensity = nextVal;
+            syncProseDialsBadge();
+            this.#onDraftMutated();
+          },
+        }),
+      ),
+      this.#createField(
+        cfg.Text.VocabularyRegisterLabel,
+        this.#createSelect({
+          id: cfg.Ids.VocabularyRegister,
+          value: draft.scenario.vocabularyRegister,
+          options: ProseDialOptions.RegisterOptions,
+          disabled: isBusy,
+          /**
+           * @param {string} nextVal
+           * @returns {void}
+           */
+          onChange: (nextVal) => {
+            draft.scenario.vocabularyRegister = nextVal;
+            syncProseDialsBadge();
+            this.#onDraftMutated();
+          },
+        }),
+      ),
+      this.#createField(
+        cfg.Text.ShowTellLabel,
+        this.#createSelect({
+          id: cfg.Ids.ShowTell,
+          value: draft.scenario.showTell,
+          options: ProseDialOptions.ShowTellOptions,
+          disabled: isBusy,
+          /**
+           * @param {string} nextVal
+           * @returns {void}
+           */
+          onChange: (nextVal) => {
+            draft.scenario.showTell = nextVal;
+            syncProseDialsBadge();
+            this.#onDraftMutated();
+          },
+        }),
+      ),
+      this.#createField(
+        cfg.Text.PovTightnessLabel,
+        this.#createSelect({
+          id: cfg.Ids.PovTightness,
+          value: draft.scenario.povTightness,
+          options: ProseDialOptions.PovTightnessOptions,
+          disabled: isBusy,
+          /**
+           * @param {string} nextVal
+           * @returns {void}
+           */
+          onChange: (nextVal) => {
+            draft.scenario.povTightness = nextVal;
+            syncProseDialsBadge();
+            this.#onDraftMutated();
+          },
+        }),
+      ),
+    );
+    proseDialsPanel.content.append(dialsSelectGrid);
+
+    const dialsTextRowOne = this.#documentRef.createElement(cfg.Tag.Div);
+    dialsTextRowOne.className = cfg.Css.ProseDialsGrid;
+    dialsTextRowOne.append(
+      this.#createField(
+        cfg.Text.StyleAnchorLabel,
+        this.#createTextControl({
+          id: cfg.Ids.StyleAnchor,
+          value: draft.scenario.styleAnchor,
+          disabled: isBusy,
+          maxLength: ProseDialOptions.Limits.MaxStyleAnchorLength,
+          placeholder: cfg.Text.StyleAnchorPlaceholder,
+          /**
+           * @param {string} nextVal
+           * @returns {void}
+           */
+          onInput: (nextVal) => {
+            draft.scenario.styleAnchor = nextVal;
+            syncProseDialsBadge();
+            this.#onDraftMutated();
+          },
+        }),
+      ),
+      this.#createField(
+        cfg.Text.GenreFlavorLabel,
+        this.#createTextControl({
+          id: cfg.Ids.GenreFlavor,
+          value: draft.scenario.genreFlavor,
+          disabled: isBusy,
+          maxLength: ProseDialOptions.Limits.MaxGenreFlavorLength,
+          placeholder: cfg.Text.GenreFlavorPlaceholder,
+          /**
+           * @param {string} nextVal
+           * @returns {void}
+           */
+          onInput: (nextVal) => {
+            draft.scenario.genreFlavor = nextVal;
+            syncProseDialsBadge();
+            this.#onDraftMutated();
+          },
+        }),
+      ),
+    );
+    proseDialsPanel.content.append(dialsTextRowOne);
+
+    const dialsTextRowTwo = this.#documentRef.createElement(cfg.Tag.Div);
+    dialsTextRowTwo.className = cfg.Css.ProseDialsGrid;
+    dialsTextRowTwo.append(
+      this.#createField(
+        cfg.Text.SessionFocusLabel,
+        this.#createTextControl({
+          id: cfg.Ids.SessionFocus,
+          value: draft.scenario.sessionFocus,
+          disabled: isBusy,
+          maxLength: ProseDialOptions.Limits.MaxSessionFocusLength,
+          placeholder: cfg.Text.SessionFocusPlaceholder,
+          /**
+           * @param {string} nextVal
+           * @returns {void}
+           */
+          onInput: (nextVal) => {
+            draft.scenario.sessionFocus = nextVal;
+            syncProseDialsBadge();
+            this.#onDraftMutated();
+          },
+        }),
+      ),
+      this.#createField(
+        cfg.Text.AvoidWordsLabel,
+        this.#createTextControl({
+          id: cfg.Ids.AvoidWords,
+          value: draft.scenario.avoidWords,
+          disabled: isBusy,
+          maxLength: ProseDialOptions.Limits.MaxAvoidWordsLength,
+          placeholder: cfg.Text.AvoidWordsPlaceholder,
+          /**
+           * @param {string} nextVal
+           * @returns {void}
+           */
+          onInput: (nextVal) => {
+            draft.scenario.avoidWords = nextVal;
+            syncProseDialsBadge();
+            this.#onDraftMutated();
+          },
+        }),
+      ),
+    );
+    proseDialsPanel.content.append(dialsTextRowTwo);
+    stack.append(proseDialsPanel.details);
 
     const hooksCard = this.#documentRef.createElement(cfg.Tag.Section);
     hooksCard.className = cfg.Css.Card;

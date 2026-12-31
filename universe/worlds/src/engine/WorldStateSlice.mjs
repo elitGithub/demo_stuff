@@ -1,3 +1,6 @@
+import { ScribeCategory } from '../scribe/ScribeCategory.mjs';
+import { ScribeKnowledge } from '../scribe/ScribeKnowledge.mjs';
+import { ScribeText } from '../scribe/ScribeText.mjs';
 import { EncounterConfig } from '../store/EncounterConfig.mjs';
 import { WorldStateEntityResolver } from '../store/WorldStateEntityResolver.mjs';
 import { WorldStateStore } from '../store/WorldStateStore.mjs';
@@ -13,6 +16,15 @@ export class WorldStateSlice {
     Zero: 0,
     One: 1,
     Two: 2,
+    NegativeOne: -1,
+    NumericRadix: 10,
+    DefaultMaxFacetsPerRelationship: 4,
+    FacetStrengthRank: Object.freeze({
+      deep: 3,
+      steady: 2,
+      faint: 1,
+    }),
+    FacetCodePattern: /^RF(\d+)$/i,
     MinPlacePrefixSlugLength: 3,
     MaxPageSize: WorldStateStore.Settings.MaxPageSize,
     MaxNotableMilestonesPerPair: 5,
@@ -88,6 +100,8 @@ export class WorldStateSlice {
       'store',
       'campaignId',
       'subjectRefs',
+      'relationshipScopeRefs',
+      'maxFacetsPerRelationship',
       'sceneLocation',
       'sceneLocations',
       'mentionedPlaceSlugs',
@@ -106,12 +120,19 @@ export class WorldStateSlice {
       'maxRefs',
       'serverLog',
     ]),
+    AllowedResolveActiveNpcSubjectRefsOptionKeys: Object.freeze([
+      'characters',
+      'scribeState',
+      'activeNpcs',
+    ]),
     Labels: Object.freeze({
       SelectOptions: 'WorldStateSlice.select options',
       SubjectRef: 'subjectRefs entry',
+      RelationshipScopeRef: 'relationshipScopeRefs entry',
       ViewerRef: 'viewerRef',
       FormatOptions: 'WorldStateSlice.formatForPrompt options',
       ResolveRefsOptions: 'WorldStateSlice.resolveDirectionRefs options',
+      ResolveActiveNpcSubjectRefsOptions: 'WorldStateSlice.resolveActiveNpcSubjectRefs options',
     }),
     Messages: Object.freeze({
       MustBePlainObjectSuffix: ' must be a plain object.',
@@ -122,6 +143,12 @@ export class WorldStateSlice {
       CampaignIdType: 'campaignId must be a string.',
       CampaignIdEmpty: 'campaignId must be a non-empty string.',
       SubjectRefsArray: 'subjectRefs must be an array.',
+      RelationshipScopeRefsArray: 'relationshipScopeRefs must be null or an array.',
+      MaxFacetsInvalid: 'maxFacets must be null or a positive safe integer.',
+      FacetsArrayInvalid: 'facets must be an array.',
+      CharactersArrayInvalid: 'characters must be an array.',
+      ScribeStateInvalid: 'scribeState must be null or a plain object.',
+      ActiveNpcsArrayInvalid: 'activeNpcs must be an array.',
       RefStringType: 'ref must be a string.',
       RefNonEmpty: 'ref must be a non-empty string.',
       SceneLocationType: 'sceneLocation must be null or a string.',
@@ -251,6 +278,174 @@ export class WorldStateSlice {
   }
 
   /**
+   * @param {{characters: ReadonlyArray<object>, scribeState?: object | null, activeNpcs: ReadonlyArray<object>}} [options]
+   * @returns {readonly string[]}
+   * @throws {TypeError}
+   */
+  static resolveActiveNpcSubjectRefs(options = {}) {
+    const settings = WorldStateSlice.Settings;
+    const types = settings.Types;
+    WorldStateSlice.#assertPlainOptions(
+      options,
+      settings.AllowedResolveActiveNpcSubjectRefsOptionKeys,
+      settings.Labels.ResolveActiveNpcSubjectRefsOptions,
+    );
+    const { characters, scribeState = null, activeNpcs } = options;
+    if (!Array.isArray(characters)) {
+      throw new TypeError(settings.Messages.CharactersArrayInvalid);
+    }
+    if (scribeState !== null && !EncounterConfig.isPlainObject(scribeState)) {
+      throw new TypeError(settings.Messages.ScribeStateInvalid);
+    }
+    if (!Array.isArray(activeNpcs)) {
+      throw new TypeError(settings.Messages.ActiveNpcsArrayInvalid);
+    }
+
+    const characterOwnedSubjectIds = new Set();
+    const characterNameSlugs = new Set();
+    for (const character of characters) {
+      if (character === null || typeof character !== types.Object) {
+        continue;
+      }
+      if (
+        typeof character.scribeSubjectId === types.String &&
+        character.scribeSubjectId.trim().length > settings.Zero
+      ) {
+        const ownedSurvivorId = scribeState !== null
+          ? ScribeKnowledge.survivor(scribeState, character.scribeSubjectId.trim())
+          : character.scribeSubjectId.trim();
+        characterOwnedSubjectIds.add(ownedSurvivorId);
+      }
+      const identityLabels = [
+        character.name,
+        character.slug,
+        ...(Array.isArray(character.aliases) ? character.aliases : []),
+      ];
+      for (const rawLabel of identityLabels) {
+        if (typeof rawLabel !== types.String || rawLabel.trim().length === settings.Zero) {
+          continue;
+        }
+        const normalizedLabel = ScribeText.normaliseName(rawLabel);
+        if (normalizedLabel.length > settings.Zero) {
+          characterNameSlugs.add(normalizedLabel);
+        }
+        const normalizedSlug = WorldStateEntityResolver.normalizeSlug(rawLabel);
+        if (normalizedSlug.length > settings.Zero) {
+          characterNameSlugs.add(normalizedSlug);
+        }
+      }
+    }
+
+    const nonCharSubjectIdsByKey = new Map();
+    if (scribeState !== null && Array.isArray(scribeState.subjects)) {
+      for (const subject of scribeState.subjects) {
+        if (
+          subject === null ||
+          typeof subject !== types.Object ||
+          subject.mergedInto !== null ||
+          characterOwnedSubjectIds.has(subject.id) ||
+          (
+            typeof subject.kind === types.String &&
+            subject.kind.trim().length > settings.Zero &&
+            subject.kind.trim().toLowerCase() !== ScribeCategory.SubjectKinds.Character
+          )
+        ) {
+          continue;
+        }
+        const subjectLabels = [subject.label, subject.name, ...(Array.isArray(subject.aka) ? subject.aka : [])];
+        for (const rawSubjectLabel of subjectLabels) {
+          if (typeof rawSubjectLabel !== types.String || rawSubjectLabel.trim().length === settings.Zero) {
+            continue;
+          }
+          for (const candidateKey of [
+            ScribeText.normaliseName(rawSubjectLabel),
+            WorldStateEntityResolver.normalizeSlug(rawSubjectLabel),
+          ]) {
+            if (candidateKey.length === settings.Zero) {
+              continue;
+            }
+            let matchedIds = nonCharSubjectIdsByKey.get(candidateKey);
+            if (matchedIds === undefined) {
+              matchedIds = new Set();
+              nonCharSubjectIdsByKey.set(candidateKey, matchedIds);
+            }
+            matchedIds.add(subject.id);
+          }
+        }
+      }
+    }
+
+    const resolvedRefs = [];
+    const seenRefs = new Set();
+    /**
+     * @param {string} rawRef
+     * @returns {void}
+     */
+    const addResolvedRef = (rawRef) => {
+      if (typeof rawRef !== types.String) {
+        return;
+      }
+      const trimmedRef = rawRef.trim();
+      if (trimmedRef.length > settings.Zero && !seenRefs.has(trimmedRef)) {
+        seenRefs.add(trimmedRef);
+        resolvedRefs.push(trimmedRef);
+      }
+    };
+
+    for (const npc of activeNpcs) {
+      if (npc === null || typeof npc !== types.Object) {
+        continue;
+      }
+      const npcLookupKeys = new Set();
+      const hasNpcName = typeof npc.name === types.String && npc.name.trim().length > settings.Zero;
+      if (hasNpcName) {
+        const npcNameNorm = ScribeText.normaliseName(npc.name);
+        const npcNameSlug = WorldStateEntityResolver.normalizeSlug(npc.name);
+        const nameCollidesWithCharacter =
+          (npcNameNorm.length > settings.Zero && characterNameSlugs.has(npcNameNorm)) ||
+          (npcNameSlug.length > settings.Zero && characterNameSlugs.has(npcNameSlug));
+        if (!nameCollidesWithCharacter) {
+          if (npcNameNorm.length > settings.Zero) {
+            npcLookupKeys.add(npcNameNorm);
+          }
+          if (npcNameSlug.length > settings.Zero) {
+            npcLookupKeys.add(npcNameSlug);
+            addResolvedRef(npcNameSlug);
+          }
+        }
+      }
+      if (typeof npc.handle === types.String && npc.handle.trim().length > settings.Zero) {
+        const npcHandleNorm = ScribeText.normaliseName(npc.handle);
+        const npcHandleSlug = WorldStateEntityResolver.normalizeSlug(npc.handle);
+        const handleCollidesWithCharacter =
+          (npcHandleNorm.length > settings.Zero && characterNameSlugs.has(npcHandleNorm)) ||
+          (npcHandleSlug.length > settings.Zero && characterNameSlugs.has(npcHandleSlug));
+        if (!handleCollidesWithCharacter) {
+          if (npcHandleNorm.length > settings.Zero) {
+            npcLookupKeys.add(npcHandleNorm);
+          }
+          if (npcHandleSlug.length > settings.Zero) {
+            npcLookupKeys.add(npcHandleSlug);
+            if (!hasNpcName) {
+              addResolvedRef(npcHandleSlug);
+            }
+          }
+        }
+      }
+      for (const lookupKey of npcLookupKeys) {
+        const matchedSubjectIds = nonCharSubjectIdsByKey.get(lookupKey);
+        if (matchedSubjectIds !== undefined) {
+          for (const matchedSubjectId of matchedSubjectIds) {
+            addResolvedRef(matchedSubjectId);
+          }
+        }
+      }
+    }
+
+    return Object.freeze(resolvedRefs);
+  }
+
+  /**
    * @param {string | ReadonlyArray<string>} rawRefs
    * @returns {readonly string[]}
    * @throws {TypeError}
@@ -337,7 +532,105 @@ export class WorldStateSlice {
   }
 
   /**
-   * @param {{store: object, campaignId: string, subjectRefs?: ReadonlyArray<{kind: string, ref: string, label?: string}>, sceneLocation?: string | null, sceneLocations?: ReadonlyArray<string>, mentionedPlaceSlugs?: ReadonlyArray<string>, viewerRef?: {kind: string, ref: string, label?: string} | null, includeRetiredForTurnIds?: ReadonlyArray<string>, relationshipsPublicOnly?: boolean, relationshipsInScopePeopleOnly?: boolean}} [options]
+   * @param {unknown} maxFacets
+   * @returns {void}
+   * @throws {TypeError | RangeError}
+   */
+  static #validateMaxFacets(maxFacets) {
+    const settings = WorldStateSlice.Settings;
+    if (maxFacets === null) {
+      return;
+    }
+    if (typeof maxFacets !== settings.Types.Number || !Number.isSafeInteger(maxFacets)) {
+      throw new TypeError(settings.Messages.MaxFacetsInvalid);
+    }
+    if (maxFacets <= settings.Zero) {
+      throw new RangeError(settings.Messages.MaxFacetsInvalid);
+    }
+  }
+
+  /**
+   * @param {ReadonlyArray<object>} facets
+   * @param {number | null} maxFacets
+   * @returns {ReadonlyArray<object>}
+   * @throws {TypeError | RangeError}
+   */
+  static capFacets(facets, maxFacets) {
+    const settings = WorldStateSlice.Settings;
+    const types = settings.Types;
+    if (!Array.isArray(facets)) {
+      throw new TypeError(settings.Messages.FacetsArrayInvalid);
+    }
+    WorldStateSlice.#validateMaxFacets(maxFacets);
+    if (maxFacets === null) {
+      return Object.freeze([...facets]);
+    }
+    const pinnedFacets = [];
+    const unpinnedFacets = [];
+    for (const facet of facets) {
+      if (facet !== null && typeof facet === types.Object && facet.pinned === true) {
+        pinnedFacets.push(facet);
+      } else {
+        unpinnedFacets.push(facet);
+      }
+    }
+    const strengthRank = settings.FacetStrengthRank;
+    unpinnedFacets.sort((left, right) => {
+      const leftRank = left !== null && typeof left === types.Object && typeof left.strength === types.String && Object.hasOwn(strengthRank, left.strength)
+        ? strengthRank[left.strength]
+        : settings.Zero;
+      const rightRank = right !== null && typeof right === types.Object && typeof right.strength === types.String && Object.hasOwn(strengthRank, right.strength)
+        ? strengthRank[right.strength]
+        : settings.Zero;
+      if (rightRank !== leftRank) {
+        return rightRank - leftRank;
+      }
+      const leftUpdated = left !== null && typeof left === types.Object && typeof left.updatedAt === types.String
+        ? left.updatedAt
+        : settings.EmptyText;
+      const rightUpdated = right !== null && typeof right === types.Object && typeof right.updatedAt === types.String
+        ? right.updatedAt
+        : settings.EmptyText;
+      if (rightUpdated > leftUpdated) {
+        return settings.One;
+      }
+      if (rightUpdated < leftUpdated) {
+        return settings.NegativeOne;
+      }
+      const leftMatch = left !== null && typeof left === types.Object && typeof left.code === types.String
+        ? settings.FacetCodePattern.exec(left.code)
+        : null;
+      const rightMatch = right !== null && typeof right === types.Object && typeof right.code === types.String
+        ? settings.FacetCodePattern.exec(right.code)
+        : null;
+      const leftCodeNum = leftMatch !== null
+        ? Number.parseInt(leftMatch[settings.One], settings.NumericRadix)
+        : settings.Zero;
+      const rightCodeNum = rightMatch !== null
+        ? Number.parseInt(rightMatch[settings.One], settings.NumericRadix)
+        : settings.Zero;
+      if (rightCodeNum !== leftCodeNum) {
+        return rightCodeNum - leftCodeNum;
+      }
+      const leftId = left !== null && typeof left === types.Object && typeof left.id === types.String
+        ? left.id
+        : settings.EmptyText;
+      const rightId = right !== null && typeof right === types.Object && typeof right.id === types.String
+        ? right.id
+        : settings.EmptyText;
+      if (rightId > leftId) {
+        return settings.One;
+      }
+      if (rightId < leftId) {
+        return settings.NegativeOne;
+      }
+      return settings.Zero;
+    });
+    return Object.freeze([...pinnedFacets, ...unpinnedFacets.slice(settings.Zero, maxFacets)]);
+  }
+
+  /**
+   * @param {{store: object, campaignId: string, subjectRefs?: ReadonlyArray<{kind: string, ref: string, label?: string}>, relationshipScopeRefs?: ReadonlyArray<{kind: string, ref: string, label?: string}> | null, maxFacetsPerRelationship?: number | null, sceneLocation?: string | null, sceneLocations?: ReadonlyArray<string>, mentionedPlaceSlugs?: ReadonlyArray<string>, viewerRef?: {kind: string, ref: string, label?: string} | null, includeRetiredForTurnIds?: ReadonlyArray<string>, relationshipsPublicOnly?: boolean, relationshipsInScopePeopleOnly?: boolean}} [options]
    * @returns {Readonly<{items: ReadonlyArray<object>, retiredItems: ReadonlyArray<object>, relationships: ReadonlyArray<object>, pacts: ReadonlyArray<object>, retiredPacts: ReadonlyArray<object>, hiddenForViewer: Readonly<{items: ReadonlyArray<object>, relationships: ReadonlyArray<object>, pacts: ReadonlyArray<object>}>}>}
    * @throws {TypeError | RangeError}
    */
@@ -351,6 +644,8 @@ export class WorldStateSlice {
       store,
       campaignId,
       subjectRefs = [],
+      relationshipScopeRefs = null,
+      maxFacetsPerRelationship = null,
       sceneLocation = settings.EmptyText,
       sceneLocations = [],
       mentionedPlaceSlugs = [],
@@ -376,6 +671,15 @@ export class WorldStateSlice {
     const validatedSubjectRefs = subjectRefs.map((entry) =>
       WorldStateSlice.#validateEntityRef(entry, settings.Labels.SubjectRef),
     );
+    if (relationshipScopeRefs !== null && !Array.isArray(relationshipScopeRefs)) {
+      throw new TypeError(messages.RelationshipScopeRefsArray);
+    }
+    const validatedRelationshipScopeRefs = relationshipScopeRefs === null
+      ? null
+      : relationshipScopeRefs.map((entry) =>
+          WorldStateSlice.#validateEntityRef(entry, settings.Labels.RelationshipScopeRef),
+        );
+    WorldStateSlice.#validateMaxFacets(maxFacetsPerRelationship);
     if (sceneLocation !== null && typeof sceneLocation !== types.String) {
       throw new TypeError(messages.SceneLocationType);
     }
@@ -552,22 +856,34 @@ export class WorldStateSlice {
       }
     }
 
+    const relEntityKeys = validatedRelationshipScopeRefs === null
+      ? null
+      : new Set(
+          validatedRelationshipScopeRefs.map((refEntry) => `${refEntry.kind}${settings.Colon}${refEntry.ref}`),
+        );
+
     const visibleRelationships = [];
     const hiddenRelationships = [];
     for (const relationship of allRelationships) {
       const fromKey = `${relationship.fromKind}${settings.Colon}${relationship.fromRef}`;
       const toKey = `${relationship.toKind}${settings.Colon}${relationship.toRef}`;
-      const fromInScope = entityKeys.has(fromKey) || subjectIdSet.has(relationship.fromRef);
-      const toInScope = entityKeys.has(toKey) || subjectIdSet.has(relationship.toRef);
-      if (!fromInScope && !toInScope) {
-        continue;
-      }
-      if (
-        relationshipsInScopePeopleOnly &&
-        ((!fromInScope && relationship.fromKind !== EntityRefKind.Subject) ||
-          (!toInScope && relationship.toKind !== EntityRefKind.Subject))
-      ) {
-        continue;
+      if (relEntityKeys !== null) {
+        if (!relEntityKeys.has(fromKey) || !relEntityKeys.has(toKey)) {
+          continue;
+        }
+      } else {
+        const fromInScope = entityKeys.has(fromKey) || subjectIdSet.has(relationship.fromRef);
+        const toInScope = entityKeys.has(toKey) || subjectIdSet.has(relationship.toRef);
+        if (!fromInScope && !toInScope) {
+          continue;
+        }
+        if (
+          relationshipsInScopePeopleOnly &&
+          ((!fromInScope && relationship.fromKind !== EntityRefKind.Subject) ||
+            (!toInScope && relationship.toKind !== EntityRefKind.Subject))
+        ) {
+          continue;
+        }
       }
       const activeFacets = Array.isArray(relationship.facets)
         ? relationship.facets.filter((facet) => facet.status === RelationshipFacetStatus.Active)
@@ -578,7 +894,7 @@ export class WorldStateSlice {
         visibleRelationships.push(
           Object.freeze({
             ...relationship,
-            facets: Object.freeze(activeFacets),
+            facets: WorldStateSlice.capFacets(activeFacets, maxFacetsPerRelationship),
             milestones: Object.freeze(rawMilestones),
           }),
         );
@@ -588,18 +904,20 @@ export class WorldStateSlice {
       if (relationshipsPublicOnly) {
         if (relationship.visibility !== WorldStateVisibility.Public) {
           hiddenRelationships.push(relationship);
-          hiddenRelationships.push(...activeFacets);
+          hiddenRelationships.push(...WorldStateSlice.capFacets(activeFacets, maxFacetsPerRelationship));
           hiddenRelationships.push(...rawMilestones);
           continue;
         }
         const visibleFacets = [];
+        const hiddenFacets = [];
         for (const facet of activeFacets) {
           if (facet.visibility === WorldStateVisibility.Public) {
             visibleFacets.push(facet);
           } else {
-            hiddenRelationships.push(facet);
+            hiddenFacets.push(facet);
           }
         }
+        hiddenRelationships.push(...WorldStateSlice.capFacets(hiddenFacets, maxFacetsPerRelationship));
         const visibleMilestones = [];
         for (const milestone of rawMilestones) {
           if (milestone.visibility === WorldStateVisibility.Public) {
@@ -611,7 +929,7 @@ export class WorldStateSlice {
         visibleRelationships.push(
           Object.freeze({
             ...relationship,
-            facets: Object.freeze(visibleFacets),
+            facets: WorldStateSlice.capFacets(visibleFacets, maxFacetsPerRelationship),
             milestones: Object.freeze(visibleMilestones),
           }),
         );
@@ -626,11 +944,13 @@ export class WorldStateSlice {
       );
       if (!rootVisible) {
         hiddenRelationships.push(relationship);
+        const hiddenFacets = [];
         for (const facet of activeFacets) {
           if (!WorldStateSlice.#viewerInKnowers(facet, validatedViewerRef.kind, validatedViewerRef.ref)) {
-            hiddenRelationships.push(facet);
+            hiddenFacets.push(facet);
           }
         }
+        hiddenRelationships.push(...WorldStateSlice.capFacets(hiddenFacets, maxFacetsPerRelationship));
         for (const milestone of rawMilestones) {
           if (!WorldStateSlice.#viewerInKnowers(milestone, validatedViewerRef.kind, validatedViewerRef.ref)) {
             hiddenRelationships.push(milestone);
@@ -642,6 +962,7 @@ export class WorldStateSlice {
         relationship.fromKind === validatedViewerRef.kind &&
         relationship.fromRef === validatedViewerRef.ref;
       const visibleFacets = [];
+      const hiddenFacets = [];
       for (const facet of activeFacets) {
         if (
           isOwner ||
@@ -650,9 +971,10 @@ export class WorldStateSlice {
         ) {
           visibleFacets.push(facet);
         } else {
-          hiddenRelationships.push(facet);
+          hiddenFacets.push(facet);
         }
       }
+      hiddenRelationships.push(...WorldStateSlice.capFacets(hiddenFacets, maxFacetsPerRelationship));
       const visibleMilestones = [];
       for (const milestone of rawMilestones) {
         if (
@@ -668,7 +990,7 @@ export class WorldStateSlice {
       visibleRelationships.push(
         Object.freeze({
           ...relationship,
-          facets: Object.freeze(visibleFacets),
+          facets: WorldStateSlice.capFacets(visibleFacets, maxFacetsPerRelationship),
           milestones: Object.freeze(visibleMilestones),
         }),
       );

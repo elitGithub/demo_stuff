@@ -267,9 +267,18 @@ function createScriptedOpenRouterClient(handlers, { store, apiKeyProvider = () =
     },
     onSpend: (spendDto) => store.recordSpend(spendDto),
     fetchImpl: async (url, init) => {
-      const payload = JSON.parse(init.body);
+      const wirePayload = JSON.parse(init.body);
+      const payload = Array.isArray(wirePayload.messages)
+        ? {
+            ...wirePayload,
+            messages: wirePayload.messages.map((messageEntry) => ({
+              ...messageEntry,
+              content: OpenRouterClient.flattenMessageContent(messageEntry.content),
+            })),
+          }
+        : wirePayload;
       const callIndex = calls.length;
-      calls.push({ payload });
+      calls.push({ payload, wirePayload });
       const entry = queue.shift();
       if (entry === undefined) {
         throw new Error(`Unexpected OpenRouter call #${callIndex}.`);

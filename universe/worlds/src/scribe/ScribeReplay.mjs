@@ -35,6 +35,9 @@ export const ScribeReplay = Object.freeze({
     NumberType: 'number',
     Zero: 0,
     PinnedPosition: 0,
+    ConditionRetainSceneCount: 2,
+    SceneNumberKeyPrefix: 'scene:',
+    SpanKeyPrefix: 'span:',
     AutoReplaceMovingCategories: Object.freeze(new Set(['location', 'status', 'role'])),
     MigratedRetireReason: 'migrated to structured world state',
   }),
@@ -1956,6 +1959,99 @@ export const ScribeReplay = Object.freeze({
       return first.firstPosition - second.firstPosition || first.lastPosition - second.lastPosition;
     });
     ScribeReplay.apply(book, rulings, ScribeReplay.Finishing);
+
+    if (sources === null) {
+      const flashbackMessageIds = new Set();
+      const sceneNumberByPosition = new Map();
+      if (Array.isArray(messages)) {
+        for (const message of messages) {
+          if (message === null || typeof message !== settings.ObjectType) {
+            continue;
+          }
+          const isFlashbackMessage =
+            typeof message.flashbackId === settings.StringType &&
+            message.flashbackId.trim().length > settings.Zero;
+          if (isFlashbackMessage) {
+            if (typeof message.id === settings.StringType) {
+              flashbackMessageIds.add(message.id);
+            }
+            continue;
+          }
+          if (Number.isInteger(message.position) && Number.isInteger(message.sceneNumber)) {
+            sceneNumberByPosition.set(message.position, message.sceneNumber);
+          }
+        }
+      }
+      const presentDayScenes = scenes.filter((scene) => scene.flashback !== true);
+      const logicalFirstPositionByKey = new Map();
+      for (const [sceneIndex, scene] of presentDayScenes.entries()) {
+        const spanSceneStarts = new Map();
+        for (const [messagePosition, sceneNumber] of sceneNumberByPosition.entries()) {
+          if (messagePosition >= scene.firstPosition && messagePosition <= scene.lastPosition) {
+            const existingStart = spanSceneStarts.get(sceneNumber);
+            if (existingStart === undefined || messagePosition < existingStart) {
+              spanSceneStarts.set(sceneNumber, messagePosition);
+            }
+          }
+        }
+        if (spanSceneStarts.size === settings.Zero) {
+          logicalFirstPositionByKey.set(`${settings.SpanKeyPrefix}${sceneIndex}`, scene.firstPosition);
+          continue;
+        }
+        let earliestSceneNumber = null;
+        let earliestStartPosition = Number.POSITIVE_INFINITY;
+        for (const [sceneNumber, startPosition] of spanSceneStarts.entries()) {
+          if (startPosition < earliestStartPosition) {
+            earliestStartPosition = startPosition;
+            earliestSceneNumber = sceneNumber;
+          }
+        }
+        for (const [sceneNumber, startPosition] of spanSceneStarts.entries()) {
+          const logicalKey = `${settings.SceneNumberKeyPrefix}${sceneNumber}`;
+          const effectiveStart = sceneNumber === earliestSceneNumber
+            ? Math.min(scene.firstPosition, startPosition)
+            : startPosition;
+          const existingFirst = logicalFirstPositionByKey.get(logicalKey);
+          if (existingFirst === undefined || effectiveStart < existingFirst) {
+            logicalFirstPositionByKey.set(logicalKey, effectiveStart);
+          }
+        }
+      }
+      const logicalFirstPositions = [...logicalFirstPositionByKey.values()].sort((first, second) => first - second);
+      if (logicalFirstPositions.length >= settings.ConditionRetainSceneCount) {
+        const cutoffPosition =
+          logicalFirstPositions[logicalFirstPositions.length - settings.ConditionRetainSceneCount];
+        const flashbackSceneSpans = scenes.filter((scene) => scene.flashback === true);
+        for (const fact of book.facts) {
+          if (fact.status !== status.InForce) {
+            continue;
+          }
+          if (ScribeCategory.parse(fact.category)?.kind !== ScribeCategory.Kind.Passing) {
+            continue;
+          }
+          if (
+            fact.pinned === true ||
+            fact.made === true ||
+            decided.has(fact.id) ||
+            fact.origin === ScribeLogCore.Origin.Operator ||
+            fact.origin === ScribeLogCore.Origin.Notes ||
+            edits.has(fact.id)
+          ) {
+            continue;
+          }
+          if (
+            (typeof fact.cite === settings.StringType && flashbackMessageIds.has(fact.cite)) ||
+            flashbackSceneSpans.some((span) => fact.position >= span.firstPosition && fact.position <= span.lastPosition)
+          ) {
+            continue;
+          }
+          if (fact.position < cutoffPosition) {
+            fact.status = status.Expired;
+            ScribeReplay.leave(book, fact, ScribeReplay.keys(fact, ScribeCategory.Kind.Passing));
+          }
+        }
+      }
+    }
 
     const exactWidenedFacts = new Set();
     /**

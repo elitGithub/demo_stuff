@@ -104,7 +104,17 @@ function createFakeClient(responses, { store = null } = {}) {
      * @throws {Error}
      */
     fetchImpl: async (url, init) => {
-      const parsedBody = JSON.parse(init.body);
+      const wireBody = JSON.parse(init.body);
+      const parsedBody = Array.isArray(wireBody.messages)
+        ? {
+            ...wireBody,
+            messages: wireBody.messages.map((messageEntry) => ({
+              ...messageEntry,
+              content: OpenRouterClient.flattenMessageContent(messageEntry.content),
+            })),
+            wireMessages: wireBody.messages,
+          }
+        : wireBody;
       calls.push(parsedBody);
       const responder = queue.shift();
       if (responder === undefined) {
@@ -6615,6 +6625,24 @@ const BudgetSuite = Object.freeze({
     MentionMinTokenLength: 4,
     FuzzyMentionMinLength: 5,
     FuzzyMentionMaxDistance: 1,
+    AlwaysIncludedPublicCategories: Object.freeze(new Set([
+      'kind',
+      'age',
+      'eyes',
+      'hair',
+      'build',
+      'skin',
+      'status',
+      'location',
+      'role',
+      'appearance',
+      'aka',
+      'title',
+      'rule',
+      'belonging',
+      'relation',
+    ])),
+    ExcludedPublicContradictionCategories: Object.freeze(new Set(['trait'])),
     CapitalizedTokenPattern: /\p{Lu}[\p{L}\p{N}'’-]*/gu,
     MentionStopTokens: Object.freeze([
       'lord', 'lady', 'captain', 'master', 'mistress', 'high', 'archmage', 'marshal',
@@ -8221,6 +8249,8 @@ describe('Scribe fix round: cut-off shapes, state between batches, constants and
     assert.equal(Object.isFrozen(PedantService.Settings.NegationWords), true);
     assert.equal(Object.isFrozen(PedantService.Settings.SingleCloseQuotes), true);
     assert.equal(Object.isFrozen(PedantService.Settings.ScratchpadReasoningEfforts), true);
+    assert.equal(Object.isFrozen(PedantService.Settings.AlwaysIncludedPublicCategories), true);
+    assert.equal(Object.isFrozen(PedantService.Settings.ExcludedPublicContradictionCategories), true);
     assert.deepEqual(ScribeService.Settings, BudgetSuite.ExpectedScribeSettings);
     assert.deepEqual(PedantService.Settings, BudgetSuite.ExpectedPedantSettings);
   });
@@ -10677,7 +10707,8 @@ const ScribePromptHygieneSuite = Object.freeze({
     FrozenSettings: 'PromptLines and NotesPromptLines remain frozen settings arrays',
   }),
   StoryRequired: Object.freeze([
-    '  trait (a lasting personality habit, taste, fear or preference shown repeatedly or stated as how they always are — never a one-off reaction, single-turn action, offer, threat, haggling line, or quoted speech)',
+    '  ability (a durable learned skill, magic, craft, or trained capability — never a single-turn tactic, one-off improvisation, or momentary move)',
+    '  trait (a durable defining habit, demeanor, or temperament that holds across scenes — never a one-off gesture, spoken line, or passing mood)',
     '  condition (a material passing state that persists beyond the current exchange: wounds, injuries, illness, bindings or shackles, intoxication, or a notable current outfit — never fleeting expressions, blushes, moods, postures, or poetic surface marks)',
     'Yes: it is a fact. No, it is a material passing state that lasts beyond this exchange: it is a condition. It is a fleeting detail, reaction, or something that happened: omit it from FACTS.',
     '  Mirelle | condition | flushed cheeks, raw mark at her wrist       (fleeting surface detail: omit)',
@@ -10685,7 +10716,7 @@ const ScribePromptHygieneSuite = Object.freeze({
     '  Mirelle | trait | tells Halvard to turn down the post              (one reaction: not a trait)',
     '  Mirelle | trait | quotes three hundred gold for the captive        (one-off dialogue or offer: omit)',
     '  Halvard | relation to Kira | she slapped him                       (an event, not a standing relation)',
-    '2. Facts are what stays true: what a storyteller must know to keep this person consistent next scene or next month. Never file quoted dialogue, single-turn actions, haggling, or fleeting visual beats as trait or condition. An event produces a fact only through what it leaves behind: a title, a belonging, a scar, a lasting wound, or a changed relation.',
+    '2. Facts are what stays true: what a storyteller must know to keep this person consistent next scene or next month. Never file one-off remarks, tips, quoted dialogue, single-turn tactics, haggling, or fleeting visual beats as ability, trait, or condition. An event produces a fact only through what it leaves behind: a title, a belonging, a scar, a lasting wound, or a changed relation.',
   ]),
   StoryPlaytestTraitRequired: Object.freeze([
     '  Isolde | trait | refuses to sleep inside stone walls, insisting they trap dead air | #19',
@@ -11934,7 +11965,17 @@ describe(LogicStageRefusalSuite.SuiteName, () => {
       },
       replyLog,
       fetchImpl: async (url, init) => {
-        const body = JSON.parse(init.body);
+        const wireBody = JSON.parse(init.body);
+        const body = Array.isArray(wireBody.messages)
+          ? {
+              ...wireBody,
+              messages: wireBody.messages.map((messageEntry) => ({
+                ...messageEntry,
+                content: OpenRouterClient.flattenMessageContent(messageEntry.content),
+              })),
+              wireMessages: wireBody.messages,
+            }
+          : wireBody;
         const callIndex = calls.length;
         calls.push(body);
         const entry = queue.shift();
@@ -24266,6 +24307,1679 @@ describe(RP41_TASK4_PEDANT_SUITE.SuiteTitle, () => {
       assert.equal(warnedAfter.length, suite.One);
       assert.equal(warnedAfter[suite.Zero].fields.code, publicFacetUnderHiddenRoot.code);
       assert.equal(warnedAfter[suite.Zero].fields.reason, WorldStateSlice.Settings.DropReason.NotVisible);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+const RP44_TASK2_SUITE = Object.freeze({
+  SuiteName: 'RP #44 Task 2: Stale condition expiry, ScribeAnalyzer stop-rule, and PedantService scoping',
+  TestReplayConditionExpiry: 'expires unpinned Scene-1 conditions once 3 present-day scenes exist, preserves guarded/refined/flashback conditions (with and without messages), and restores on rollback',
+  TestAnalyzerStopRuleAllVariants: 'enforces ability, trait, or condition stop-rule across all 4 PromptRule2Lines variants and tightened ability/trait descriptions',
+  TestPedantHiddenFacetNotDropped: 'keeps hidden RF5 in DOES NOT KNOW and LEDGER when present pair R1 has 4 deep public facets plus 1 steady hidden facet, validating SecretLeak cleanly',
+  TestPedantRelationshipScopeAndHomonyms: 'excludes absent/named pairs and homonym/archived/place subjects while preserving Items/Pacts on mentioned places, non-colliding walk-on subject-slug pairs, and merged walk-on pairs',
+  TestPedantPublicFactScopingAndRestrictedTrait: 'keeps Fixed/Moving/pinned/belonging/relation (including target) and keyword-matched List facts, omits unreferenced public trait and stop-word-only List facts, and keeps restricted trait leaks intact',
+  TestPedantEchoes228Reduction: 'reduces Echoes #228 Pedant LEDGER and DOES NOT KNOW rows by more than 65 percent',
+  TestReplayLogicalSceneCoalescing: 'coalesces multi-turn per-turn spans and mid-scene flashback splits by logical message.sceneNumber before expiring stale conditions',
+  TestPedantDepartingWalkOnSpeakerSubjectLeak: 'detects SecretLeak on a pre-arrival subject-keyed relationship when a departing walk-on delivers a parting beat',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  Five: 5,
+  Six: 6,
+  Seven: 7,
+  Eight: 8,
+  Ten: 10,
+  SixtyFivePercent: 0.65,
+  MemoryDb: ':memory:',
+  ModelId: 'google/gemini-3.8-flash',
+  EmptyText: '',
+  Space: ' ',
+  Hyphen: '-',
+  SubjectIdPrefix: 'S',
+  AbsentTag: 'absent-',
+  Newline: '\n',
+  PipeJoin: ' | ',
+  DoesNotKnowPhrase: ' does not know ',
+  LeaksHeader: '=== LEAKS',
+  NoneReply: '(none)',
+  Rule2StopClause: 'Never file one-off remarks, tips, quoted dialogue, single-turn tactics, haggling, or fleeting visual beats as ability, trait, or condition.',
+  AbilityLine: '  ability (a durable learned skill, magic, craft, or trained capability — never a single-turn tactic, one-off improvisation, or momentary move)',
+  TraitLine: '  trait (a durable defining habit, demeanor, or temperament that holds across scenes — never a one-off gesture, spoken line, or passing mood)',
+  TurnIdOne: 't-1',
+  TurnIdTwo: 't-2',
+  TurnIdThree: 't-3',
+  TurnIdFour: 't-4',
+  TurnIdFive: 't-5',
+  TurnIdSix: 't-6',
+  TurnIdSeven: 't-7',
+  TurnIdEight: 't-8',
+  FlashbackId: 'fb-1',
+  PlacePier: 'Lantern Quay',
+  PlaceHall: 'Council Hall',
+  PlaceBridge: 'Iron Bridge',
+  PlaceFlashback: 'Old Academy',
+  SummarySceneOne: 'Harbor confrontation.',
+  SummarySceneTwo: 'Council debrief.',
+  SummarySceneThree: 'Bridge crossing.',
+  SummaryFlashback: 'Academy oath.',
+  SubjectFrostId: 'S1',
+  SubjectFrostLabel: 'Frost',
+  SubjectMaraId: 'S2',
+  SubjectCroweId: 'S3',
+  SubjectPlaceId: 'S5',
+  SubjectPlaceLabel: 'Iron Vault',
+  SubjectArchivedId: 'S6',
+  SubjectRookPlaceId: 'S7',
+  SubjectRookPlaceLabel: 'Rook',
+  ConditionCategory: 'condition',
+  TraitCategory: 'trait',
+  AbilityCategory: 'ability',
+  FeatureCategory: 'feature',
+  BackgroundCategory: 'background',
+  HairCategory: 'hair',
+  StatusCategory: 'status',
+  LocationCategory: 'location',
+  BelongingCategory: 'belonging',
+  RelationCategory: 'relation',
+  CustomCategory: 'quirk',
+  CondSceneOneUnpinned: 'soaked cloak from harbor spray',
+  CondSceneOneEditedOrig: 'sprained left ankle',
+  CondSceneOneEditedNext: 'splinted left ankle from the dock fall',
+  CondSceneOneOperator: 'marked with temporary harbor chalk',
+  CondSceneOneNotes: 'carrying a sealed courier pass',
+  CondSceneOneRefinedOrig: 'bruised ribcage',
+  CondSceneOneRefinedNext: 'bruised ribcage wrapped in linen tape',
+  CondSceneTwo: 'dust-caked boots from the hall stairs',
+  CondSceneThree: 'holding an unlit brass lantern',
+  CondFlashback: 'wearing an apprentice grey tunic',
+  CampaignTitle: 'Echoes of Eldoria',
+  FrostName: 'Frost',
+  FrostSlug: 'frost',
+  SeraphinaName: 'Seraphina',
+  SeraphinaSlug: 'seraphina',
+  MaraName: 'Mara',
+  MaraSlug: 'mara',
+  CroweName: 'Crowe',
+  CroweSlug: 'crowe',
+  KaelName: 'Kael',
+  KaelSlug: 'kael',
+  KaelArchivedHandle: 'kael-porter',
+  VaneHandle: 'sub-factor-vane',
+  VaneName: 'Sub-Factor Vane',
+  VaneRole: 'Dock factor',
+  RookHandle: 'rook-scout',
+  RookName: 'Rook',
+  RookRole: 'Watch scout',
+  DockHandHandle: 'dock-hand',
+  DockHandName: 'Dock Hand',
+  DockHandRole: 'Porter',
+  BondPresent: 'wary allies in the council chamber',
+  BondAbsentPair: 'old debt owed to Crowe at the Iron Vault',
+  BondArchivedHomonym: 'archived Kael blood oath with Frost',
+  BondVaneSubject: 'frost owes Sub-Factor Vane harbor toll credit',
+  BondMergedWalkOn: 'dock-hand saved Frost at the slips',
+  BondRookPlace: 'frost mapped the Rook watchtower tunnel',
+  PublicFacetOne: 'trusts Frost to hold the northern flank',
+  PublicFacetTwo: 'respects Frost tactical calm under fire',
+  PublicFacetThree: 'guards Frost secrets at council meetings',
+  PublicFacetFour: 'relies on Frost judgment in crisis',
+  HiddenFacetFive: 'secretly stole the obsidian cipher from Frost pack',
+  LeakQuoteFive: 'stole the obsidian cipher',
+  ItemVaultName: 'Brass Ledger Key',
+  ItemVaultDesc: 'Locked inside the Iron Vault drawer',
+  PactCroweSummary: 'Swore to repay Crowe three hundred silver at Iron Vault',
+  PlayerTurnPrompt: 'Frost checks the door and mentions Crowe and the Iron Vault.',
+  SpeakerTurnLeakReply: 'I know you secretly stole the obsidian cipher from the pack, Frost.',
+  SpeakerTurnScopedReply: 'Frost studied the alchemy furnace while mentioning Crowe and the Iron Vault against the draft without hesitation between breaths.',
+  SpeakerTurnRestrictedTraitReply: 'You always flinch whenever anyone mentions the crimson bell, Frost.',
+  HairText: 'silver-streaked black',
+  StatusText: 'alive and alert',
+  LocationText: 'Council Hall',
+  BelongingText: 'etched brass compass',
+  RelationTargetText: 'owes Frost a silent blood-debt',
+  PinnedTraitText: 'refuses to draw steel inside a sanctuary',
+  UnreferencedTraitText: 'taps his thumb twice before pouring tea',
+  RestrictedTraitText: 'flinches whenever anyone mentions the crimson bell',
+  RestrictedTraitLeakQuote: 'flinch whenever anyone mentions the crimson bell',
+  MatchedAbilityText: 'reads sealed alchemy runes by touch',
+  StopWordAbilityText: 'steps quietly against drafts without pausing between stones',
+  UnreferencedFeatureText: 'carries a faint cedarwood scent',
+  UnreferencedBackgroundText: 'apprenticed under a glassblower in Oakhaven',
+  MatchedCustomText: 'counts furnace sparks while thinking',
+  EchoesCastPrefix: 'CastMember',
+  EchoesAbsentPrefix: 'AbsentNoble',
+  EchoesTraitPrefix: 'habitual posture number ',
+  EchoesAbilityPrefix: 'unreferenced maneuver number ',
+  EchoesFeaturePrefix: 'unreferenced surface note number ',
+  EchoesBackgroundPrefix: 'unreferenced childhood story number ',
+  EchoesBondPrefix: 'standing tie number ',
+  EchoesFacetPrefix: 'layered feeling number ',
+  EchoesCastCount: 5,
+  EchoesAbsentCount: 8,
+  EchoesTraitsPerCast: 24,
+  EchoesAbilitiesPerCast: 20,
+  EchoesFeaturesPerCast: 14,
+  EchoesBackgroundsPerCast: 10,
+  EchoesFacetsPerPair: 8,
+});
+
+describe(RP44_TASK2_SUITE.SuiteName, () => {
+  it(RP44_TASK2_SUITE.TestReplayConditionExpiry, () => {
+    const suite = RP44_TASK2_SUITE;
+    const log = ScribeLogCore.create();
+    const order = [
+      { id: suite.TurnIdOne, position: suite.One },
+      { id: suite.TurnIdTwo, position: suite.Two },
+      { id: suite.TurnIdThree, position: suite.Three },
+      { id: suite.TurnIdFour, position: suite.Four },
+      { id: suite.TurnIdFive, position: suite.Five },
+      { id: suite.TurnIdSix, position: suite.Six },
+      { id: suite.TurnIdSeven, position: suite.Seven },
+      { id: suite.TurnIdEight, position: suite.Eight },
+    ];
+    const messages = [
+      { id: suite.TurnIdOne, position: suite.One, role: TurnRole.Assistant },
+      { id: suite.TurnIdTwo, position: suite.Two, role: TurnRole.Assistant },
+      { id: suite.TurnIdThree, position: suite.Three, role: TurnRole.Assistant, flashbackId: suite.FlashbackId },
+      { id: suite.TurnIdFour, position: suite.Four, role: TurnRole.Assistant, flashbackId: suite.FlashbackId },
+      { id: suite.TurnIdFive, position: suite.Five, role: TurnRole.Assistant },
+      { id: suite.TurnIdSix, position: suite.Six, role: TurnRole.Assistant },
+      { id: suite.TurnIdSeven, position: suite.Seven, role: TurnRole.Assistant },
+      { id: suite.TurnIdEight, position: suite.Eight, role: TurnRole.Assistant },
+    ];
+
+    const sceneOneAppend = ScribeLogCore.append(log, ScribeReplay.run(log, order, null, null, null, null, messages), [
+      {
+        type: ScribeAnswer.Type.Subject,
+        label: suite.SubjectFrostLabel,
+        kind: ScribeCategory.SubjectKinds.Character,
+      },
+      {
+        type: ScribeAnswer.Type.Fact,
+        label: suite.SubjectFrostLabel,
+        category: suite.ConditionCategory,
+        target: null,
+        text: suite.CondSceneOneUnpinned,
+        hidden: false,
+        position: suite.One,
+      },
+      {
+        type: ScribeAnswer.Type.Fact,
+        label: suite.SubjectFrostLabel,
+        category: suite.ConditionCategory,
+        target: null,
+        text: suite.CondSceneOneEditedOrig,
+        hidden: false,
+        position: suite.One,
+      },
+      {
+        type: ScribeAnswer.Type.Fact,
+        label: suite.SubjectFrostLabel,
+        category: suite.ConditionCategory,
+        target: null,
+        text: suite.CondSceneOneRefinedOrig,
+        hidden: false,
+        position: suite.One,
+      },
+      {
+        type: ScribeAnswer.Type.Scene,
+        day: suite.One,
+        first: suite.One,
+        last: suite.Two,
+        place: suite.PlacePier,
+        reach: ScribeAnswer.Reach.Public,
+        present: [{ label: suite.SubjectFrostLabel, from: null, until: null }],
+        summary: suite.SummarySceneOne,
+      },
+    ], { origin: ScribeLogCore.Origin.Story, messages: messages.slice(suite.Zero, suite.Two) });
+    assert.equal(sceneOneAppend.refused.length, suite.Zero);
+
+    let state = ScribeReplay.run(log, order, null, null, null, null, messages);
+    /**
+     * @param {object} replayState
+     * @param {string} text
+     * @returns {object | undefined}
+     */
+    const findByText = (replayState, text) => replayState.facts.find((fact) => fact.text === text);
+    const editedFact = findByText(state, suite.CondSceneOneEditedOrig);
+    const refinedOrigFact = findByText(state, suite.CondSceneOneRefinedOrig);
+
+    ScribeLogCore.rule(log, state, {
+      type: ScribeLogCore.Ruling.AddFact,
+      subject: suite.SubjectFrostId,
+      category: suite.ConditionCategory,
+      target: null,
+      text: suite.CondSceneOneOperator,
+      hidden: false,
+      cite: suite.TurnIdOne,
+      position: suite.One,
+    });
+    state = ScribeReplay.run(log, order, null, null, null, null, messages);
+    const notesAppend = ScribeLogCore.append(
+      log,
+      state,
+      [
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.SubjectFrostLabel,
+          category: suite.ConditionCategory,
+          target: null,
+          text: suite.CondSceneOneNotes,
+          hidden: false,
+          position: suite.One,
+        },
+      ],
+      { origin: ScribeLogCore.Origin.Notes, messages: [messages[suite.Zero]] },
+    );
+    assert.equal(notesAppend.refused.length, suite.Zero);
+    state = ScribeReplay.run(log, order, null, null, null, null, messages);
+    ScribeLogCore.rule(log, state, {
+      type: ScribeLogCore.Ruling.EditFact,
+      fact: editedFact.id,
+      text: suite.CondSceneOneEditedNext,
+      expected: ScribeLogCore.editExpected(editedFact),
+    });
+
+    state = ScribeReplay.run(log, order, null, null, null, null, messages);
+    const flashbackAppend = ScribeLogCore.append(log, state, [
+      {
+        type: ScribeAnswer.Type.Fact,
+        label: suite.SubjectFrostLabel,
+        category: suite.ConditionCategory,
+        target: null,
+        text: suite.CondFlashback,
+        hidden: false,
+        position: suite.Three,
+      },
+      {
+        type: ScribeAnswer.Type.Scene,
+        day: suite.One,
+        first: suite.Three,
+        last: suite.Four,
+        place: suite.PlaceFlashback,
+        reach: ScribeAnswer.Reach.Private,
+        flashback: true,
+        present: [{ label: suite.SubjectFrostLabel, from: null, until: null }],
+        summary: suite.SummaryFlashback,
+      },
+    ], { origin: ScribeLogCore.Origin.Story, messages: messages.slice(suite.Two, suite.Four) });
+    assert.equal(flashbackAppend.refused.length, suite.Zero);
+
+    state = ScribeReplay.run(log, order, null, null, null, null, messages);
+    const sceneTwoAppend = ScribeLogCore.append(log, state, [
+      {
+        type: ScribeAnswer.Type.Fact,
+        label: suite.SubjectFrostLabel,
+        category: suite.ConditionCategory,
+        target: null,
+        text: suite.CondSceneTwo,
+        hidden: false,
+        position: suite.Five,
+      },
+      {
+        type: ScribeAnswer.Type.Refine,
+        fact: refinedOrigFact.id,
+        label: suite.SubjectFrostLabel,
+        category: suite.ConditionCategory,
+        target: null,
+        text: suite.CondSceneOneRefinedNext,
+        position: suite.Six,
+      },
+      {
+        type: ScribeAnswer.Type.Scene,
+        day: suite.One,
+        first: suite.Five,
+        last: suite.Six,
+        place: suite.PlaceHall,
+        reach: ScribeAnswer.Reach.Public,
+        present: [{ label: suite.SubjectFrostLabel, from: null, until: null }],
+        summary: suite.SummarySceneTwo,
+      },
+    ], { origin: ScribeLogCore.Origin.Story, messages: messages.slice(suite.Four, suite.Six) });
+    assert.equal(sceneTwoAppend.refused.length, suite.Zero);
+
+    const twoPresentScenesState = ScribeReplay.run(log, order, null, null, null, null, messages);
+    assert.equal(findByText(twoPresentScenesState, suite.CondSceneOneUnpinned).status, ScribeReplay.Status.InForce);
+    assert.equal(findByText(twoPresentScenesState, suite.CondFlashback).status, ScribeReplay.Status.InForce);
+
+    const sceneThreeAppend = ScribeLogCore.append(log, twoPresentScenesState, [
+      {
+        type: ScribeAnswer.Type.Fact,
+        label: suite.SubjectFrostLabel,
+        category: suite.ConditionCategory,
+        target: null,
+        text: suite.CondSceneThree,
+        hidden: false,
+        position: suite.Seven,
+      },
+      {
+        type: ScribeAnswer.Type.Scene,
+        day: suite.One,
+        first: suite.Seven,
+        last: suite.Eight,
+        place: suite.PlaceBridge,
+        reach: ScribeAnswer.Reach.Public,
+        present: [{ label: suite.SubjectFrostLabel, from: null, until: null }],
+        summary: suite.SummarySceneThree,
+      },
+    ], { origin: ScribeLogCore.Origin.Story, messages: messages.slice(suite.Six, suite.Eight) });
+    assert.equal(sceneThreeAppend.refused.length, suite.Zero);
+
+    for (const replayMessages of [messages, null]) {
+      const threeScenesState = ScribeReplay.run(log, order, null, null, null, null, replayMessages);
+      const expiredFact = findByText(threeScenesState, suite.CondSceneOneUnpinned);
+      assert.equal(expiredFact.status, ScribeReplay.Status.Expired);
+      assert.equal(expiredFact.ended, null);
+
+      for (const preservedText of [
+        suite.CondSceneOneEditedNext,
+        suite.CondSceneOneOperator,
+        suite.CondSceneOneNotes,
+        suite.CondSceneOneRefinedNext,
+        suite.CondSceneTwo,
+        suite.CondSceneThree,
+        suite.CondFlashback,
+      ]) {
+        const preservedFact = findByText(threeScenesState, preservedText);
+        assert.notEqual(preservedFact, undefined);
+        assert.equal(preservedFact.status, ScribeReplay.Status.InForce);
+      }
+    }
+
+    ScribeLogCore.withdrawSources(log, new Set([suite.TurnIdSeven, suite.TurnIdEight]));
+    const afterRollbackState = ScribeReplay.run(log, order.slice(suite.Zero, suite.Six), null, null, null, null, messages.slice(suite.Zero, suite.Six));
+    assert.equal(findByText(afterRollbackState, suite.CondSceneOneUnpinned).status, ScribeReplay.Status.InForce);
+  });
+
+  it(RP44_TASK2_SUITE.TestAnalyzerStopRuleAllVariants, () => {
+    const suite = RP44_TASK2_SUITE;
+    for (const ruleLine of Object.values(ScribeAnalyzer.Settings.PromptRule2Lines)) {
+      assert.equal(ruleLine.includes(suite.Rule2StopClause), true);
+    }
+    const promptText = ScribeAnalyzer.storyPrompt();
+    assert.equal(promptText.includes(suite.AbilityLine), true);
+    assert.equal(promptText.includes(suite.TraitLine), true);
+    const migratedPrompt = ScribeAnalyzer.storyPrompt({
+      forbidCategories: ScribeWorldStateBridge.Settings.MigratedForbiddenCategories,
+    });
+    assert.equal(migratedPrompt.includes(suite.Rule2StopClause), true);
+  });
+
+  it(RP44_TASK2_SUITE.TestPedantHiddenFacetNotDropped, async () => {
+    const suite = RP44_TASK2_SUITE;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({
+        title: suite.CampaignTitle,
+        models: { pedant: suite.ModelId },
+      });
+      const frost = store.createCharacter(campaign.id, {
+        name: suite.FrostName,
+        slug: suite.FrostSlug,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+      });
+      const seraphina = store.createCharacter(campaign.id, {
+        name: suite.SeraphinaName,
+        slug: suite.SeraphinaSlug,
+        isPlayer: false,
+        tier: CharacterTier.Main,
+      });
+      const mara = store.createCharacter(campaign.id, {
+        name: suite.MaraName,
+        slug: suite.MaraSlug,
+        isPlayer: false,
+        tier: CharacterTier.Main,
+      });
+      store.updateCampaign(campaign.id, { playerCharacterId: frost.id });
+
+      const root = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: seraphina.id,
+        fromLabel: suite.SeraphinaName,
+        toKind: EntityRefKind.Character,
+        toRef: frost.id,
+        toLabel: suite.FrostName,
+        bond: suite.BondPresent,
+        visibility: WorldStateVisibility.Public,
+      });
+      for (const publicText of [
+        suite.PublicFacetOne,
+        suite.PublicFacetTwo,
+        suite.PublicFacetThree,
+        suite.PublicFacetFour,
+      ]) {
+        store.worldState.createFacet(campaign.id, root.id, {
+          kind: RelationshipFacetKind.Trusts,
+          strength: RelationshipFacetStrength.Deep,
+          text: publicText,
+          visibility: WorldStateVisibility.Public,
+        });
+      }
+      const hiddenFacet = store.worldState.createFacet(campaign.id, root.id, {
+        kind: RelationshipFacetKind.Fears,
+        strength: RelationshipFacetStrength.Steady,
+        text: suite.HiddenFacetFive,
+        visibility: WorldStateVisibility.Hidden,
+      });
+
+      const sceneState = {
+        ...campaign.sceneState,
+        location: suite.PlaceHall,
+        presentIds: [frost.id, seraphina.id, mara.id],
+      };
+      const pair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.PlayerTurnPrompt,
+          sceneNumber: suite.One,
+          witnessIds: [frost.id, seraphina.id, mara.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: frost.id,
+          speakerName: suite.FrostName,
+          text: suite.PlayerTurnPrompt,
+          witnessIds: [frost.id, seraphina.id, mara.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.SpeakerTurnLeakReply,
+          sceneNumber: suite.One,
+          witnessIds: [frost.id, seraphina.id, mara.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: suite.MaraName,
+            text: suite.SpeakerTurnLeakReply,
+            witnessIds: [frost.id, seraphina.id, mara.id],
+          },
+        ],
+        nextSceneState: sceneState,
+      });
+
+      const leakReply = [
+        suite.LeaksHeader,
+        [hiddenFacet.code, suite.MaraName, suite.LeakQuoteFive].join(suite.PipeJoin),
+      ].join(suite.Newline);
+      const { client, calls } = createFakeClient([leakReply], { store });
+      const scribeService = new ScribeService({ store });
+      const pedant = new PedantService({ store, client, scribeService });
+      const findings = await pedant.checkTurn({
+        campaignId: campaign.id,
+        turn: pair.assistantTurn,
+        beats: pair.assistantTurn.beats,
+      });
+
+      assert.equal(calls.length, suite.One);
+      const userPrompt = calls[suite.Zero].messages[suite.One].content;
+      assert.equal(userPrompt.includes(`${suite.MaraName}${suite.DoesNotKnowPhrase}${hiddenFacet.code}`), true);
+      assert.equal(userPrompt.includes(`${hiddenFacet.code}${suite.PipeJoin}`), true);
+      assert.equal(findings.length, suite.One);
+      assert.equal(findings[suite.Zero].kind, FindingKind.SecretLeak);
+      assert.equal(findings[suite.Zero].factId, hiddenFacet.code);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(RP44_TASK2_SUITE.TestPedantRelationshipScopeAndHomonyms, async () => {
+    const suite = RP44_TASK2_SUITE;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({
+        title: suite.CampaignTitle,
+        models: { pedant: suite.ModelId },
+      });
+      const frost = store.createCharacter(campaign.id, {
+        name: suite.FrostName,
+        slug: suite.FrostSlug,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+        scribeSubjectId: suite.SubjectFrostId,
+      });
+      const mara = store.createCharacter(campaign.id, {
+        name: suite.MaraName,
+        slug: suite.MaraSlug,
+        isPlayer: false,
+        tier: CharacterTier.Main,
+        scribeSubjectId: suite.SubjectMaraId,
+      });
+      const crowe = store.createCharacter(campaign.id, {
+        name: suite.CroweName,
+        slug: suite.CroweSlug,
+        isPlayer: false,
+        tier: CharacterTier.Main,
+        scribeSubjectId: suite.SubjectCroweId,
+      });
+      const archivedKael = store.createCharacter(campaign.id, {
+        name: suite.KaelName,
+        slug: suite.KaelSlug,
+        isPlayer: false,
+        tier: CharacterTier.Main,
+        scribeSubjectId: suite.SubjectArchivedId,
+      });
+      store.updateCharacter(campaign.id, archivedKael.id, { archived: true });
+      store.updateCampaign(campaign.id, { playerCharacterId: frost.id });
+
+      const scribeService = new ScribeService({ store });
+      const loaded = scribeService.loadState(campaign.id);
+      let currentState = loaded.state;
+      for (const subjectDef of [
+        { subjectId: suite.SubjectFrostId, name: suite.FrostName, kind: ScribeCategory.SubjectKinds.Character },
+        { subjectId: suite.SubjectMaraId, name: suite.MaraName, kind: ScribeCategory.SubjectKinds.Character },
+        { subjectId: suite.SubjectCroweId, name: suite.CroweName, kind: ScribeCategory.SubjectKinds.Character },
+        { subjectId: suite.SubjectPlaceId, name: suite.SubjectPlaceLabel, kind: ScribeCategory.SubjectKinds.Place },
+        { subjectId: suite.SubjectArchivedId, name: suite.KaelName, kind: ScribeCategory.SubjectKinds.Character },
+        { subjectId: suite.SubjectRookPlaceId, name: suite.SubjectRookPlaceLabel, kind: ScribeCategory.SubjectKinds.Place },
+      ]) {
+        ScribeLogCore.syncCharacterSubject(loaded.log, currentState, {
+          subjectId: subjectDef.subjectId,
+          name: subjectDef.name,
+          aliases: [],
+          kind: subjectDef.kind,
+        });
+        currentState = ScribeReplay.run(loaded.log, []);
+      }
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(loaded.log),
+        lastTurnSeq: suite.Zero,
+        dirty: false,
+      });
+
+      store.createEncounterNpc(campaign.id, {
+        handle: suite.KaelArchivedHandle,
+        name: suite.KaelName,
+        role: suite.DockHandRole,
+        presence: EncounterNpcPresence.Active,
+      });
+      store.createEncounterNpc(campaign.id, {
+        handle: suite.VaneHandle,
+        name: suite.VaneName,
+        role: suite.VaneRole,
+        presence: EncounterNpcPresence.Active,
+      });
+      store.createEncounterNpc(campaign.id, {
+        handle: suite.RookHandle,
+        name: suite.RookName,
+        role: suite.RookRole,
+        presence: EncounterNpcPresence.Active,
+      });
+      const mergedNpc = store.createEncounterNpc(campaign.id, {
+        handle: suite.DockHandHandle,
+        name: suite.DockHandName,
+        role: suite.DockHandRole,
+        presence: EncounterNpcPresence.Departed,
+      });
+      store.replaceEncounterNpcs(
+        campaign.id,
+        store.listAllEncounterNpcs(campaign.id).map((npc) => (
+          npc.id === mergedNpc.id ? { ...npc, mergedIntoCharacterId: mara.id } : npc
+        )),
+      );
+
+      store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: frost.id,
+        fromLabel: suite.FrostName,
+        toKind: EntityRefKind.Character,
+        toRef: mara.id,
+        toLabel: suite.MaraName,
+        bond: suite.BondPresent,
+        visibility: WorldStateVisibility.Public,
+      });
+      store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: frost.id,
+        fromLabel: suite.FrostName,
+        toKind: EntityRefKind.Character,
+        toRef: crowe.id,
+        toLabel: suite.CroweName,
+        bond: suite.BondAbsentPair,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: frost.id,
+        fromLabel: suite.FrostName,
+        toKind: EntityRefKind.Subject,
+        toRef: suite.SubjectArchivedId,
+        toLabel: suite.KaelName,
+        bond: suite.BondArchivedHomonym,
+        visibility: WorldStateVisibility.Public,
+      });
+      store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: frost.id,
+        fromLabel: suite.FrostName,
+        toKind: EntityRefKind.Subject,
+        toRef: suite.VaneHandle,
+        toLabel: suite.VaneName,
+        bond: suite.BondVaneSubject,
+        visibility: WorldStateVisibility.Public,
+      });
+      store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Npc,
+        fromRef: suite.DockHandHandle,
+        fromLabel: suite.DockHandName,
+        toKind: EntityRefKind.Character,
+        toRef: frost.id,
+        toLabel: suite.FrostName,
+        bond: suite.BondMergedWalkOn,
+        visibility: WorldStateVisibility.Public,
+      });
+      store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: frost.id,
+        fromLabel: suite.FrostName,
+        toKind: EntityRefKind.Subject,
+        toRef: suite.SubjectRookPlaceId,
+        toLabel: suite.SubjectRookPlaceLabel,
+        bond: suite.BondRookPlace,
+        visibility: WorldStateVisibility.Public,
+      });
+      store.worldState.createItem(campaign.id, {
+        name: suite.ItemVaultName,
+        description: suite.ItemVaultDesc,
+        holderKind: ItemHolderKind.Place,
+        holderRef: suite.SubjectPlaceId,
+        holderLabel: suite.SubjectPlaceLabel,
+        visibility: WorldStateVisibility.Public,
+      });
+      store.worldState.createPact(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: frost.id,
+        fromLabel: suite.FrostName,
+        toKind: EntityRefKind.Character,
+        toRef: crowe.id,
+        toLabel: suite.CroweName,
+        summary: suite.PactCroweSummary,
+        visibility: WorldStateVisibility.Public,
+      });
+
+      const sceneState = {
+        ...campaign.sceneState,
+        location: suite.PlaceHall,
+        presentIds: [frost.id, mara.id],
+      };
+      const pair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.PlayerTurnPrompt,
+          sceneNumber: suite.One,
+          witnessIds: [frost.id, mara.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: frost.id,
+          speakerName: suite.FrostName,
+          text: suite.PlayerTurnPrompt,
+          witnessIds: [frost.id, mara.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.SpeakerTurnScopedReply,
+          sceneNumber: suite.One,
+          witnessIds: [frost.id, mara.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: suite.MaraName,
+            text: suite.SpeakerTurnScopedReply,
+            witnessIds: [frost.id, mara.id],
+          },
+        ],
+        nextSceneState: sceneState,
+      });
+
+      const { client, calls } = createFakeClient([suite.NoneReply], { store });
+      const pedant = new PedantService({ store, client, scribeService });
+      await pedant.checkTurn({
+        campaignId: campaign.id,
+        turn: pair.assistantTurn,
+        beats: pair.assistantTurn.beats,
+      });
+
+      const userPrompt = calls[suite.Zero].messages[suite.One].content;
+      assert.equal(userPrompt.includes(suite.BondPresent), true);
+      assert.equal(userPrompt.includes(suite.BondVaneSubject), true);
+      assert.equal(userPrompt.includes(suite.BondMergedWalkOn), true);
+      assert.equal(userPrompt.includes(suite.ItemVaultName), true);
+      assert.equal(userPrompt.includes(suite.PactCroweSummary), true);
+
+      assert.equal(userPrompt.includes(suite.BondAbsentPair), false);
+      assert.equal(userPrompt.includes(suite.BondArchivedHomonym), false);
+      assert.equal(userPrompt.includes(suite.BondRookPlace), false);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(RP44_TASK2_SUITE.TestPedantPublicFactScopingAndRestrictedTrait, async () => {
+    const suite = RP44_TASK2_SUITE;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({
+        title: suite.CampaignTitle,
+        models: { pedant: suite.ModelId },
+      });
+      const frost = store.createCharacter(campaign.id, {
+        name: suite.FrostName,
+        slug: suite.FrostSlug,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+        scribeSubjectId: suite.SubjectFrostId,
+      });
+      const mara = store.createCharacter(campaign.id, {
+        name: suite.MaraName,
+        slug: suite.MaraSlug,
+        isPlayer: false,
+        tier: CharacterTier.Main,
+        scribeSubjectId: suite.SubjectMaraId,
+      });
+      const crowe = store.createCharacter(campaign.id, {
+        name: suite.CroweName,
+        slug: suite.CroweSlug,
+        isPlayer: false,
+        tier: CharacterTier.Main,
+        scribeSubjectId: suite.SubjectCroweId,
+      });
+      store.updateCampaign(campaign.id, { playerCharacterId: frost.id });
+
+      const sceneState = {
+        ...campaign.sceneState,
+        location: suite.PlaceHall,
+        presentIds: [frost.id, mara.id],
+      };
+      const pairOne = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.PlayerTurnPrompt,
+          sceneNumber: suite.One,
+          witnessIds: [frost.id, mara.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: frost.id,
+          speakerName: suite.FrostName,
+          text: suite.PlayerTurnPrompt,
+          witnessIds: [frost.id, mara.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.SpeakerTurnScopedReply,
+          sceneNumber: suite.One,
+          witnessIds: [frost.id, mara.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: suite.MaraName,
+            text: suite.SpeakerTurnScopedReply,
+            witnessIds: [frost.id, mara.id],
+          },
+        ],
+        nextSceneState: sceneState,
+      });
+
+      const scribeService = new ScribeService({ store });
+      const loaded = scribeService.loadState(campaign.id);
+      const userMessage = loaded.messages.find((item) => item.id === pairOne.userTurn.id);
+      const citePos = userMessage.position;
+      const scopedAppend = ScribeLogCore.append(loaded.log, loaded.state, [
+        { type: ScribeAnswer.Type.Subject, label: suite.FrostName, kind: ScribeCategory.SubjectKinds.Character },
+        { type: ScribeAnswer.Type.Subject, label: suite.MaraName, kind: ScribeCategory.SubjectKinds.Character },
+        { type: ScribeAnswer.Type.Subject, label: suite.CroweName, kind: ScribeCategory.SubjectKinds.Character },
+        { type: ScribeAnswer.Type.Fact, label: suite.FrostName, category: suite.HairCategory, target: null, text: suite.HairText, hidden: false, position: citePos },
+        { type: ScribeAnswer.Type.Fact, label: suite.FrostName, category: suite.StatusCategory, target: null, text: suite.StatusText, hidden: false, position: citePos },
+        { type: ScribeAnswer.Type.Fact, label: suite.FrostName, category: suite.LocationCategory, target: null, text: suite.LocationText, hidden: false, position: citePos },
+        { type: ScribeAnswer.Type.Fact, label: suite.FrostName, category: suite.BelongingCategory, target: null, text: suite.BelongingText, hidden: false, position: citePos },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.CroweName,
+          category: suite.RelationCategory,
+          target: suite.FrostName,
+          text: suite.RelationTargetText,
+          hidden: false,
+          position: citePos,
+        },
+        { type: ScribeAnswer.Type.Fact, label: suite.FrostName, category: suite.TraitCategory, target: null, text: suite.UnreferencedTraitText, hidden: false, position: citePos },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.FrostName,
+          category: suite.TraitCategory,
+          target: null,
+          text: suite.RestrictedTraitText,
+          hidden: true,
+          scope: ScribeAnswer.Scope.Hidden,
+          position: citePos,
+        },
+        { type: ScribeAnswer.Type.Fact, label: suite.FrostName, category: suite.AbilityCategory, target: null, text: suite.MatchedAbilityText, hidden: false, position: citePos },
+        { type: ScribeAnswer.Type.Fact, label: suite.FrostName, category: suite.AbilityCategory, target: null, text: suite.StopWordAbilityText, hidden: false, position: citePos },
+        { type: ScribeAnswer.Type.Fact, label: suite.FrostName, category: suite.FeatureCategory, target: null, text: suite.UnreferencedFeatureText, hidden: false, position: citePos },
+        { type: ScribeAnswer.Type.Fact, label: suite.FrostName, category: suite.BackgroundCategory, target: null, text: suite.UnreferencedBackgroundText, hidden: false, position: citePos },
+        { type: ScribeAnswer.Type.Fact, label: suite.FrostName, category: suite.CustomCategory, target: null, text: suite.MatchedCustomText, hidden: false, position: citePos },
+      ], { origin: ScribeLogCore.Origin.Story, messages: [userMessage] });
+      assert.equal(scopedAppend.refused.length, suite.Zero);
+
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(loaded.log),
+        lastTurnSeq: pairOne.userTurn.seq,
+        dirty: false,
+      });
+      const reloaded = scribeService.loadState(campaign.id);
+      const restrictedTraitFact = reloaded.state.facts.find((fact) => fact.text === suite.RestrictedTraitText);
+      ScribeLogCore.rule(reloaded.log, reloaded.state, {
+        type: ScribeLogCore.Ruling.AddFact,
+        subject: suite.SubjectFrostId,
+        category: suite.TraitCategory,
+        target: null,
+        text: suite.PinnedTraitText,
+        hidden: false,
+        cite: pairOne.userTurn.id,
+        position: citePos,
+      });
+      const afterRuledTraitState = ScribeReplay.run(
+        reloaded.log,
+        reloaded.messages,
+        null,
+        null,
+        null,
+        null,
+        reloaded.messages,
+      );
+      ScribeLogCore.rule(reloaded.log, afterRuledTraitState, {
+        type: ScribeLogCore.Ruling.Pin,
+        subject: suite.SubjectFrostId,
+        category: suite.HairCategory,
+        target: null,
+        text: suite.HairText,
+        hidden: false,
+      });
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(reloaded.log),
+        lastTurnSeq: pairOne.userTurn.seq,
+        dirty: false,
+      });
+
+      const { client: scopedClient, calls: scopedCalls } = createFakeClient([suite.NoneReply], { store });
+      const scopedPedant = new PedantService({ store, client: scopedClient, scribeService });
+      await scopedPedant.checkTurn({
+        campaignId: campaign.id,
+        turn: pairOne.assistantTurn,
+        beats: pairOne.assistantTurn.beats,
+      });
+
+      const scopedPrompt = scopedCalls[suite.Zero].messages[suite.One].content;
+      for (const expectedIncluded of [
+        suite.HairText,
+        suite.StatusText,
+        suite.LocationText,
+        suite.BelongingText,
+        suite.RelationTargetText,
+        suite.PinnedTraitText,
+        suite.MatchedAbilityText,
+        suite.MatchedCustomText,
+        suite.RestrictedTraitText,
+        `${suite.MaraName}${suite.DoesNotKnowPhrase}${restrictedTraitFact.id}`,
+      ]) {
+        assert.equal(scopedPrompt.includes(expectedIncluded), true);
+      }
+      for (const expectedOmitted of [
+        suite.UnreferencedTraitText,
+        suite.StopWordAbilityText,
+        suite.UnreferencedFeatureText,
+        suite.UnreferencedBackgroundText,
+      ]) {
+        assert.equal(scopedPrompt.includes(expectedOmitted), false);
+      }
+
+      const pairTwo = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.PlayerTurnPrompt,
+          sceneNumber: suite.One,
+          witnessIds: [frost.id, mara.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: frost.id,
+          speakerName: suite.FrostName,
+          text: suite.PlayerTurnPrompt,
+          witnessIds: [frost.id, mara.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.SpeakerTurnRestrictedTraitReply,
+          sceneNumber: suite.One,
+          witnessIds: [frost.id, mara.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: suite.MaraName,
+            text: suite.SpeakerTurnRestrictedTraitReply,
+            witnessIds: [frost.id, mara.id],
+          },
+        ],
+        nextSceneState: sceneState,
+      });
+      const leakReply = [
+        suite.LeaksHeader,
+        [restrictedTraitFact.id, suite.MaraName, suite.RestrictedTraitLeakQuote].join(suite.PipeJoin),
+      ].join(suite.Newline);
+      const { client: leakClient } = createFakeClient([leakReply], { store });
+      const leakPedant = new PedantService({ store, client: leakClient, scribeService });
+      const leakFindings = await leakPedant.checkTurn({
+        campaignId: campaign.id,
+        turn: pairTwo.assistantTurn,
+        beats: pairTwo.assistantTurn.beats,
+      });
+      assert.equal(leakFindings.length, suite.One);
+      assert.equal(leakFindings[suite.Zero].kind, FindingKind.SecretLeak);
+      assert.equal(leakFindings[suite.Zero].factId, restrictedTraitFact.id);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(RP44_TASK2_SUITE.TestPedantEchoes228Reduction, async () => {
+    const suite = RP44_TASK2_SUITE;
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({
+        title: suite.CampaignTitle,
+        models: { pedant: suite.ModelId },
+      });
+      const presentCast = [];
+      for (let index = suite.Zero; index < suite.EchoesCastCount; index += suite.One) {
+        const memberName = `${suite.EchoesCastPrefix}${index}`;
+        const created = store.createCharacter(campaign.id, {
+          name: memberName,
+          slug: memberName.toLowerCase(),
+          isPlayer: index === suite.Zero,
+          tier: CharacterTier.Main,
+          scribeSubjectId: `${suite.SubjectIdPrefix}${index + suite.One}`,
+        });
+        presentCast.push(created);
+      }
+      store.updateCampaign(campaign.id, { playerCharacterId: presentCast[suite.Zero].id });
+
+      const absentCast = [];
+      for (let index = suite.Zero; index < suite.EchoesAbsentCount; index += suite.One) {
+        const absentName = `${suite.EchoesAbsentPrefix}${index}`;
+        const created = store.createCharacter(campaign.id, {
+          name: absentName,
+          slug: absentName.toLowerCase(),
+          isPlayer: false,
+          tier: CharacterTier.Main,
+          scribeSubjectId: `${suite.SubjectIdPrefix}${suite.EchoesCastCount + index + suite.One}`,
+        });
+        absentCast.push(created);
+      }
+
+      const presentIds = presentCast.map((member) => member.id);
+      const sceneState = {
+        ...campaign.sceneState,
+        location: suite.PlaceHall,
+        presentIds,
+      };
+      const mentionAbsentText = `${suite.PlayerTurnPrompt}${suite.Space}${absentCast.map((member) => member.name).join(suite.Space)}`;
+      const pair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: mentionAbsentText,
+          sceneNumber: suite.One,
+          witnessIds: presentIds,
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: presentCast[suite.Zero].id,
+          speakerName: presentCast[suite.Zero].name,
+          text: mentionAbsentText,
+          witnessIds: presentIds,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.SpeakerTurnScopedReply,
+          sceneNumber: suite.One,
+          witnessIds: presentIds,
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: presentCast[suite.One].id,
+            speakerName: presentCast[suite.One].name,
+            text: suite.SpeakerTurnScopedReply,
+            witnessIds: presentIds,
+          },
+        ],
+        nextSceneState: sceneState,
+      });
+
+      const scribeService = new ScribeService({ store });
+      const loaded = scribeService.loadState(campaign.id);
+      const userMessage = loaded.messages.find((item) => item.id === pair.userTurn.id);
+      const citePos = userMessage.position;
+      const operations = [];
+      for (const member of [...presentCast, ...absentCast]) {
+        operations.push({
+          type: ScribeAnswer.Type.Subject,
+          label: member.name,
+          kind: ScribeCategory.SubjectKinds.Character,
+        });
+      }
+      let baselineLedgerRows = suite.Zero;
+      let baselineUnknownRows = suite.Zero;
+      for (const member of presentCast) {
+        operations.push({
+          type: ScribeAnswer.Type.Fact,
+          label: member.name,
+          category: suite.HairCategory,
+          target: null,
+          text: suite.HairText,
+          hidden: false,
+          position: citePos,
+        });
+        baselineLedgerRows += suite.One;
+        for (let idx = suite.Zero; idx < suite.EchoesTraitsPerCast; idx += suite.One) {
+          operations.push({
+            type: ScribeAnswer.Type.Fact,
+            label: member.name,
+            category: suite.TraitCategory,
+            target: null,
+            text: `${suite.EchoesTraitPrefix}${idx}`,
+            hidden: false,
+            position: citePos,
+          });
+          baselineLedgerRows += suite.One;
+        }
+        for (let idx = suite.Zero; idx < suite.EchoesAbilitiesPerCast; idx += suite.One) {
+          operations.push({
+            type: ScribeAnswer.Type.Fact,
+            label: member.name,
+            category: suite.AbilityCategory,
+            target: null,
+            text: `${suite.EchoesAbilityPrefix}${idx}`,
+            hidden: false,
+            position: citePos,
+          });
+          baselineLedgerRows += suite.One;
+        }
+        for (let idx = suite.Zero; idx < suite.EchoesFeaturesPerCast; idx += suite.One) {
+          operations.push({
+            type: ScribeAnswer.Type.Fact,
+            label: member.name,
+            category: suite.FeatureCategory,
+            target: null,
+            text: `${suite.EchoesFeaturePrefix}${idx}`,
+            hidden: false,
+            position: citePos,
+          });
+          baselineLedgerRows += suite.One;
+        }
+        for (let idx = suite.Zero; idx < suite.EchoesBackgroundsPerCast; idx += suite.One) {
+          operations.push({
+            type: ScribeAnswer.Type.Fact,
+            label: member.name,
+            category: suite.BackgroundCategory,
+            target: null,
+            text: `${suite.EchoesBackgroundPrefix}${idx}`,
+            hidden: false,
+            position: citePos,
+          });
+          baselineLedgerRows += suite.One;
+        }
+      }
+      const echoesAppend = ScribeLogCore.append(loaded.log, loaded.state, operations, {
+        origin: ScribeLogCore.Origin.Story,
+        messages: [userMessage],
+      });
+      assert.equal(echoesAppend.refused.length, suite.Zero);
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(loaded.log),
+        lastTurnSeq: pair.userTurn.seq,
+        dirty: false,
+      });
+
+      for (let firstIndex = suite.Zero; firstIndex < presentCast.length; firstIndex += suite.One) {
+        for (let secondIndex = firstIndex + suite.One; secondIndex < presentCast.length; secondIndex += suite.One) {
+          const root = store.worldState.upsertRelationship(campaign.id, {
+            fromKind: EntityRefKind.Character,
+            fromRef: presentCast[firstIndex].id,
+            fromLabel: presentCast[firstIndex].name,
+            toKind: EntityRefKind.Character,
+            toRef: presentCast[secondIndex].id,
+            toLabel: presentCast[secondIndex].name,
+            bond: `${suite.EchoesBondPrefix}${firstIndex}${suite.Hyphen}${secondIndex}`,
+            visibility: WorldStateVisibility.Public,
+          });
+          baselineLedgerRows += suite.One;
+          for (let facetIndex = suite.Zero; facetIndex < suite.EchoesFacetsPerPair; facetIndex += suite.One) {
+            store.worldState.createFacet(campaign.id, root.id, {
+              kind: RelationshipFacetKind.Trusts,
+              strength: RelationshipFacetStrength.Steady,
+              text: `${suite.EchoesFacetPrefix}${firstIndex}${suite.Hyphen}${secondIndex}${suite.Hyphen}${facetIndex}`,
+              visibility: WorldStateVisibility.Public,
+            });
+            baselineLedgerRows += suite.One;
+          }
+        }
+      }
+
+      for (let absentIndex = suite.Zero; absentIndex < absentCast.length; absentIndex += suite.One) {
+        const absentRoot = store.worldState.upsertRelationship(campaign.id, {
+          fromKind: EntityRefKind.Character,
+          fromRef: presentCast[suite.Zero].id,
+          fromLabel: presentCast[suite.Zero].name,
+          toKind: EntityRefKind.Character,
+          toRef: absentCast[absentIndex].id,
+          toLabel: absentCast[absentIndex].name,
+          bond: `${suite.EchoesBondPrefix}${suite.AbsentTag}${absentIndex}`,
+          visibility: WorldStateVisibility.Hidden,
+        });
+        baselineLedgerRows += suite.One;
+        baselineUnknownRows += suite.One;
+        for (let facetIndex = suite.Zero; facetIndex < suite.EchoesFacetsPerPair; facetIndex += suite.One) {
+          store.worldState.createFacet(campaign.id, absentRoot.id, {
+            kind: RelationshipFacetKind.Fears,
+            strength: RelationshipFacetStrength.Deep,
+            text: `${suite.EchoesFacetPrefix}${suite.AbsentTag}${absentIndex}${suite.Hyphen}${facetIndex}`,
+            visibility: WorldStateVisibility.Hidden,
+          });
+          baselineLedgerRows += suite.One;
+          baselineUnknownRows += suite.One;
+        }
+      }
+
+      const { client, calls } = createFakeClient([suite.NoneReply], { store });
+      const pedant = new PedantService({ store, client, scribeService });
+      await pedant.checkTurn({
+        campaignId: campaign.id,
+        turn: pair.assistantTurn,
+        beats: pair.assistantTurn.beats,
+      });
+
+      const userPrompt = calls[suite.Zero].messages[suite.One].content;
+      const ledgerStart = userPrompt.indexOf(PedantService.Settings.Heading.Ledger);
+      const unknownStart = userPrompt.indexOf(PedantService.Settings.Heading.Unknown);
+      const recentStart = userPrompt.indexOf(PedantService.Settings.Heading.Recent);
+      const ledgerSection = userPrompt.slice(ledgerStart, unknownStart);
+      const unknownSection = userPrompt.slice(unknownStart, recentStart);
+      const actualLedgerRows = ledgerSection
+        .split(suite.Newline)
+        .filter((line) => line.includes(suite.PipeJoin)).length;
+      const actualUnknownRows = unknownSection
+        .split(suite.Newline)
+        .filter((line) => line.includes(suite.DoesNotKnowPhrase)).length;
+
+      const ledgerReduction = (baselineLedgerRows - actualLedgerRows) / baselineLedgerRows;
+      const unknownReduction = (baselineUnknownRows - actualUnknownRows) / baselineUnknownRows;
+      assert.equal(ledgerReduction > suite.SixtyFivePercent, true);
+      assert.equal(unknownReduction > suite.SixtyFivePercent, true);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(RP44_TASK2_SUITE.TestReplayLogicalSceneCoalescing, () => {
+    const suite = RP44_TASK2_SUITE;
+    const coalescingSuite = Object.freeze({
+      Nine: 9,
+      Ten: 10,
+      Eleven: 11,
+      Twelve: 12,
+      Thirteen: 13,
+      Fourteen: 14,
+      TurnIdPrefix: 'coalesce-t-',
+      MidFlashbackId: 'fb-mid',
+      SceneOneCond: 'rain-slick leather gloves from Scene 1 Turn 1',
+      SceneTwoPreFbCond: 'chalk-smudged cuffs from Scene 2 before the flashback',
+      FlashbackCond: 'tattered recruit cloak from the mid-scene flashback',
+      SummarySpan: 'Per-turn scene span.',
+    });
+
+    const positions = [
+      suite.One,
+      suite.Two,
+      suite.Three,
+      suite.Four,
+      suite.Five,
+      suite.Six,
+      suite.Seven,
+      suite.Eight,
+      coalescingSuite.Nine,
+      coalescingSuite.Ten,
+      coalescingSuite.Eleven,
+      coalescingSuite.Twelve,
+      coalescingSuite.Thirteen,
+      coalescingSuite.Fourteen,
+    ];
+    const sceneNumbersByPos = new Map([
+      [suite.One, suite.One],
+      [suite.Two, suite.One],
+      [suite.Three, suite.One],
+      [suite.Four, suite.One],
+      [suite.Five, suite.One],
+      [suite.Six, suite.One],
+      [suite.Seven, suite.Two],
+      [suite.Eight, suite.Two],
+      [coalescingSuite.Nine, suite.Two],
+      [coalescingSuite.Ten, suite.Two],
+      [coalescingSuite.Eleven, suite.Two],
+      [coalescingSuite.Twelve, suite.Two],
+      [coalescingSuite.Thirteen, suite.Three],
+      [coalescingSuite.Fourteen, suite.Three],
+    ]);
+    const order = positions.map((pos) => ({ id: `${coalescingSuite.TurnIdPrefix}${pos}`, position: pos }));
+    const messages = positions.map((pos) => ({
+      id: `${coalescingSuite.TurnIdPrefix}${pos}`,
+      position: pos,
+      role: TurnRole.Assistant,
+      sceneNumber: sceneNumbersByPos.get(pos),
+      ...(pos === coalescingSuite.Nine || pos === coalescingSuite.Ten
+        ? { flashbackId: coalescingSuite.MidFlashbackId }
+        : {}),
+    }));
+
+    const log = ScribeLogCore.create();
+    /**
+     * @param {number} startPos
+     * @param {number} endPos
+     * @param {ReadonlyArray<object>} extraOps
+     * @param {boolean} [isFlashback]
+     * @returns {object}
+     * @throws {Error}
+     */
+    const appendSpan = (startPos, endPos, extraOps, isFlashback = false) => {
+      const sliceMessages = messages.slice(startPos - suite.One, endPos);
+      const currentState = ScribeReplay.run(log, order, null, null, null, null, messages);
+      const result = ScribeLogCore.append(
+        log,
+        currentState,
+        [
+          ...extraOps,
+          {
+            type: ScribeAnswer.Type.Scene,
+            day: suite.One,
+            first: startPos,
+            last: endPos,
+            place: isFlashback ? suite.PlaceFlashback : suite.PlaceHall,
+            reach: isFlashback ? ScribeAnswer.Reach.Private : ScribeAnswer.Reach.Public,
+            ...(isFlashback ? { flashback: true } : {}),
+            present: [{ label: suite.SubjectFrostLabel, from: null, until: null }],
+            summary: coalescingSuite.SummarySpan,
+          },
+        ],
+        { origin: ScribeLogCore.Origin.Story, messages: sliceMessages },
+      );
+      assert.equal(result.refused.length, suite.Zero);
+      return ScribeReplay.run(log, order, null, null, null, null, messages);
+    };
+
+    appendSpan(suite.One, suite.Two, [
+      {
+        type: ScribeAnswer.Type.Subject,
+        label: suite.SubjectFrostLabel,
+        kind: ScribeCategory.SubjectKinds.Character,
+      },
+      {
+        type: ScribeAnswer.Type.Fact,
+        label: suite.SubjectFrostLabel,
+        category: suite.ConditionCategory,
+        target: null,
+        text: coalescingSuite.SceneOneCond,
+        hidden: false,
+        position: suite.Two,
+      },
+    ]);
+    appendSpan(suite.Three, suite.Four, []);
+    const afterThreeSpansInSceneOne = appendSpan(suite.Five, suite.Six, []);
+    const sceneOneAfterThreeSpans = afterThreeSpansInSceneOne.facts.find(
+      (fact) => fact.text === coalescingSuite.SceneOneCond,
+    );
+    assert.equal(sceneOneAfterThreeSpans.status, ScribeReplay.Status.InForce);
+
+    appendSpan(suite.Seven, suite.Eight, [
+      {
+        type: ScribeAnswer.Type.Fact,
+        label: suite.SubjectFrostLabel,
+        category: suite.ConditionCategory,
+        target: null,
+        text: coalescingSuite.SceneTwoPreFbCond,
+        hidden: false,
+        position: suite.Eight,
+      },
+    ]);
+    appendSpan(
+      coalescingSuite.Nine,
+      coalescingSuite.Ten,
+      [
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: suite.SubjectFrostLabel,
+          category: suite.ConditionCategory,
+          target: null,
+          text: coalescingSuite.FlashbackCond,
+          hidden: false,
+          position: coalescingSuite.Ten,
+        },
+      ],
+      true,
+    );
+    const afterResumedSceneTwo = appendSpan(coalescingSuite.Eleven, coalescingSuite.Twelve, []);
+    assert.equal(
+      afterResumedSceneTwo.facts.find((fact) => fact.text === coalescingSuite.SceneOneCond).status,
+      ScribeReplay.Status.InForce,
+    );
+    assert.equal(
+      afterResumedSceneTwo.facts.find((fact) => fact.text === coalescingSuite.SceneTwoPreFbCond).status,
+      ScribeReplay.Status.InForce,
+    );
+    assert.equal(
+      afterResumedSceneTwo.facts.find((fact) => fact.text === coalescingSuite.FlashbackCond).status,
+      ScribeReplay.Status.InForce,
+    );
+
+    const afterSceneThree = appendSpan(coalescingSuite.Thirteen, coalescingSuite.Fourteen, []);
+    const expiredSceneOne = afterSceneThree.facts.find((fact) => fact.text === coalescingSuite.SceneOneCond);
+    const retainedSceneTwo = afterSceneThree.facts.find((fact) => fact.text === coalescingSuite.SceneTwoPreFbCond);
+    const retainedFlashback = afterSceneThree.facts.find((fact) => fact.text === coalescingSuite.FlashbackCond);
+    assert.equal(expiredSceneOne.status, ScribeReplay.Status.Expired);
+    assert.equal(expiredSceneOne.ended, null);
+    assert.equal(retainedSceneTwo.status, ScribeReplay.Status.InForce);
+    assert.equal(retainedFlashback.status, ScribeReplay.Status.InForce);
+  });
+
+  it(RP44_TASK2_SUITE.TestPedantDepartingWalkOnSpeakerSubjectLeak, async () => {
+    const suite = RP44_TASK2_SUITE;
+    const departingSuite = Object.freeze({
+      HiddenFacetText: 'secretly forged the dock customs manifest against Vane',
+      PartingBeatText: 'I know you forged the dock customs manifest, Frost, and I am walking out now.',
+      LeakQuote: 'forged the dock customs manifest',
+    });
+    const store = new SqliteStore(suite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({
+        title: suite.CampaignTitle,
+        models: { pedant: suite.ModelId },
+      });
+      const frost = store.createCharacter(campaign.id, {
+        name: suite.FrostName,
+        slug: suite.FrostSlug,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+      });
+      store.updateCampaign(campaign.id, { playerCharacterId: frost.id });
+
+      store.createEncounterNpc(campaign.id, {
+        handle: suite.VaneHandle,
+        name: suite.VaneName,
+        role: suite.VaneRole,
+        presence: EncounterNpcPresence.Departed,
+      });
+
+      const preArrivalRoot = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: frost.id,
+        fromLabel: suite.FrostName,
+        toKind: EntityRefKind.Subject,
+        toRef: suite.VaneHandle,
+        toLabel: suite.VaneName,
+        bond: suite.BondVaneSubject,
+        visibility: WorldStateVisibility.Public,
+      });
+      const hiddenFacet = store.worldState.createFacet(campaign.id, preArrivalRoot.id, {
+        kind: RelationshipFacetKind.Resents,
+        strength: RelationshipFacetStrength.Deep,
+        text: departingSuite.HiddenFacetText,
+        visibility: WorldStateVisibility.Hidden,
+      });
+
+      const sceneState = {
+        ...campaign.sceneState,
+        location: suite.PlacePier,
+        presentIds: [frost.id],
+      };
+      const pair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.PlayerTurnPrompt,
+          sceneNumber: suite.One,
+          witnessIds: [frost.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: frost.id,
+          speakerName: suite.FrostName,
+          text: suite.PlayerTurnPrompt,
+          witnessIds: [frost.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: departingSuite.PartingBeatText,
+          sceneNumber: suite.One,
+          witnessIds: [frost.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: null,
+            speakerName: suite.VaneName,
+            text: departingSuite.PartingBeatText,
+            witnessIds: [frost.id],
+          },
+        ],
+        nextSceneState: sceneState,
+      });
+
+      const leakReply = [
+        suite.LeaksHeader,
+        [hiddenFacet.code, suite.VaneName, departingSuite.LeakQuote].join(suite.PipeJoin),
+      ].join(suite.Newline);
+      const { client, calls } = createFakeClient([leakReply], { store });
+      const scribeService = new ScribeService({ store });
+      const pedant = new PedantService({ store, client, scribeService });
+      const findings = await pedant.checkTurn({
+        campaignId: campaign.id,
+        turn: pair.assistantTurn,
+        beats: pair.assistantTurn.beats,
+      });
+
+      assert.equal(calls.length, suite.One);
+      const userPrompt = calls[suite.Zero].messages[suite.One].content;
+      assert.equal(userPrompt.includes(`${suite.VaneName}${suite.DoesNotKnowPhrase}${hiddenFacet.code}`), true);
+      assert.equal(userPrompt.includes(`${hiddenFacet.code}${suite.PipeJoin}`), true);
+      assert.equal(findings.length, suite.One);
+      assert.equal(findings[suite.Zero].kind, FindingKind.SecretLeak);
+      assert.equal(findings[suite.Zero].factId, hiddenFacet.code);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+const RP44_TASK3_SCRIBE_CACHE_SUITE = Object.freeze({
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  PartTypeText: 'text',
+  EphemeralControl: Object.freeze({ type: 'ephemeral' }),
+  FactEyesCategory: 'eyes',
+  FactEyesValue: 'green',
+  UserLine: 'Rowan checks the harbor bell.',
+  MaraLine: 'Mara answers with green eyes shining.',
+  GarbledPedantReply: 'I think everything looks mostly alright here.',
+  ValidPedantReply: '=== CONTRADICTIONS\n(none)',
+  GarbledScribeReply: 'Here is a prose summary instead of structured rows.',
+  ValidScribeReply: '=== FACTS\nMara | condition | watching the harbor bell | #2',
+  TestPedantCache: 'sends cache_control ephemeral on PedantService primary and FormatRepair retry system prompts',
+  TestScribeCache: 'sends cache_control ephemeral on ScribeService.updateMemory primary and FormatRepair retry system prompts',
+});
+
+describe('RP #44 Task 3: PedantService and ScribeService Prompt Caching & FormatRepair Forwarding', () => {
+  it(RP44_TASK3_SCRIBE_CACHE_SUITE.TestPedantCache, async () => {
+    const suite = RP44_TASK3_SCRIBE_CACHE_SUITE;
+    const { store, campaign, rowan, mara } = createSeededCampaign();
+    try {
+      const log = ScribeLogCore.create();
+      let state = ScribeReplay.run(log, []);
+      const maraSync = ScribeLogCore.syncCharacterSubject(log, state, {
+        subjectId: null,
+        name: mara.name,
+        aliases: [],
+        kind: ScribeCategory.SubjectKinds.Character,
+      });
+      state = ScribeReplay.run(log, []);
+      ScribeLogCore.rule(log, state, {
+        type: ScribeLogCore.Ruling.AddFact,
+        subject: maraSync.subjectId,
+        category: suite.FactEyesCategory,
+        target: null,
+        text: suite.FactEyesValue,
+        hidden: false,
+        cite: null,
+        position: suite.Zero,
+      });
+      store.updateCharacter(campaign.id, mara.id, { scribeSubjectId: maraSync.subjectId });
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(log),
+        lastTurnSeq: suite.Zero,
+        dirty: false,
+      });
+
+      const pair = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.UserLine,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.UserLine,
+          witnessIds: [rowan.id, mara.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.MaraLine,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: suite.MaraLine,
+            witnessIds: [rowan.id, mara.id],
+          },
+        ],
+        nextSceneState: {
+          ...campaign.sceneState,
+          presentIds: [rowan.id, mara.id],
+        },
+      });
+
+      const { client, calls } = createFakeClient([
+        suite.GarbledPedantReply,
+        suite.ValidPedantReply,
+      ], { store });
+      const scribeService = new ScribeService({ store });
+      const pedant = new PedantService({ store, client, scribeService });
+      await pedant.checkTurn({
+        campaignId: campaign.id,
+        turn: pair.assistantTurn,
+        beats: pair.assistantTurn.beats,
+      });
+
+      assert.equal(calls.length, suite.Two);
+      const primarySystemWire = calls[suite.Zero].wireMessages[suite.Zero].content;
+      const repairSystemWire = calls[suite.One].wireMessages[suite.Zero].content;
+      assert.equal(Array.isArray(primarySystemWire), true);
+      assert.equal(primarySystemWire.length, suite.One);
+      assert.equal(primarySystemWire[suite.Zero].type, suite.PartTypeText);
+      assert.deepEqual(primarySystemWire[suite.Zero].cache_control, suite.EphemeralControl);
+      assert.deepEqual(repairSystemWire, primarySystemWire);
+    } finally {
+      store.close();
+    }
+  });
+
+  it(RP44_TASK3_SCRIBE_CACHE_SUITE.TestScribeCache, async () => {
+    const suite = RP44_TASK3_SCRIBE_CACHE_SUITE;
+    const { store, campaign, rowan, mara } = createSeededCampaign();
+    try {
+      store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.UserLine,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: rowan.id,
+          speakerName: rowan.name,
+          text: suite.UserLine,
+          witnessIds: [rowan.id, mara.id],
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: suite.MaraLine,
+          sceneNumber: suite.One,
+          witnessIds: [rowan.id, mara.id],
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Character,
+            characterId: mara.id,
+            speakerName: mara.name,
+            text: suite.MaraLine,
+            witnessIds: [rowan.id, mara.id],
+          },
+        ],
+        nextSceneState: {
+          ...campaign.sceneState,
+          presentIds: [rowan.id, mara.id],
+        },
+      });
+
+      const { client, calls } = createFakeClient([
+        suite.GarbledScribeReply,
+        suite.ValidScribeReply,
+      ], { store });
+      const scribeService = new ScribeService({ store, client });
+      await scribeService.updateMemory({ campaignId: campaign.id });
+
+      assert.equal(calls.length, suite.Two);
+      const primarySystemWire = calls[suite.Zero].wireMessages[suite.Zero].content;
+      const repairSystemWire = calls[suite.One].wireMessages[suite.Zero].content;
+      assert.equal(Array.isArray(primarySystemWire), true);
+      assert.equal(primarySystemWire.length, suite.One);
+      assert.equal(primarySystemWire[suite.Zero].type, suite.PartTypeText);
+      assert.deepEqual(primarySystemWire[suite.Zero].cache_control, suite.EphemeralControl);
+      assert.deepEqual(repairSystemWire, primarySystemWire);
     } finally {
       store.close();
     }

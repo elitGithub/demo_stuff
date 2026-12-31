@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { WorldStateSlice } from '../src/engine/WorldStateSlice.mjs';
 import { SqliteStore } from '../src/store/SqliteStore.mjs';
 import { CharacterTemplate } from '../src/store/CharacterTemplate.mjs';
 import { SchemaUpgrades } from '../src/store/SchemaUpgrades.mjs';
@@ -13,6 +14,7 @@ import { CampaignType } from '../src/store/enums/CampaignType.mjs';
 import { CharacterTemplateRole } from '../src/store/enums/CharacterTemplateRole.mjs';
 import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { EntityRefKind } from '../src/store/enums/EntityRefKind.mjs';
+import { ItemHolderKind } from '../src/store/enums/ItemHolderKind.mjs';
 import { EntryAuthor } from '../src/store/enums/EntryAuthor.mjs';
 import { EntryKind } from '../src/store/enums/EntryKind.mjs';
 import { EntryState } from '../src/store/enums/EntryState.mjs';
@@ -2666,5 +2668,616 @@ describe('Task 1: Relationship Tree Enums, Schema v27 Upgrade, WorldStateStore &
     } finally {
       store.close();
     }
+  });
+});
+
+const RP44_TASK1_SLICE_SUITE = Object.freeze({
+  SuiteTitle: 'RP #44 Task 1: WorldStateSlice.capFacets and relationshipScopeRefs',
+  TestCapFacetsOrderAndPinning: 'caps unpinned facets by strength, updatedAt, numeric RF# code, and id while preserving all pinned facets and validating inputs',
+  TestSelectStrictScopeAndHiddenCap: 'enforces strict kind:ref both-ends matching via relationshipScopeRefs and caps visible and hidden RF# facets per pair',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  Five: 5,
+  NegativeOne: -1,
+  NonIntegerCap: 1.5,
+  StringCap: '4',
+  InvalidScopeValue: 'not-an-array',
+  UnknownStrength: 'unknown',
+  TimeEarly: '2026-12-01T10:00:00.000Z',
+  TimeMid: '2026-12-02T10:00:00.000Z',
+  TimeLate: '2026-12-03T10:00:00.000Z',
+  CodeRf2: 'RF2',
+  CodeRf10: 'RF10',
+  CodeRf3: 'RF3',
+  CodeRf4: 'RF4',
+  CodeRf5: 'RF5',
+  CodeRf6: 'RF6',
+  CodeRf7: 'RF7',
+  CodeCustomA: 'CUSTOM-A',
+  CodeCustomB: 'CUSTOM-B',
+  IdA: 'id-a',
+  IdB: 'id-b',
+  IdPinned1: 'pin-1',
+  IdPinned2: 'pin-2',
+  IdPinned3: 'pin-3',
+  IdDeepEarly: 'deep-early',
+  IdDeepLateRf2: 'deep-late-rf2',
+  IdDeepLateRf10: 'deep-late-rf10',
+  IdSteady: 'steady-1',
+  IdFaint: 'faint-1',
+  IdUnknown: 'unknown-1',
+  KaelRef: 'kael',
+  KaelName: 'Kael',
+  WifeRef: 'his-wife',
+  WifeName: 'His Wife',
+  DockHandHandle: 'dock-hand',
+  DockHandName: 'Dock Hand',
+  SiphonRef: 'brass-siphon',
+  SiphonName: 'Brass Siphon-Rig',
+  SylphiraItemName: 'Silver Seal Ring',
+  PactSummary: 'Share northern pass tolls.',
+  BondPresent: 'Present pair bond.',
+  BondWalkOn: 'Active walk-on pair bond.',
+  BondHomonym: 'Departed homonym walk-on bond.',
+  BondOffsceneSubject: 'Off-scene subject bond.',
+  BondWalkOnSubject: 'Walk-on to off-scene object bond.',
+  BondAbsentCast: 'Absent named cast bond.',
+  BondHiddenRoot: 'Hidden root bond.',
+  FacetTextPrefix: 'Facet note #',
+  HiddenFacetTextPrefix: 'Hidden facet note #',
+  RootHiddenFacetTextPrefix: 'Root hidden facet note #',
+  MilestoneSummary: 'Key milestone preserved across facet cap.',
+  HiddenMilestoneSummary: 'Hidden milestone preserved across hidden facet cap.',
+  ExtraFacetCount: 6,
+});
+
+describe(RP44_TASK1_SLICE_SUITE.SuiteTitle, () => {
+  it(RP44_TASK1_SLICE_SUITE.TestCapFacetsOrderAndPinning, () => {
+    const suite = RP44_TASK1_SLICE_SUITE;
+    const pinnedOne = {
+      id: suite.IdPinned1,
+      code: suite.CodeRf3,
+      strength: RelationshipFacetStrength.Faint,
+      updatedAt: suite.TimeEarly,
+      pinned: true,
+    };
+    const pinnedTwo = {
+      id: suite.IdPinned2,
+      code: suite.CodeRf4,
+      strength: RelationshipFacetStrength.Faint,
+      updatedAt: suite.TimeEarly,
+      pinned: true,
+    };
+    const pinnedThree = {
+      id: suite.IdPinned3,
+      code: suite.CodeRf5,
+      strength: RelationshipFacetStrength.Faint,
+      updatedAt: suite.TimeEarly,
+      pinned: true,
+    };
+    const deepLateRf2 = {
+      id: suite.IdDeepLateRf2,
+      code: suite.CodeRf2,
+      strength: RelationshipFacetStrength.Deep,
+      updatedAt: suite.TimeLate,
+      pinned: false,
+    };
+    const deepLateRf10 = {
+      id: suite.IdDeepLateRf10,
+      code: suite.CodeRf10,
+      strength: RelationshipFacetStrength.Deep,
+      updatedAt: suite.TimeLate,
+      pinned: false,
+    };
+    const deepEarly = {
+      id: suite.IdDeepEarly,
+      code: suite.CodeRf6,
+      strength: RelationshipFacetStrength.Deep,
+      updatedAt: suite.TimeMid,
+      pinned: false,
+    };
+    const steadyOne = {
+      id: suite.IdSteady,
+      code: suite.CodeRf7,
+      strength: RelationshipFacetStrength.Steady,
+      updatedAt: suite.TimeLate,
+      pinned: false,
+    };
+    const faintOne = {
+      id: suite.IdFaint,
+      code: suite.CodeCustomA,
+      strength: RelationshipFacetStrength.Faint,
+      updatedAt: suite.TimeLate,
+      pinned: false,
+    };
+    const unknownOne = {
+      id: suite.IdUnknown,
+      code: suite.CodeCustomB,
+      strength: suite.UnknownStrength,
+      updatedAt: suite.TimeLate,
+      pinned: false,
+    };
+
+    const inputFacets = [
+      unknownOne,
+      faintOne,
+      pinnedOne,
+      deepLateRf2,
+      steadyOne,
+      pinnedTwo,
+      deepEarly,
+      deepLateRf10,
+      pinnedThree,
+    ];
+    const originalOrder = inputFacets.map((facet) => facet.id);
+
+    const uncapped = WorldStateSlice.capFacets(inputFacets, null);
+    assert.equal(Object.isFrozen(uncapped), true);
+    assert.deepEqual(uncapped.map((facet) => facet.id), originalOrder);
+
+    const cappedToTwo = WorldStateSlice.capFacets(inputFacets, suite.Two);
+    assert.equal(Object.isFrozen(cappedToTwo), true);
+    assert.deepEqual(
+      cappedToTwo.map((facet) => facet.id),
+      [suite.IdPinned1, suite.IdPinned2, suite.IdPinned3, suite.IdDeepLateRf10, suite.IdDeepLateRf2],
+    );
+    assert.deepEqual(inputFacets.map((facet) => facet.id), originalOrder);
+
+    const cappedToFive = WorldStateSlice.capFacets(inputFacets, suite.Five);
+    assert.deepEqual(
+      cappedToFive.map((facet) => facet.id),
+      [
+        suite.IdPinned1,
+        suite.IdPinned2,
+        suite.IdPinned3,
+        suite.IdDeepLateRf10,
+        suite.IdDeepLateRf2,
+        suite.IdDeepEarly,
+        suite.IdSteady,
+        suite.IdFaint,
+      ],
+    );
+
+    const idTieA = {
+      id: suite.IdA,
+      code: suite.CodeCustomA,
+      strength: RelationshipFacetStrength.Steady,
+      updatedAt: suite.TimeMid,
+      pinned: false,
+    };
+    const idTieB = {
+      id: suite.IdB,
+      code: suite.CodeCustomB,
+      strength: RelationshipFacetStrength.Steady,
+      updatedAt: suite.TimeMid,
+      pinned: false,
+    };
+    const tieWinner = WorldStateSlice.capFacets([idTieA, idTieB], suite.One);
+    assert.deepEqual(tieWinner.map((facet) => facet.id), [suite.IdB]);
+
+    assert.throws(
+      () => WorldStateSlice.capFacets(null, suite.Four),
+      new TypeError(WorldStateSlice.Settings.Messages.FacetsArrayInvalid),
+    );
+    assert.throws(
+      () => WorldStateSlice.capFacets(suite.InvalidScopeValue, suite.Four),
+      new TypeError(WorldStateSlice.Settings.Messages.FacetsArrayInvalid),
+    );
+    for (const badType of [suite.StringCap, suite.NonIntegerCap, Number.NaN, undefined, Number.POSITIVE_INFINITY]) {
+      assert.throws(
+        () => WorldStateSlice.capFacets(inputFacets, badType),
+        new TypeError(WorldStateSlice.Settings.Messages.MaxFacetsInvalid),
+      );
+    }
+    for (const badRange of [suite.Zero, suite.NegativeOne]) {
+      assert.throws(
+        () => WorldStateSlice.capFacets(inputFacets, badRange),
+        new RangeError(WorldStateSlice.Settings.Messages.MaxFacetsInvalid),
+      );
+    }
+  });
+
+  it(RP44_TASK1_SLICE_SUITE.TestSelectStrictScopeAndHiddenCap, () => {
+    const suite = RP44_TASK1_SLICE_SUITE;
+    const store = new SqliteStore(SUITE.MemoryDb);
+    try {
+      const campaign = store.createCampaign({ title: SUITE.CampaignTitle, campaignType: CampaignType.Ensemble });
+      const frost = store.createCharacter(campaign.id, { slug: SUITE.Characters.FrostSlug, name: SUITE.Characters.FrostName, isPlayer: true });
+      const taryn = store.createCharacter(campaign.id, { slug: SUITE.Characters.TarynSlug, name: SUITE.Characters.TarynName });
+      const sylphira = store.createCharacter(campaign.id, { slug: SUITE.Characters.SylphiraSlug, name: SUITE.Characters.SylphiraName });
+
+      assert.throws(
+        () => WorldStateSlice.select({
+          store,
+          campaignId: campaign.id,
+          relationshipScopeRefs: suite.InvalidScopeValue,
+        }),
+        new TypeError(WorldStateSlice.Settings.Messages.RelationshipScopeRefsArray),
+      );
+      assert.throws(
+        () => WorldStateSlice.select({
+          store,
+          campaignId: campaign.id,
+          maxFacetsPerRelationship: suite.Zero,
+        }),
+        new RangeError(WorldStateSlice.Settings.Messages.MaxFacetsInvalid),
+      );
+      assert.throws(
+        () => WorldStateSlice.select({
+          store,
+          campaignId: campaign.id,
+          maxFacetsPerRelationship: suite.StringCap,
+        }),
+        new TypeError(WorldStateSlice.Settings.Messages.MaxFacetsInvalid),
+      );
+
+      const presentRel = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: taryn.id,
+        fromLabel: taryn.name,
+        toKind: EntityRefKind.Character,
+        toRef: frost.id,
+        toLabel: frost.name,
+        bond: suite.BondPresent,
+        visibility: WorldStateVisibility.Public,
+      });
+      const walkOnRel = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: frost.id,
+        fromLabel: frost.name,
+        toKind: EntityRefKind.Npc,
+        toRef: suite.DockHandHandle,
+        toLabel: suite.DockHandName,
+        bond: suite.BondWalkOn,
+        visibility: WorldStateVisibility.Public,
+      });
+      const homonymRel = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Npc,
+        fromRef: suite.KaelRef,
+        fromLabel: suite.KaelName,
+        toKind: EntityRefKind.Character,
+        toRef: frost.id,
+        toLabel: frost.name,
+        bond: suite.BondHomonym,
+        visibility: WorldStateVisibility.Public,
+      });
+      const offsceneSubjectRel = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: frost.id,
+        fromLabel: frost.name,
+        toKind: EntityRefKind.Subject,
+        toRef: suite.WifeRef,
+        toLabel: suite.WifeName,
+        bond: suite.BondOffsceneSubject,
+        visibility: WorldStateVisibility.Public,
+      });
+      const walkOnSubjectRel = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Npc,
+        fromRef: suite.DockHandHandle,
+        fromLabel: suite.DockHandName,
+        toKind: EntityRefKind.Subject,
+        toRef: suite.SiphonRef,
+        toLabel: suite.SiphonName,
+        bond: suite.BondWalkOnSubject,
+        visibility: WorldStateVisibility.Public,
+      });
+      const absentCastRel = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: frost.id,
+        fromLabel: frost.name,
+        toKind: EntityRefKind.Character,
+        toRef: sylphira.id,
+        toLabel: sylphira.name,
+        bond: suite.BondAbsentCast,
+        visibility: WorldStateVisibility.Public,
+      });
+      const hiddenRootRel = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: frost.id,
+        fromLabel: frost.name,
+        toKind: EntityRefKind.Character,
+        toRef: taryn.id,
+        toLabel: taryn.name,
+        bond: suite.BondHiddenRoot,
+        visibility: WorldStateVisibility.Hidden,
+      });
+
+      const sylphiraItem = store.worldState.createItem(campaign.id, {
+        name: suite.SylphiraItemName,
+        holderKind: ItemHolderKind.Character,
+        holderRef: sylphira.id,
+        holderLabel: sylphira.name,
+        visibility: WorldStateVisibility.Public,
+      });
+      const absentPact = store.worldState.createPact(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: frost.id,
+        fromLabel: frost.name,
+        toKind: EntityRefKind.Character,
+        toRef: sylphira.id,
+        toLabel: sylphira.name,
+        summary: suite.PactSummary,
+        visibility: WorldStateVisibility.Public,
+      });
+
+      const publicStrengths = [
+        RelationshipFacetStrength.Faint,
+        RelationshipFacetStrength.Steady,
+        RelationshipFacetStrength.Deep,
+        RelationshipFacetStrength.Deep,
+        RelationshipFacetStrength.Steady,
+        RelationshipFacetStrength.Faint,
+      ];
+      for (let index = suite.Zero; index < suite.ExtraFacetCount; index += suite.One) {
+        store.worldState.createFacet(campaign.id, presentRel.id, {
+          kind: RelationshipFacetKind.Trusts,
+          strength: publicStrengths[index],
+          text: `${suite.FacetTextPrefix}${index + suite.One}`,
+          visibility: WorldStateVisibility.Public,
+          pinned: index === suite.Zero,
+        });
+        store.worldState.createFacet(campaign.id, presentRel.id, {
+          kind: RelationshipFacetKind.Distrusts,
+          strength: publicStrengths[index],
+          text: `${suite.HiddenFacetTextPrefix}${index + suite.One}`,
+          visibility: WorldStateVisibility.Hidden,
+          pinned: false,
+        });
+        store.worldState.createFacet(campaign.id, hiddenRootRel.id, {
+          kind: RelationshipFacetKind.Fears,
+          strength: publicStrengths[index],
+          text: `${suite.RootHiddenFacetTextPrefix}${index + suite.One}`,
+          visibility: WorldStateVisibility.Hidden,
+          pinned: false,
+        });
+      }
+      const visibleMilestone = store.worldState.createMilestone(campaign.id, presentRel.id, {
+        weight: RelationshipMilestoneWeight.Core,
+        summary: suite.MilestoneSummary,
+        visibility: WorldStateVisibility.Hidden,
+      });
+      const hiddenRootMilestone = store.worldState.createMilestone(campaign.id, hiddenRootRel.id, {
+        weight: RelationshipMilestoneWeight.Core,
+        summary: suite.HiddenMilestoneSummary,
+        visibility: WorldStateVisibility.Hidden,
+      });
+
+      const subjectRefs = [
+        { kind: EntityRefKind.Character, ref: frost.id },
+        { kind: EntityRefKind.Character, ref: taryn.id },
+        { kind: EntityRefKind.Character, ref: sylphira.id },
+        { kind: EntityRefKind.Npc, ref: suite.DockHandHandle },
+        { kind: EntityRefKind.Subject, ref: suite.KaelRef },
+      ];
+      const presentScopeRefs = [
+        { kind: EntityRefKind.Character, ref: frost.id },
+        { kind: EntityRefKind.Character, ref: taryn.id },
+        { kind: EntityRefKind.Npc, ref: suite.DockHandHandle },
+        { kind: EntityRefKind.Subject, ref: suite.KaelRef },
+      ];
+
+      const omniscient = WorldStateSlice.select({
+        store,
+        campaignId: campaign.id,
+        subjectRefs,
+        relationshipScopeRefs: presentScopeRefs,
+        maxFacetsPerRelationship: suite.Two,
+      });
+      const includedIds = omniscient.relationships.map((relationship) => relationship.id).sort();
+      assert.deepEqual(includedIds, [hiddenRootRel.id, presentRel.id, walkOnRel.id].sort());
+      for (const excluded of [homonymRel, offsceneSubjectRel, walkOnSubjectRel, absentCastRel]) {
+        assert.equal(includedIds.includes(excluded.id), false);
+      }
+      assert.equal(omniscient.items.some((item) => item.id === sylphiraItem.id), true);
+      assert.equal(omniscient.pacts.some((pact) => pact.id === absentPact.id), true);
+
+      const omniPresent = omniscient.relationships.find((relationship) => relationship.id === presentRel.id);
+      assert.equal(omniPresent.facets.length, suite.Three);
+      assert.equal(omniPresent.facets.filter((facet) => facet.pinned === true).length, suite.One);
+      assert.equal(omniPresent.milestones.length, suite.One);
+
+      const publicOnly = WorldStateSlice.select({
+        store,
+        campaignId: campaign.id,
+        subjectRefs,
+        relationshipScopeRefs: presentScopeRefs,
+        relationshipsPublicOnly: true,
+        maxFacetsPerRelationship: suite.Two,
+      });
+      const publicPresent = publicOnly.relationships.find((relationship) => relationship.id === presentRel.id);
+      assert.equal(publicPresent.facets.length, suite.Three);
+      const hiddenPublicOnlyEntries = publicOnly.hiddenForViewer.relationships;
+      const hiddenPublicRoots = hiddenPublicOnlyEntries.filter((entry) => entry.id === hiddenRootRel.id);
+      const hiddenPublicMilestones = hiddenPublicOnlyEntries.filter(
+        (entry) => entry.id === visibleMilestone.id || entry.id === hiddenRootMilestone.id,
+      );
+      const hiddenPublicFacets = hiddenPublicOnlyEntries.filter(
+        (entry) => WorldStateSlice.Settings.FacetCodePattern.test(entry.code),
+      );
+      assert.equal(hiddenPublicRoots.length, suite.One);
+      assert.equal(hiddenPublicMilestones.length, suite.Two);
+      assert.equal(hiddenPublicFacets.length, suite.Four);
+
+      const viewerSelection = WorldStateSlice.select({
+        store,
+        campaignId: campaign.id,
+        subjectRefs,
+        relationshipScopeRefs: presentScopeRefs,
+        viewerRef: { kind: EntityRefKind.Character, ref: frost.id },
+        maxFacetsPerRelationship: suite.Two,
+      });
+      const viewerPresent = viewerSelection.relationships.find((relationship) => relationship.id === presentRel.id);
+      assert.equal(viewerPresent.facets.length, suite.Three);
+      const viewerHiddenFacets = viewerSelection.hiddenForViewer.relationships.filter(
+        (entry) => WorldStateSlice.Settings.FacetCodePattern.test(entry.code),
+      );
+      const viewerHiddenMilestones = viewerSelection.hiddenForViewer.relationships.filter(
+        (entry) => entry.id === visibleMilestone.id,
+      );
+      assert.equal(viewerHiddenFacets.length, suite.Two);
+      assert.equal(viewerHiddenMilestones.length, suite.One);
+
+      const viewerTarynSelection = WorldStateSlice.select({
+        store,
+        campaignId: campaign.id,
+        subjectRefs,
+        relationshipScopeRefs: presentScopeRefs,
+        viewerRef: { kind: EntityRefKind.Character, ref: taryn.id },
+        maxFacetsPerRelationship: suite.Two,
+      });
+      const tarynHiddenRoots = viewerTarynSelection.hiddenForViewer.relationships.filter(
+        (entry) => entry.id === hiddenRootRel.id,
+      );
+      const tarynHiddenFacets = viewerTarynSelection.hiddenForViewer.relationships.filter(
+        (entry) => WorldStateSlice.Settings.FacetCodePattern.test(entry.code),
+      );
+      const tarynHiddenMilestones = viewerTarynSelection.hiddenForViewer.relationships.filter(
+        (entry) => entry.id === hiddenRootMilestone.id,
+      );
+      assert.equal(tarynHiddenRoots.length, suite.One);
+      assert.equal(tarynHiddenFacets.length, suite.Two);
+      assert.equal(tarynHiddenMilestones.length, suite.One);
+
+      const emptyScope = WorldStateSlice.select({
+        store,
+        campaignId: campaign.id,
+        subjectRefs,
+        relationshipScopeRefs: [],
+        relationshipsPublicOnly: true,
+        maxFacetsPerRelationship: suite.Two,
+      });
+      assert.equal(emptyScope.relationships.length, suite.Zero);
+      assert.equal(emptyScope.hiddenForViewer.relationships.length, suite.Zero);
+      assert.equal(emptyScope.items.some((item) => item.id === sylphiraItem.id), true);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('WorldStateSlice.resolveActiveNpcSubjectRefs resolves homonym-safe character subjects, falls back to handle slug when unnamed, blocks archived Cast and place collisions, and rejects unknown option keys', () => {
+    const npcRefSuite = Object.freeze({
+      CharKind: 'character',
+      PlaceKind: 'place',
+      ArchivedKaelId: 'char-kael',
+      ArchivedKaelName: 'Kael',
+      ArchivedKaelSlug: 'kael',
+      ArchivedKaelAlias: 'kael-alias',
+      ArchivedKaelSubjectId: 'S1',
+      PilotSubjectId: 'S2',
+      PilotLabel: 'Canal Pilot',
+      PilotAka: 'canal-pilot',
+      RookPlaceId: 'S3',
+      RookLabel: 'Rook',
+      VaneHandle: 'sub-factor-vane',
+      VaneName: 'Sub-Factor Vane',
+      VaneSlug: 'sub-factor-vane',
+      UnnamedHandle: 'dock-runner',
+      HomonymHandle: 'kael-porter',
+      RookHandle: 'rook-scout',
+      BadString: 'not-an-array',
+      BadState: 'not-a-state',
+      EmptyText: '',
+      UnknownKeyValue: true,
+    });
+
+    assert.throws(
+      () =>
+        WorldStateSlice.resolveActiveNpcSubjectRefs({
+          characters: [],
+          scribeState: null,
+          activeNpcs: [],
+          extraKey: npcRefSuite.UnknownKeyValue,
+        }),
+      TypeError,
+    );
+    assert.throws(
+      () =>
+        WorldStateSlice.resolveActiveNpcSubjectRefs({
+          characters: npcRefSuite.BadString,
+          scribeState: null,
+          activeNpcs: [],
+        }),
+      TypeError,
+    );
+    assert.throws(
+      () =>
+        WorldStateSlice.resolveActiveNpcSubjectRefs({
+          characters: [],
+          scribeState: npcRefSuite.BadState,
+          activeNpcs: [],
+        }),
+      TypeError,
+    );
+    assert.throws(
+      () =>
+        WorldStateSlice.resolveActiveNpcSubjectRefs({
+          characters: [],
+          scribeState: null,
+          activeNpcs: npcRefSuite.BadString,
+        }),
+      TypeError,
+    );
+
+    const characters = [
+      {
+        id: npcRefSuite.ArchivedKaelId,
+        name: npcRefSuite.ArchivedKaelName,
+        slug: npcRefSuite.ArchivedKaelSlug,
+        aliases: [npcRefSuite.ArchivedKaelAlias],
+        scribeSubjectId: npcRefSuite.ArchivedKaelSubjectId,
+        archived: true,
+      },
+    ];
+    const scribeState = {
+      subjects: [
+        {
+          id: npcRefSuite.ArchivedKaelSubjectId,
+          label: npcRefSuite.ArchivedKaelName,
+          name: npcRefSuite.ArchivedKaelName,
+          kind: npcRefSuite.CharKind,
+          aka: [npcRefSuite.HomonymHandle],
+          mergedInto: null,
+        },
+        {
+          id: npcRefSuite.PilotSubjectId,
+          label: npcRefSuite.PilotLabel,
+          name: npcRefSuite.PilotLabel,
+          kind: npcRefSuite.CharKind,
+          aka: [npcRefSuite.PilotAka],
+          mergedInto: null,
+        },
+        {
+          id: npcRefSuite.RookPlaceId,
+          label: npcRefSuite.RookLabel,
+          name: npcRefSuite.RookLabel,
+          kind: npcRefSuite.PlaceKind,
+          aka: [],
+          mergedInto: null,
+        },
+      ],
+    };
+    const activeNpcs = [
+      { handle: npcRefSuite.HomonymHandle, name: npcRefSuite.ArchivedKaelName },
+      { handle: npcRefSuite.VaneHandle, name: npcRefSuite.VaneName },
+      { handle: npcRefSuite.PilotAka, name: npcRefSuite.PilotLabel },
+      { handle: npcRefSuite.UnnamedHandle, name: npcRefSuite.EmptyText },
+      { handle: npcRefSuite.RookHandle, name: npcRefSuite.RookLabel },
+    ];
+
+    const resolved = WorldStateSlice.resolveActiveNpcSubjectRefs({
+      characters,
+      scribeState,
+      activeNpcs,
+    });
+    assert.equal(Object.isFrozen(resolved), true);
+    assert.equal(resolved.includes(npcRefSuite.VaneSlug), true);
+    assert.equal(resolved.includes(npcRefSuite.PilotSubjectId), true);
+    assert.equal(resolved.includes(npcRefSuite.UnnamedHandle), true);
+    assert.equal(resolved.includes(npcRefSuite.ArchivedKaelSubjectId), false);
+    assert.equal(resolved.includes(npcRefSuite.ArchivedKaelSlug), false);
+    assert.equal(resolved.includes(npcRefSuite.RookPlaceId), false);
   });
 });

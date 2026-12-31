@@ -338,6 +338,9 @@ export class Director {
     RecentTurnsHeader: 'RECENT TURNS:\n',
     WantsHeader: 'CHARACTER WANTS:\n',
     PreferencesHeader: 'INTIMATE PREFERENCES:\n',
+    CampaignPremiseHeader: 'CAMPAIGN PREMISE:\n',
+    StyleNotesHeader: 'STYLE NOTES:\n',
+    PlayerCharacterHeader: 'PLAYER CHARACTER:\n',
     PlayerOverrulesHeader: 'PLAYER OVERRULES:\n',
     SceneWantRules: Object.freeze([
       'CHARACTER WANTS lists what characters in the scene privately want. Move the scene with them according to your Director initiative setting: direct a want\'s owner to act on it, or direct another character in the scene to notice it and bring it up or call it out. Vary which want drives a beat rather than repeating the same one turn after turn.',
@@ -1282,7 +1285,7 @@ export class Director {
 
     /**
      * @param {{attemptModel: string, attemptBudget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, nonExplicitRetry: boolean}} attemptParams
-     * @returns {{systemPrompt: string, userPrompt: string, messages: Array<{role: string, content: string}>}}
+     * @returns {{systemPrompt: string, systemCacheable: boolean, systemCacheBreakpoint: number | null, userPrompt: string, messages: Array<{role: string, content: string, cacheable?: boolean, cacheBreakpoint?: number}>}}
      * @throws {Error}
      */
     const buildAttemptRequest = ({ attemptModel, attemptBudget, nonExplicitRetry }) => {
@@ -1291,7 +1294,7 @@ export class Director {
         customText: directorContentGuidance,
       });
       const initiativeGuidanceLines = DirectorInitiativeGuidance.directorLines(campaign.directorInitiative, { isSolo });
-      let systemPrompt;
+      let systemBundle;
       let userPromptSections;
 
       if (isSolo) {
@@ -1314,22 +1317,30 @@ export class Director {
           `9. ${playerAgencyRule}`,
           `10. ${settings.TimeRule}`,
         ];
-        if (forcedRelation.length > 0) {
+        if (forcedRelation.length > settings.Zero) {
           soloStrictRules.push(
-            `${soloStrictRules.length + 1}. Forced encounter disposition: every newly arriving encounter NPC or walk-on starts with this attitude toward the player unless the player explicitly overrides it: ${forcedRelation}.`,
+            `${soloStrictRules.length + settings.One}. Forced encounter disposition: every newly arriving encounter NPC or walk-on starts with this attitude toward the player unless the player explicitly overrides it: ${forcedRelation}.`,
           );
         }
 
-        systemPrompt = [
+        const styleNotesBody = typeof campaign.styleNotes === settings.StringType && campaign.styleNotes.trim().length > settings.Zero
+          ? campaign.styleNotes.trim()
+          : settings.NoneLabel;
+        const playerSummaryText = Director.formatPlayerSummary(playerChar);
+        const promptEncounterConfig = Object.fromEntries(
+          Object.entries(normalizedEncounterConfig).filter(([fieldKey]) => fieldKey !== settings.EncounterTableKey),
+        );
+
+        const soloStaticHeader = [
           'You are the Turn Director for a solo Narrator-led RPG campaign.',
           'You NEVER write prose or dialogue. You output ONLY the tagged plan below using double quotes on tag attributes.',
           RuleLines.Settings.AuthorityLine,
-          '',
+          settings.EmptyText,
           'Strict rules:',
           ...soloStrictRules,
           settings.BehaviouralPersonalityRule,
           npcKnowledgeRule,
-          ...(forcedRelation.length === 0 ? [settings.SceneAwareStanceRule] : []),
+          ...(forcedRelation.length === settings.Zero ? [settings.SceneAwareStanceRule] : []),
           settings.EpistemicRule,
           settings.EpistemicWrongExample,
           settings.EpistemicRightExample,
@@ -1346,10 +1357,10 @@ export class Director {
           settings.SessionFocusRule,
           ...directorGuidanceLines,
           ...campaignRuleBlock,
-          '',
+          settings.EmptyText,
           'Scene styles for <style>:',
           ...styleLines,
-          '',
+          settings.EmptyText,
           'Required tagged output format:',
           ...Director.#buildClockFormatLines(streetLifePools, ambienceCadence, inFlashback),
           '<situation>{concise current situation; describe environment and NPCs only — never narrate or frame through the player character}</situation>',
@@ -1364,39 +1375,45 @@ export class Director {
           '<style>{name}</style>',
           ...settings.NpcFormatLines,
           ...settings.HookFormatLines,
-          ...(relationshipsBlock.length > settings.Zero ? [settings.EmptyText, relationshipsBlock] : []),
         ].join(settings.LineSeparator);
 
-        const styleNotesBody = typeof campaign.styleNotes === 'string' && campaign.styleNotes.trim().length > 0
-          ? campaign.styleNotes.trim()
-          : settings.NoneLabel;
-        const playerSummaryText = Director.formatPlayerSummary(playerChar);
-        const promptEncounterConfig = Object.fromEntries(
-          Object.entries(normalizedEncounterConfig).filter(([fieldKey]) => fieldKey !== settings.EncounterTableKey),
-        );
-        const soloFixedBefore = [
-          `CAMPAIGN PREMISE:\n${premiseBody}`,
+        const soloStaticContextSections = [
+          `${settings.CampaignPremiseHeader}${premiseBody}`,
         ];
-        if (secretPremiseBody.length > 0) {
-          soloFixedBefore.push(`${settings.SecretPremiseHeading}${settings.LineSeparator}${secretPremiseBody}`);
+        if (secretPremiseBody.length > settings.Zero) {
+          soloStaticContextSections.push(`${settings.SecretPremiseHeading}${settings.LineSeparator}${secretPremiseBody}`);
         }
-        soloFixedBefore.push(`STYLE NOTES:\n${styleNotesBody}`);
+        soloStaticContextSections.push(`${settings.StyleNotesHeader}${styleNotesBody}`);
         if (worldDirectionBody.length > settings.Zero) {
-          soloFixedBefore.push(`${settings.WorldDirectionHeader}${worldDirectionBody}`);
+          soloStaticContextSections.push(`${settings.WorldDirectionHeader}${worldDirectionBody}`);
         }
         if (sessionFocusBody.length > settings.Zero) {
-          soloFixedBefore.push(`${settings.SessionFocusHeader}${sessionFocusBody}`);
+          soloStaticContextSections.push(`${settings.SessionFocusHeader}${sessionFocusBody}`);
         }
-        if (playerSummaryText.length > 0) {
-          soloFixedBefore.push(`PLAYER CHARACTER:\n${playerSummaryText}`);
+        if (playerSummaryText.length > settings.Zero) {
+          soloStaticContextSections.push(`${settings.PlayerCharacterHeader}${playerSummaryText}`);
         }
+        const soloZone1Text = [soloStaticHeader, ...soloStaticContextSections].join(settings.SectionSeparator);
+        systemBundle = relationshipsBlock.length > settings.Zero
+          ? {
+              systemPrompt: `${soloZone1Text}${settings.SectionSeparator}${relationshipsBlock}`,
+              cacheable: false,
+              cacheBreakpoint: soloZone1Text.length,
+            }
+          : {
+              systemPrompt: soloZone1Text,
+              cacheable: true,
+              cacheBreakpoint: null,
+            };
+
+        const soloFixedBefore = [];
         if (flashbackFrameBlock.length > settings.Zero) {
           soloFixedBefore.push(flashbackFrameBlock);
         }
         soloFixedBefore.push(
           Director.#formatSceneStateSection(
             preState,
-            resolvedPriorSituation.length > 0 ? { situation: resolvedPriorSituation } : {},
+            resolvedPriorSituation.length > settings.Zero ? { situation: resolvedPriorSituation } : {},
             { isSolo: true, ambienceCadence, turnAmbienceStrokes },
           ),
         );
@@ -1430,7 +1447,7 @@ export class Director {
           encounterNpcs,
           usesEncounterNpcs,
           isSolo: true,
-          systemPrompt,
+          systemPrompt: systemBundle.systemPrompt,
           beforeRoster: soloFixedBefore,
           afterRoster: soloAfterRoster,
           recentTurnsPlaceholder,
@@ -1445,7 +1462,7 @@ export class Director {
         ];
         const packedSections = [];
 
-        if (glossaryEntries.length > 0) {
+        if (glossaryEntries.length > settings.Zero) {
           const glossaryUsedText = [
             ...soloPrefixSections,
             ...packedSections,
@@ -1453,7 +1470,7 @@ export class Director {
             ...soloFixedAfter,
           ].join(settings.SectionSeparator);
           const glossaryUsedTokens =
-            attemptBudget.estimate(systemPrompt) +
+            attemptBudget.estimate(systemBundle.systemPrompt) +
             attemptBudget.estimate(`${glossaryUsedText}${settings.SectionSeparator}`);
           const glossaryBlock = GlossaryMatcher.selectForDirector({
             entries: glossaryEntries,
@@ -1461,14 +1478,14 @@ export class Director {
             budget: attemptBudget,
             usedTokens: glossaryUsedTokens,
           });
-          if (glossaryBlock.text.length > 0) {
+          if (glossaryBlock.text.length > settings.Zero) {
             packedSections.push(glossaryBlock.text);
           }
         }
 
         Director.#packHookBlocks({
           hooks: campaignHooks,
-          systemPrompt,
+          systemPrompt: systemBundle.systemPrompt,
           getUserText: () => [
             ...soloPrefixSections,
             ...packedSections,
@@ -1485,7 +1502,7 @@ export class Director {
           settings.RecentTurnsHeader,
           ...soloFixedAfter,
         ].join(settings.SectionSeparator);
-        const usedForHistoryTokens = attemptBudget.estimate(systemPrompt) + attemptBudget.estimate(fixedForHistoryText);
+        const usedForHistoryTokens = attemptBudget.estimate(systemBundle.systemPrompt) + attemptBudget.estimate(fixedForHistoryText);
         const historyWindow = HistoryWindow.build({
           turns: recentTurns,
           characterId: null,
@@ -1494,7 +1511,7 @@ export class Director {
           usedTokens: usedForHistoryTokens,
           awayBeatMode: HistoryWindow.AwayBeatMode.Label,
         });
-        const recentTurnsBody = historyWindow.turnCount > 0 ? historyWindow.text : settings.NoneLabel;
+        const recentTurnsBody = historyWindow.turnCount > settings.Zero ? historyWindow.text : settings.NoneLabel;
 
         userPromptSections = [
           ...soloPrefixSections,
@@ -1511,7 +1528,7 @@ export class Director {
             presence = settings.Presence.Remote;
           }
           const isPlayer = character.id === campaign.playerCharacterId || character.isPlayer === true;
-          const aliases = Array.isArray(character.aliases) && character.aliases.length > 0
+          const aliases = Array.isArray(character.aliases) && character.aliases.length > settings.Zero
             ? ` | aliases: ${character.aliases.join(settings.CommaSpaceSeparator)}`
             : settings.EmptyText;
           let looksPart = settings.EmptyText;
@@ -1529,7 +1546,7 @@ export class Director {
           const personaSummary = Director.#cutForRoster(
             Director.#collapseWhitespace(CharacterCard.requestValue(character.card.personalitySummary)),
           );
-          const summaryPart = personaSummary.length > 0 ? ` | summary: ${personaSummary}` : settings.EmptyText;
+          const summaryPart = personaSummary.length > settings.Zero ? ` | summary: ${personaSummary}` : settings.EmptyText;
           const earlierLabels = EncounterNpcRoster.earlierLabels(encounterNpcs, character.id);
           const earlierPart = earlierLabels.length > settings.Zero
             ? `${settings.EarlierCalledPrefix}${earlierLabels}`
@@ -1580,31 +1597,44 @@ export class Director {
           `12. When CURRENT TURN INPUT includes ${SpeakerLabel.PlayerNarratorName}: lines, treat them as player-authored narrator facts established in the scene.`,
           `13. ${settings.TimeRule}`,
         ];
+        const ensembleStaticContextSections = [`${settings.CampaignPremiseHeader}${premiseBody}`];
+        if (secretPremiseBody.length > settings.Zero) {
+          ensembleStaticContextSections.push(`${settings.SecretPremiseHeading}${settings.LineSeparator}${secretPremiseBody}`);
+        }
+        if (worldDirectionBody.length > settings.Zero) {
+          ensembleStaticContextSections.push(`${settings.WorldDirectionHeader}${worldDirectionBody}`);
+        }
+        if (sessionFocusBody.length > settings.Zero) {
+          ensembleStaticContextSections.push(`${settings.SessionFocusHeader}${sessionFocusBody}`);
+        }
+        if (overruleLines.length > settings.Zero) {
+          ensembleStaticContextSections.push(`${settings.PlayerOverrulesHeader}${overruleLines.join(settings.LineSeparator)}`);
+        }
         /**
          * @param {boolean} withSceneWantRules
-         * @returns {string}
+         * @returns {{systemPrompt: string, cacheable: boolean, cacheBreakpoint: number | null}}
          */
         const buildEnsemblePrompt = (withSceneWantRules) => {
           const numberedRules = [...ensembleStrictRules];
           if (withSceneWantRules) {
             for (const ruleText of settings.SceneWantRules) {
-              numberedRules.push(`${numberedRules.length + 1}. ${ruleText}`);
+              numberedRules.push(`${numberedRules.length + settings.One}. ${ruleText}`);
             }
           }
-          numberedRules.push(`${numberedRules.length + 1}. ${playerAgencyRule}`);
+          numberedRules.push(`${numberedRules.length + settings.One}. ${playerAgencyRule}`);
           numberedRules.push(
-            `${numberedRules.length + 1}. Collaborative "Yes, and": Accept the player's stated actions, tone, framing, and player narration immediately as established canon, and direct present cast, walk-ons, and the environment to build forward with concrete reactions, grounded follow-through, or fresh beats that fit the campaign premise and tone.`,
+            `${numberedRules.length + settings.One}. Collaborative "Yes, and": Accept the player's stated actions, tone, framing, and player narration immediately as established canon, and direct present cast, walk-ons, and the environment to build forward with concrete reactions, grounded follow-through, or fresh beats that fit the campaign premise and tone.`,
           );
-          if (forcedRelation.length > 0) {
+          if (forcedRelation.length > settings.Zero) {
             numberedRules.push(
-              `${numberedRules.length + 1}. Forced encounter disposition: every newly arriving encounter NPC or walk-on starts with this attitude toward the player unless the player explicitly overrides it: ${forcedRelation}.`,
+              `${numberedRules.length + settings.One}. Forced encounter disposition: every newly arriving encounter NPC or walk-on starts with this attitude toward the player unless the player explicitly overrides it: ${forcedRelation}.`,
             );
           }
-          return [
+          const ensembleStaticHeader = [
             'You are the Turn Director for an ongoing multi-character narrative campaign.',
             'You NEVER write prose or dialogue. You output ONLY the tagged plan below using double quotes on tag attributes.',
             RuleLines.Settings.AuthorityLine,
-            '',
+            settings.EmptyText,
             'Strict rules:',
             ...numberedRules,
             settings.BehaviouralPersonalityRule,
@@ -1612,7 +1642,7 @@ export class Director {
             settings.EnsembleWalkOnIntentRule,
             settings.EnsemblePacingRule,
             settings.RelationshipContinuityRule,
-            ...(forcedRelation.length === 0 ? [settings.SceneAwareStanceRule] : []),
+            ...(forcedRelation.length === settings.Zero ? [settings.SceneAwareStanceRule] : []),
             settings.EpistemicRule,
             settings.EnsembleEpistemicWrongExample,
             settings.EnsembleEpistemicRightExample,
@@ -1629,10 +1659,10 @@ export class Director {
             settings.SessionFocusRule,
             ...directorGuidanceLines,
             ...campaignRuleBlock,
-            '',
+            settings.EmptyText,
             'Scene styles for <style>:',
             ...styleLines,
-            '',
+            settings.EmptyText,
             'Required tagged output format:',
             ...Director.#buildClockFormatLines(streetLifePools, ambienceCadence, inFlashback),
             '<situation>{concise current situation; describe environment and NPCs only — never narrate or frame through the player character}</situation>',
@@ -1648,24 +1678,24 @@ export class Director {
             ...settings.NpcFormatLines,
             settings.NpcMergeFormatLine,
             ...settings.HookFormatLines,
-            ...(relationshipsBlock.length > settings.Zero ? [settings.EmptyText, relationshipsBlock] : []),
           ].join(settings.LineSeparator);
+          const ensembleZone1Text = [ensembleStaticHeader, ...ensembleStaticContextSections].join(settings.SectionSeparator);
+          if (relationshipsBlock.length > settings.Zero) {
+            return {
+              systemPrompt: `${ensembleZone1Text}${settings.SectionSeparator}${relationshipsBlock}`,
+              cacheable: false,
+              cacheBreakpoint: ensembleZone1Text.length,
+            };
+          }
+          return {
+            systemPrompt: ensembleZone1Text,
+            cacheable: true,
+            cacheBreakpoint: null,
+          };
         };
-        systemPrompt = buildEnsemblePrompt(false);
+        systemBundle = buildEnsemblePrompt(false);
 
-        const fixedBeforeHistory = [`CAMPAIGN PREMISE:\n${premiseBody}`];
-        if (secretPremiseBody.length > 0) {
-          fixedBeforeHistory.push(`${settings.SecretPremiseHeading}${settings.LineSeparator}${secretPremiseBody}`);
-        }
-        if (worldDirectionBody.length > settings.Zero) {
-          fixedBeforeHistory.push(`${settings.WorldDirectionHeader}${worldDirectionBody}`);
-        }
-        if (sessionFocusBody.length > settings.Zero) {
-          fixedBeforeHistory.push(`${settings.SessionFocusHeader}${sessionFocusBody}`);
-        }
-        if (overruleLines.length > 0) {
-          fixedBeforeHistory.push(`${settings.PlayerOverrulesHeader}${overruleLines.join(settings.LineSeparator)}`);
-        }
+        const fixedBeforeHistory = [];
         if (flashbackFrameBlock.length > settings.Zero) {
           fixedBeforeHistory.push(flashbackFrameBlock);
         }
@@ -1677,8 +1707,8 @@ export class Director {
           ),
         );
         const ensembleAfterRoster = [
-          `CAST ROSTER:\n${rosterLines.length > 0 ? rosterLines.join(settings.LineSeparator) : settings.NoneLabel}`,
-          `OPEN THREADS:\n${openThreadTitles.length > 0 ? openThreadTitles.map((title) => `- ${title}`).join(settings.LineSeparator) : settings.NoneLabel}`,
+          `CAST ROSTER:\n${rosterLines.length > settings.Zero ? rosterLines.join(settings.LineSeparator) : settings.NoneLabel}`,
+          `OPEN THREADS:\n${openThreadTitles.length > settings.Zero ? openThreadTitles.map((title) => `- ${title}`).join(settings.LineSeparator) : settings.NoneLabel}`,
         ];
 
         const fixedAfterHistory = [
@@ -1705,7 +1735,7 @@ export class Director {
           encounterNpcs,
           usesEncounterNpcs,
           isSolo: false,
-          systemPrompt,
+          systemPrompt: systemBundle.systemPrompt,
           beforeRoster: fixedBeforeHistory,
           afterRoster: ensembleAfterRoster,
           recentTurnsPlaceholder,
@@ -1727,12 +1757,12 @@ export class Director {
           return [...beforeHistorySections, recentTurnsSection, ...fixedAfterHistory];
         };
 
-        if (glossaryEntries.length > 0) {
+        if (glossaryEntries.length > settings.Zero) {
           const glossaryUsedText = userSectionsWith(recentTurnsPlaceholder).join(
             settings.SectionSeparator,
           );
           const glossaryUsedTokens =
-            attemptBudget.estimate(systemPrompt) +
+            attemptBudget.estimate(systemBundle.systemPrompt) +
             attemptBudget.estimate(`${glossaryUsedText}${settings.SectionSeparator}`);
           const glossarySelection = GlossaryMatcher.selectForDirector({
             entries: glossaryEntries,
@@ -1740,14 +1770,14 @@ export class Director {
             budget: attemptBudget,
             usedTokens: glossaryUsedTokens,
           });
-          if (glossarySelection.text.length > 0) {
+          if (glossarySelection.text.length > settings.Zero) {
             beforeHistorySections.push(glossarySelection.text);
           }
         }
 
         Director.#packHookBlocks({
           hooks: campaignHooks,
-          systemPrompt,
+          systemPrompt: systemBundle.systemPrompt,
           getUserText: () => userSectionsWith(recentTurnsPlaceholder).join(
             settings.SectionSeparator,
           ),
@@ -1765,7 +1795,7 @@ export class Director {
             [settings.WantsHeader, blockWantLines],
             [settings.PreferencesHeader, blockPreferenceLines],
           ]
-            .filter(([, blockLines]) => blockLines.length > 0)
+            .filter(([, blockLines]) => blockLines.length > settings.Zero)
             .map(([header, blockLines]) => {
               return `${header}${blockLines.map((line) => `- ${line.slug}: ${line.text.replace(settings.WhitespacePattern, settings.Space)}`).join(settings.LineSeparator)}`;
             });
@@ -1776,9 +1806,9 @@ export class Director {
           ...wantLines.map((line) => ({ line, takenLines: takenWantLines })),
           ...preferenceLines.map((line) => ({ line, takenLines: takenPreferenceLines })),
         ];
-        const promptWithSceneRules = buildEnsemblePrompt(true);
+        const promptWithSceneRulesBundle = buildEnsemblePrompt(true);
         const sceneUsedTokens =
-          attemptBudget.estimate(promptWithSceneRules) +
+          attemptBudget.estimate(promptWithSceneRulesBundle.systemPrompt) +
           attemptBudget.estimate(
             userSectionsWith(`${settings.RecentTurnsHeader}${settings.NoneLabel}`).join(settings.SectionSeparator),
           );
@@ -1791,13 +1821,13 @@ export class Director {
           }
         }
         const sceneBlocks = renderSceneBlocks(takenWantLines, takenPreferenceLines);
-        if (sceneBlocks.length > 0) {
+        if (sceneBlocks.length > settings.Zero) {
           beforeHistorySections.push(...sceneBlocks);
-          systemPrompt = promptWithSceneRules;
+          systemBundle = promptWithSceneRulesBundle;
         }
 
         const fixedUserText = userSectionsWith(settings.RecentTurnsHeader).join(settings.SectionSeparator);
-        const usedTokens = attemptBudget.estimate(systemPrompt) + attemptBudget.estimate(fixedUserText);
+        const usedTokens = attemptBudget.estimate(systemBundle.systemPrompt) + attemptBudget.estimate(fixedUserText);
         const historyWindow = HistoryWindow.build({
           turns: recentTurns,
           characterId: null,
@@ -1806,17 +1836,32 @@ export class Director {
           usedTokens,
           awayBeatMode: HistoryWindow.AwayBeatMode.Label,
         });
-        const recentTurnsBody = historyWindow.turnCount > 0 ? historyWindow.text : settings.NoneLabel;
+        const recentTurnsBody = historyWindow.turnCount > settings.Zero ? historyWindow.text : settings.NoneLabel;
 
         userPromptSections = userSectionsWith(`${settings.RecentTurnsHeader}${recentTurnsBody}`);
       }
 
+      const systemMessage = {
+        role: settings.RoleSystem,
+        content: systemBundle.systemPrompt,
+      };
+      if (systemBundle.cacheable) {
+        systemMessage.cacheable = true;
+      } else if (systemBundle.cacheBreakpoint !== null) {
+        systemMessage.cacheBreakpoint = systemBundle.cacheBreakpoint;
+      }
       const userPrompt = userPromptSections.join(settings.SectionSeparator);
       const messages = [
-        { role: settings.RoleSystem, content: systemPrompt },
+        systemMessage,
         { role: settings.RoleUser, content: userPrompt },
       ];
-      return { systemPrompt, userPrompt, messages };
+      return {
+        systemPrompt: systemBundle.systemPrompt,
+        systemCacheable: systemBundle.cacheable,
+        systemCacheBreakpoint: systemBundle.cacheBreakpoint,
+        userPrompt,
+        messages,
+      };
     };
 
     const primarySampling = Object.freeze({
@@ -1871,6 +1916,8 @@ export class Director {
         return {
           ...attemptCompletion,
           systemPrompt: attemptRequest.systemPrompt,
+          systemCacheable: attemptRequest.systemCacheable,
+          systemCacheBreakpoint: attemptRequest.systemCacheBreakpoint,
           userPrompt: attemptRequest.userPrompt,
           budget: attemptBudget,
         };
@@ -1882,6 +1929,8 @@ export class Director {
     const finalModel = routed.finalModel;
     const finalSampling = routed.finalSampling !== null ? routed.finalSampling : primarySampling;
     const finalSystemPrompt = completion.systemPrompt;
+    const finalSystemCacheable = completion.systemCacheable;
+    const finalSystemCacheBreakpoint = completion.systemCacheBreakpoint;
     const finalUserPrompt = completion.userPrompt;
     const finalBudget = completion.budget;
 
@@ -1896,6 +1945,8 @@ export class Director {
         client,
         model: finalModel,
         systemPrompt: finalSystemPrompt,
+        systemCacheable: finalSystemCacheable,
+        systemCacheBreakpoint: finalSystemCacheBreakpoint,
         originalUserPrompt: finalUserPrompt,
         invalidOutput: rawReply,
         repairInstructions: isSolo ? settings.SoloRepairLines : settings.EnsembleRepairLines,

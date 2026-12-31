@@ -1012,4 +1012,33 @@ describe(BrainRunForSceneSuite.SuiteName, () => {
       multiBatchWorld.store.close();
     }
   });
+
+  it('includes rel_facet_update, rel_facet_fade, and at-most-4 consolidation guidance in BrainRoundRequest system prompt', () => {
+    const consolidationSuite = Object.freeze({
+      Zero: 0,
+      RelFacetUpdateTag: `<${BrainRoundRequest.Settings.AnswerTag.RelFacetUpdate}>`,
+      RelFacetFadeTag: `<${BrainRoundRequest.Settings.AnswerTag.RelFacetFade}>`,
+      CapPhrase: 'at most 4 active facets per relationship',
+      WitnessedText: 'Frost nodded across the lantern table.',
+    });
+    const built = BrainRoundRequest.buildMessages({
+      campaign: {
+        premise: BrainRefusalSuite.CampaignPremise,
+        styleNotes: BrainRefusalSuite.StyleNotes,
+      },
+      character: { name: BrainRefusalSuite.CharName },
+      card: CharacterCard.empty(),
+      entries: [],
+      relationships: [],
+      draft: false,
+      storyState: BrainRefusalSuite.EmptyText,
+      earlier: [],
+      witnessed: consolidationSuite.WitnessedText,
+    });
+    const systemPrompt = built.messages[consolidationSuite.Zero].content;
+    assert.equal(systemPrompt.includes(consolidationSuite.RelFacetUpdateTag), true);
+    assert.equal(systemPrompt.includes(consolidationSuite.RelFacetFadeTag), true);
+    assert.equal(systemPrompt.includes(consolidationSuite.CapPhrase), true);
+    assert.equal(systemPrompt.includes(BrainRoundRequest.Settings.Rule.RelationshipContinuity), true);
+  });
 });

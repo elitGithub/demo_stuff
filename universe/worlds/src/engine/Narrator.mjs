@@ -175,7 +175,7 @@ export class Narrator {
 
   /**
    * @param {{campaign: {id?: string, premise?: string, secretPremise?: string, styleNotes?: string, worldDirection?: string, proseContentGuidance?: string | null, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, styleAnchor?: string, proseDensity?: string, vocabularyRegister?: string, showTell?: string, povTightness?: string, genreFlavor?: string, avoidWords?: string, sessionFocus?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, sceneStyle?: string, styleText?: string, sceneStyleProfile?: Readonly<{text?: string, proseDensity: string, showTell: string, proseSample?: string}>, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, hasCastResponders?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], stageCastNames?: readonly string[], earlierNameCast?: ReadonlyArray<{name: string, labels: string}>, turnSize?: string, intentNamed?: boolean}} [options]
-   * @returns {readonly Readonly<{role: string, content: string}>[]}
+   * @returns {readonly Readonly<{role: string, content: string, cacheable?: boolean, cacheBreakpoint?: number}>[]}
    * @throws {TypeError | RangeError}
    */
   static buildMessages(options = {}) {
@@ -344,22 +344,22 @@ export class Narrator {
     const roleLine = isSolo
       ? 'You are the Game Master and voice of every non-player character in an ongoing solo adult fiction roleplay. Bring active NPCs to life through spoken dialogue, reactions, and actions woven with concrete scene prose; the player controls the player character.'
       : 'You are the Narrator and voice of walk-ons and non-cast NPCs in an ongoing adult fiction roleplay. Ground the scene in concrete prose and voice walk-ons or non-cast characters with active spoken dialogue and reactions while leaving named cast members to their own turns.';
-    const systemSections = [[roleLine, RuleLines.Settings.AuthorityLine].join(settings.LineSeparator)];
+    const zone1Sections = [[roleLine, RuleLines.Settings.AuthorityLine].join(settings.LineSeparator)];
 
-    systemSections.push(...TagBlock.wrapIfAny(settings.Tag.Campaign, CampaignLines.premise(campaign)));
-    systemSections.push(...TagBlock.wrapTextIfAny(settings.Tag.SecretPremise, trimmedSecretPremise));
+    zone1Sections.push(...TagBlock.wrapIfAny(settings.Tag.Campaign, CampaignLines.premise(campaign)));
+    zone1Sections.push(...TagBlock.wrapTextIfAny(settings.Tag.SecretPremise, trimmedSecretPremise));
     if (flashbackFrameBlock.length > settings.Zero) {
-      systemSections.push(flashbackFrameBlock);
+      zone1Sections.push(flashbackFrameBlock);
     }
 
     if (isSolo && trimmedPlayerSummary.length > settings.Zero) {
       const playerHeader = trimmedPlayerName.length > settings.Zero
         ? `Player character (${playerShort}, controlled by the player):`
         : 'Player character (controlled by the player):';
-      systemSections.push(TagBlock.wrap(settings.Tag.Player, [playerHeader, trimmedPlayerSummary]));
+      zone1Sections.push(TagBlock.wrap(settings.Tag.Player, [playerHeader, trimmedPlayerSummary]));
     }
     if (continueScene && includePlayer && trimmedPlayerVoice.length > settings.Zero) {
-      systemSections.push(...TagBlock.wrapTextIfAny(settings.Tag.PlayerVoice, trimmedPlayerVoice));
+      zone1Sections.push(...TagBlock.wrapTextIfAny(settings.Tag.PlayerVoice, trimmedPlayerVoice));
     }
 
     const ensembleCastBoundaryRule = normalizedCastNames.length > settings.Zero
@@ -424,35 +424,50 @@ export class Narrator {
         '6. Output: Write ONLY the in-scene prose directly (using @Name: / @: lines for walk-on beats)—no XML tags, no headings, and no commentary before or after.',
       );
     }
-    systemSections.push(...TagBlock.wrapIfAny(settings.Tag.CampaignRules, ruleLines));
-    systemSections.push(...TagBlock.wrapIfAny(settings.Tag.PlayerOverrules, overruleLines));
-    systemSections.push(TagBlock.wrap(settings.Tag.Rules, rulesLines));
+    zone1Sections.push(...TagBlock.wrapIfAny(settings.Tag.CampaignRules, ruleLines));
+    zone1Sections.push(...TagBlock.wrapIfAny(settings.Tag.PlayerOverrules, overruleLines));
+    zone1Sections.push(TagBlock.wrap(settings.Tag.Rules, rulesLines));
 
+    const zone2Sections = [];
     if (isSolo) {
-      systemSections.push(...TagBlock.wrapTextIfAny(settings.Tag.SceneState, trimmedSceneStateText));
+      zone2Sections.push(...TagBlock.wrapTextIfAny(settings.Tag.SceneState, trimmedSceneStateText));
       if (trimmedActiveEncountersText.length > settings.Zero) {
-        systemSections.push(TagBlock.wrapIfNeeded(settings.Tag.ActiveEncounters, trimmedActiveEncountersText));
+        zone2Sections.push(TagBlock.wrapIfNeeded(settings.Tag.ActiveEncounters, trimmedActiveEncountersText));
       }
       if (trimmedRemoteEncountersText.length > settings.Zero) {
-        systemSections.push(TagBlock.wrapIfNeeded(settings.Tag.RemoteEncounters, trimmedRemoteEncountersText));
+        zone2Sections.push(TagBlock.wrapIfNeeded(settings.Tag.RemoteEncounters, trimmedRemoteEncountersText));
       }
       if (trimmedGlossaryText.length > settings.Zero) {
-        systemSections.push(TagBlock.wrapIfNeeded(settings.Tag.Glossary, trimmedGlossaryText));
+        zone2Sections.push(TagBlock.wrapIfNeeded(settings.Tag.Glossary, trimmedGlossaryText));
       }
     } else {
       if (trimmedActiveEncountersText.length > settings.Zero) {
-        systemSections.push(TagBlock.wrapIfNeeded(settings.Tag.ActiveEncounters, trimmedActiveEncountersText));
+        zone2Sections.push(TagBlock.wrapIfNeeded(settings.Tag.ActiveEncounters, trimmedActiveEncountersText));
       }
       if (trimmedRemoteEncountersText.length > settings.Zero) {
-        systemSections.push(TagBlock.wrapIfNeeded(settings.Tag.RemoteEncounters, trimmedRemoteEncountersText));
+        zone2Sections.push(TagBlock.wrapIfNeeded(settings.Tag.RemoteEncounters, trimmedRemoteEncountersText));
       }
       if (trimmedGlossaryText.length > settings.Zero) {
-        systemSections.push(TagBlock.wrapIfNeeded(settings.Tag.Glossary, trimmedGlossaryText));
+        zone2Sections.push(TagBlock.wrapIfNeeded(settings.Tag.Glossary, trimmedGlossaryText));
       }
       if (trimmedStoryState.length > settings.Zero) {
-        systemSections.push(TagBlock.wrapIfNeeded(settings.Tag.StoryState, trimmedStoryState));
+        zone2Sections.push(TagBlock.wrapIfNeeded(settings.Tag.StoryState, trimmedStoryState));
       }
     }
+
+    const zone1Text = zone1Sections.join(settings.SectionSeparator);
+    const zone2Text = zone2Sections.join(settings.SectionSeparator);
+    const systemMessage = zone2Text.length > settings.Zero
+      ? Object.freeze({
+          role: settings.RoleSystem,
+          content: `${zone1Text}${settings.SectionSeparator}${zone2Text}`,
+          cacheBreakpoint: zone1Text.length,
+        })
+      : Object.freeze({
+          role: settings.RoleSystem,
+          content: zone1Text,
+          cacheable: true,
+        });
 
     const stageContentGuidanceLine = ContentGuidance.stageGuidanceLine(campaign.contentCeiling, {
       sceneStyle,
@@ -527,7 +542,7 @@ export class Narrator {
     );
 
     return Object.freeze([
-      Object.freeze({ role: settings.RoleSystem, content: systemSections.join(settings.SectionSeparator) }),
+      systemMessage,
       ...mergedHistory,
       Object.freeze({ role: settings.RoleUser, content: combinedFinalUser }),
     ]);

@@ -85,9 +85,15 @@ export class CharacterBrain {
     CharacterObjectError: 'character must be an object.',
     PlayerNameTypeError: 'playerName must be null or a string.',
     DirectionObjectError: 'direction must be a plain object.',
-    LorebookRule: 'Your lorebook is what you have come to feel, believe and want. Let it colour what you say and do; do not recite it.',
-    CanonRuleWithGlossary: 'Act only on what is in your story state, chronological witnessed memory of prior scenes (<witnessed_memory>), world glossary, and what you witnessed.',
-    CanonRuleWithoutGlossary: 'Act only on what is in your story state, chronological witnessed memory of prior scenes (<witnessed_memory>), and what you witnessed.',
+    RoleFramingLine: "You are playing a character in an ongoing adult fiction roleplay. You write only your character's own reply.",
+    Zone2RoleAnchorPrefix: 'You are playing ',
+    Zone2RoleAnchorSuffix: '.',
+    YesAndRule: 'Play "yes, and" in character: accept what just happened and answer it as your character would—even when this character resists, challenges, or sets terms. How far the exchange moves is set by this turn\'s size in [Stage note]: only a turn of size scene has room for extra beats, counter-moves, or a fresh hook.',
+    ContinuityRule: 'Build on what the Narrator and earlier speakers just established without re-inventorying the scene—do not re-list the same object counts, aromas, or room descriptions from scratch. When earlier speakers this turn have already shown what happened, do not show it again; go straight to your character\'s own part. React directly through your character\'s own senses, physical impulse, perspective, and voice. The reader already knows how your character looks, dresses and sounds: mention a look or a garment only when it matters to this beat, and let the speaking style show in the words of the lines instead of describing the voice. Never repeat or summarize what the player just wrote.',
+    DefaultBoundaryRule: "Write only your character's own speech, actions, and private thoughts; leave every other character to their own turns.",
+    InformationBoundaryRule: "Information boundary: Treat shared world narration, routines, and visible actions in the transcript as canon; however, your character NEVER hears or reads unspoken inner thoughts, silent memories, or secrets framed as unshared unless spoken aloud or revealed in play. When the player's narration explicitly states that bystanders or your character do not notice, recognize, or realize something, your character MUST stay completely oblivious to it in both <thoughts> and <reply>—even though it appears in the transcript.",
+    LorebookRule: 'When <lorebook> is present, treat it as what your character has come to feel, believe and want. Let it colour what you say and do; do not recite it.',
+    CanonRule: 'When <glossary> is present, treat it as binding world canon; act only on what is in your story state, chronological witnessed memory of prior scenes (<witnessed_memory>), world glossary (when present), and what your character witnessed.',
     AntiLoopRule: 'Anti-loop & pushback: Never repeat arguments, lectures, or points you already made in recent turns. When the player pushes back, deflects, or changes the subject, react naturally in the moment and move the exchange forward instead of rehashing your prior speech.',
     PhysicalStateAndPropRule: 'Physical state & prop ownership: Never invent unestablished injuries, blood, stains, bindings, or carried items on yourself, the player, or other characters, and keep props anchored strictly to whoever actually holds them—never copy another character\'s prop onto yourself.',
     HostileOutcomeRule: 'Canon defenses & hostile outcomes on the player: Obey established armor, barriers, durability, and power scale from canon and recent turns—never bypass established defenses for drama. When established canon logic clearly determines a harmless defensive result (such as a mundane strike stopping against impervious armor), you may describe that canon-grounded effect without inventing wounds or controlling the player. Otherwise—whenever no established logic settles the outcome, or a move would wound, grab, restrain, disarm, or damage the player—never auto-hit or pre-resolve the impact unless the player conceded it; narrate your attempt or incoming strike and leave the outcome open for the player to react.',
@@ -257,7 +263,7 @@ export class CharacterBrain {
 
   /**
    * @param {{campaign: {id?: string, premise?: string, styleNotes?: string, worldDirection?: string, proseContentGuidance?: string | null, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, styleAnchor?: string, proseDensity?: string, vocabularyRegister?: string, showTell?: string, povTightness?: string, genreFlavor?: string, avoidWords?: string, sessionFocus?: string, contentCeiling?: string}, character: {name: string}, card: CharacterCard | Record<string, unknown>, entries?: ReadonlyArray<object>, playerName?: string | null, activeEncountersText?: string, remoteEncountersText?: string, glossaryText?: string, relationshipsText?: string, storyState?: string, witnessedMemory?: string, history?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, sceneStyle?: string, styleText?: string, sceneStyleProfile?: Readonly<{text?: string, proseDensity: string, showTell: string, proseSample?: string}>, sceneAnchor?: string, clockLine?: string, hasSceneFacts?: boolean, speakerCount?: number, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, ruleLines?: ReadonlyArray<string>, styleRuleLines?: ReadonlyArray<string>, overruleLines?: ReadonlyArray<string>, playerNote?: string, earlierLabels?: string, direction: {reacting: string, beatGoal: string, size?: string, refs?: ReadonlyArray<string>, focus?: string, resolvedRefLines?: ReadonlyArray<string>}}} [options]
-   * @returns {readonly Readonly<{role: string, content: string}>[]}
+   * @returns {readonly Readonly<{role: string, content: string, cacheBreakpoint?: number}>[]}
    * @throws {TypeError | RangeError}
    */
   static buildMessages(options = {}) {
@@ -428,30 +434,16 @@ export class CharacterBrain {
           .map((anchorLine) => anchorLine.trim())
           .filter((anchorLine) => anchorLine.length > settings.Zero);
 
-    const systemSections = [
+    const zone1Sections = [
       [
-        `You are ${characterName} in an ongoing adult fiction roleplay. You write only ${characterName}'s own reply.`,
+        settings.RoleFramingLine,
         RuleLines.Settings.AuthorityLine,
       ].join(settings.LineSeparator),
     ];
 
-    systemSections.push(...TagBlock.wrapIfAny(settings.Tag.Campaign, CampaignLines.premise(campaign)));
+    zone1Sections.push(...TagBlock.wrapIfAny(settings.Tag.Campaign, CampaignLines.premise(campaign)));
     if (flashbackFrameBlock.length > settings.Zero) {
-      systemSections.push(flashbackFrameBlock);
-    }
-
-    const identityBlock = CharacterBrain.identityBlock(parsedCard);
-    if (identityBlock !== null) {
-      systemSections.push(identityBlock);
-    }
-
-    const portrayalValue = CharacterCard.requestValue(parsedCard.characterNote).trim();
-    systemSections.push(...TagBlock.wrapTextIfAny(settings.Tag.Portrayal, portrayalValue));
-
-    const lorebookLines = CardEntryRules.requestLines(entries);
-    systemSections.push(...TagBlock.wrapIfAny(settings.Tag.Lorebook, lorebookLines));
-    if (trimmedRelationshipsText.length > settings.Zero) {
-      systemSections.push(TagBlock.wrapIfNeeded(settings.Tag.Relationships, trimmedRelationshipsText));
+      zone1Sections.push(flashbackFrameBlock);
     }
 
     const trimmedPlayerName = playerName === null ? settings.EmptyText : playerName.trim();
@@ -459,20 +451,20 @@ export class CharacterBrain {
       ? trimmedPlayerName
       : settings.DefaultPlayerReference;
     const secondPersonRuleHint = prose.prosePov === ProsePov.SecondPerson
-      ? ` Keep ${characterName}'s own narration in third person while referring to ${secondPersonPlayerRef} as "you".`
+      ? ` Keep your character's own narration in third person while referring to ${secondPersonPlayerRef} as "you".`
       : settings.EmptyText;
     const boundaryLine = trimmedPlayerName.length > settings.Zero
-      ? `Write only ${characterName}'s own speech, actions, and private thoughts; leave ${trimmedPlayerName} and every other character to their own turns.`
-      : `Write only ${characterName}'s own speech, actions, and private thoughts; leave every other character to their own turns.`;
+      ? `Write only your character's own speech, actions, and private thoughts; leave ${trimmedPlayerName} and every other character to their own turns.`
+      : settings.DefaultBoundaryRule;
     const nextShapeLine = trimmedPlayerName.length > settings.Zero
       ? `<${settings.Tag.Next}>the name of who should answer you, or ${trimmedPlayerName}, or ${settings.NextNone}</${settings.Tag.Next}>`
       : `<${settings.Tag.Next}>the name of who should answer you, or ${settings.NextNone}</${settings.Tag.Next}>`;
     const rulesLines = [
-      `Play "yes, and" in character: accept what just happened and answer it as ${characterName} would—even when ${characterName} resists, challenges, or sets terms. How far the exchange moves is set by this turn's size in [Stage note]: only a turn of size scene has room for extra beats, counter-moves, or a fresh hook.`,
-      `Write ${characterName}'s spoken dialogue in "double quotes" woven naturally into continuous ${characterRuleVoice} book prose (for example, ${characterDialogueExample}), unless <${settings.Tag.CampaignRules}> ask for *asterisk* actions. ${ProseGuidance.ceilingSentence(ProseGuidance.Settings.CeilingSubject.Reply, characterRuleParagraphTarget)}${secondPersonRuleHint}`,
-      `Build on what the Narrator and earlier speakers just established without re-inventorying the scene—do not re-list the same object counts, aromas, or room descriptions from scratch. When earlier speakers this turn have already shown what happened, do not show it again; go straight to ${characterName}'s own part. React directly through ${characterName}'s own senses, physical impulse, perspective, and voice. The reader already knows how ${characterName} looks, dresses and sounds: mention a look or a garment only when it matters to this beat, and let the speaking style show in the words of the lines instead of describing the voice. Never repeat or summarize what the player just wrote.`,
+      settings.YesAndRule,
+      `Write your character's spoken dialogue in "double quotes" woven naturally into continuous ${characterRuleVoice} book prose (for example, ${characterDialogueExample}), unless <${settings.Tag.CampaignRules}> ask for *asterisk* actions.${secondPersonRuleHint}`,
+      settings.ContinuityRule,
       boundaryLine,
-      `Information boundary: Treat shared world narration, routines, and visible actions in the transcript as canon; however, ${characterName} NEVER hears or reads unspoken inner thoughts, silent memories, or secrets framed as unshared unless spoken aloud or revealed in play. When the player's narration explicitly states that bystanders or ${characterName} do not notice, recognize, or realize something, ${characterName} MUST stay completely oblivious to it in both <thoughts> and <reply>—even though it appears in the transcript.`,
+      settings.InformationBoundaryRule,
       settings.AntiLoopRule,
       settings.PhysicalStateAndPropRule,
       settings.HostileOutcomeRule,
@@ -480,32 +472,56 @@ export class CharacterBrain {
         nonExplicitRetry,
         customText: campaign.proseContentGuidance ?? null,
       }),
-      trimmedGlossaryText.length > settings.Zero ? settings.CanonRuleWithGlossary : settings.CanonRuleWithoutGlossary,
-      ...(lorebookLines.length > settings.Zero ? [settings.LorebookRule] : []),
+      settings.CanonRule,
+      settings.LorebookRule,
       ...(hasSceneFacts ? [settings.SceneFactsBindingRule] : []),
       `Start directly with <${settings.Tag.Thoughts}>. Keep <${settings.Tag.Thoughts}> brief (1–2 punchy sentences of raw private intent, never a summary of your reply). Write nothing before <${settings.Tag.Thoughts}> or after </${settings.Tag.Next}>. Answer in exactly this shape:`,
-      `<${settings.Tag.Thoughts}>1–2 short private sentences on what ${characterName} feels and wants now</${settings.Tag.Thoughts}>`,
+      `<${settings.Tag.Thoughts}>1–2 short private sentences on what your character feels and wants now</${settings.Tag.Thoughts}>`,
       `<${settings.Tag.Reply}>the full visible in-character reply</${settings.Tag.Reply}>`,
       nextShapeLine,
     ];
-    systemSections.push(...TagBlock.wrapIfAny(settings.Tag.CampaignRules, ruleLines));
-    systemSections.push(...TagBlock.wrapIfAny(settings.Tag.PlayerOverrules, overruleLines));
-    systemSections.push(TagBlock.wrap(settings.Tag.Rules, rulesLines));
+    zone1Sections.push(...TagBlock.wrapIfAny(settings.Tag.CampaignRules, ruleLines));
+    zone1Sections.push(...TagBlock.wrapIfAny(settings.Tag.PlayerOverrules, overruleLines));
+    zone1Sections.push(TagBlock.wrap(settings.Tag.Rules, rulesLines));
     if (trimmedActiveEncountersText.length > settings.Zero) {
-      systemSections.push(TagBlock.wrapIfNeeded(settings.Tag.ActiveEncounters, trimmedActiveEncountersText));
+      zone1Sections.push(TagBlock.wrapIfNeeded(settings.Tag.ActiveEncounters, trimmedActiveEncountersText));
     }
     if (trimmedRemoteEncountersText.length > settings.Zero) {
-      systemSections.push(TagBlock.wrapIfNeeded(settings.Tag.RemoteEncounters, trimmedRemoteEncountersText));
+      zone1Sections.push(TagBlock.wrapIfNeeded(settings.Tag.RemoteEncounters, trimmedRemoteEncountersText));
+    }
+
+    const zone2Sections = [
+      [
+        `${settings.Zone2RoleAnchorPrefix}${characterName}${settings.Zone2RoleAnchorSuffix}`,
+        ProseGuidance.ceilingSentence(ProseGuidance.Settings.CeilingSubject.Reply, characterRuleParagraphTarget),
+      ].join(settings.LineSeparator),
+    ];
+    const identityBlock = CharacterBrain.identityBlock(parsedCard);
+    if (identityBlock !== null) {
+      zone2Sections.push(identityBlock);
+    }
+
+    const portrayalValue = CharacterCard.requestValue(parsedCard.characterNote).trim();
+    zone2Sections.push(...TagBlock.wrapTextIfAny(settings.Tag.Portrayal, portrayalValue));
+
+    const lorebookLines = CardEntryRules.requestLines(entries);
+    zone2Sections.push(...TagBlock.wrapIfAny(settings.Tag.Lorebook, lorebookLines));
+    if (trimmedRelationshipsText.length > settings.Zero) {
+      zone2Sections.push(TagBlock.wrapIfNeeded(settings.Tag.Relationships, trimmedRelationshipsText));
     }
     if (trimmedGlossaryText.length > settings.Zero) {
-      systemSections.push(TagBlock.wrapIfNeeded(settings.Tag.Glossary, trimmedGlossaryText));
+      zone2Sections.push(TagBlock.wrapIfNeeded(settings.Tag.Glossary, trimmedGlossaryText));
     }
     if (trimmedStoryState.length > settings.Zero) {
-      systemSections.push(TagBlock.wrapIfNeeded(settings.Tag.StoryState, trimmedStoryState));
+      zone2Sections.push(TagBlock.wrapIfNeeded(settings.Tag.StoryState, trimmedStoryState));
     }
     if (trimmedWitnessedMemory.length > settings.Zero) {
-      systemSections.push(...TagBlock.wrapTextIfAny(settings.Tag.WitnessedMemory, trimmedWitnessedMemory));
+      zone2Sections.push(...TagBlock.wrapTextIfAny(settings.Tag.WitnessedMemory, trimmedWitnessedMemory));
     }
+
+    const zone1Text = zone1Sections.join(settings.SectionSeparator);
+    const zone2Text = zone2Sections.join(settings.SectionSeparator);
+    const systemContent = `${zone1Text}${settings.SectionSeparator}${zone2Text}`;
 
     const voiceExamples = parsedCard.speechExamples
       .map((example) => example.trim())
@@ -615,7 +631,11 @@ export class CharacterBrain {
     );
 
     return Object.freeze([
-      Object.freeze({ role: settings.RoleSystem, content: systemSections.join(settings.SectionSeparator) }),
+      Object.freeze({
+        role: settings.RoleSystem,
+        content: systemContent,
+        cacheBreakpoint: zone1Text.length,
+      }),
       ...voiceFewShotMessages,
       ...mergedHistory,
       Object.freeze({ role: settings.RoleUser, content: combinedFinalUser }),

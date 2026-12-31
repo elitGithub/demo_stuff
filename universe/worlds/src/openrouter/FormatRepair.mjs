@@ -1,4 +1,6 @@
 import { AbortError } from '../store/AbortError.mjs';
+import { EncounterConfig } from '../store/EncounterConfig.mjs';
+import { OpenRouterClient } from './OpenRouterClient.mjs';
 
 export class FormatRepair {
   static Settings = Object.freeze({
@@ -12,14 +14,36 @@ export class FormatRepair {
     Zero: 0,
     One: 1,
     HalfDivisor: 2,
+    AllowedRunOptionKeys: Object.freeze([
+      'client',
+      'model',
+      'systemPrompt',
+      'systemCacheable',
+      'systemCacheBreakpoint',
+      'originalUserPrompt',
+      'invalidOutput',
+      'repairInstructions',
+      'budget',
+      'sampling',
+      'maxTokens',
+      'maxReasoningHeadroom',
+      'stage',
+      'campaignId',
+      'logContext',
+      'previousOutputHeading',
+      'originalInputHeading',
+      'signal',
+    ]),
     Types: Object.freeze({
       String: 'string',
+      Boolean: 'boolean',
       Object: 'object',
       Function: 'function',
       Number: 'number',
     }),
     Messages: Object.freeze({
       InvalidOptions: 'FormatRepair options must be a plain object.',
+      UnknownOptionPrefix: 'Unsupported FormatRepair.run option: ',
       InvalidRepairInstructions: 'repairInstructions must be a non-empty array of non-empty strings.',
       InvalidOutput: 'invalidOutput must be a string.',
       InvalidOriginalUserPrompt: 'originalUserPrompt must be a string.',
@@ -28,6 +52,11 @@ export class FormatRepair {
       InvalidClient: 'client must provide a complete() method.',
       InvalidModel: 'model must be a non-empty string.',
       InvalidSystemPrompt: 'systemPrompt must be a string.',
+      InvalidSystemCacheable: 'systemCacheable must be a boolean.',
+      InvalidSystemCacheBreakpointType: 'systemCacheBreakpoint must be null or a safe integer.',
+      InvalidSystemCacheBreakpointRange: 'systemCacheBreakpoint must be greater than 0 and at most systemPrompt.length.',
+      InvalidSystemCacheBreakpointSurrogate: 'systemCacheBreakpoint must not split a UTF-16 surrogate pair.',
+      ExclusiveSystemCacheOptions: 'systemCacheable and systemCacheBreakpoint cannot both be active.',
       InvalidBudget: 'budget must provide limitTokens, estimate(), and fits().',
       InvalidSampling: 'sampling must be a plain object.',
       InvalidMaxTokens: 'maxTokens must be null or a positive integer.',
@@ -46,7 +75,7 @@ export class FormatRepair {
     const settings = FormatRepair.Settings;
     const types = settings.Types;
     const messages = settings.Messages;
-    if (options === null || typeof options !== types.Object || Array.isArray(options)) {
+    if (!EncounterConfig.isPlainObject(options)) {
       throw new TypeError(messages.InvalidOptions);
     }
     const {
@@ -89,7 +118,7 @@ export class FormatRepair {
   }
 
   /**
-   * @param {{client: {complete: Function}, model: string, systemPrompt: string, originalUserPrompt: string, invalidOutput: string, repairInstructions: ReadonlyArray<string>, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, sampling: Readonly<{temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null}>, maxTokens?: number | null, maxReasoningHeadroom?: number | null, stage: string, campaignId: string, logContext?: object | null, previousOutputHeading?: string, originalInputHeading?: string, signal?: AbortSignal | null}} [options]
+   * @param {{client: {complete: Function}, model: string, systemPrompt: string, systemCacheable?: boolean, systemCacheBreakpoint?: number | null, originalUserPrompt: string, invalidOutput: string, repairInstructions: ReadonlyArray<string>, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, sampling: Readonly<{temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null}>, maxTokens?: number | null, maxReasoningHeadroom?: number | null, stage: string, campaignId: string, logContext?: object | null, previousOutputHeading?: string, originalInputHeading?: string, signal?: AbortSignal | null}} [options]
    * @returns {Promise<Readonly<{completion: object | null, skippedBudget: boolean}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -97,13 +126,21 @@ export class FormatRepair {
     const settings = FormatRepair.Settings;
     const types = settings.Types;
     const messages = settings.Messages;
-    if (options === null || typeof options !== types.Object || Array.isArray(options)) {
+    if (!EncounterConfig.isPlainObject(options)) {
       throw new TypeError(messages.InvalidOptions);
+    }
+    const allowedOptionKeySet = new Set(settings.AllowedRunOptionKeys);
+    for (const optionKey of Reflect.ownKeys(options)) {
+      if (typeof optionKey !== types.String || !allowedOptionKeySet.has(optionKey)) {
+        throw new TypeError(`${messages.UnknownOptionPrefix}${String(optionKey)}`);
+      }
     }
     const {
       client,
       model,
       systemPrompt,
+      systemCacheable = false,
+      systemCacheBreakpoint = null,
       originalUserPrompt,
       invalidOutput,
       repairInstructions,
@@ -127,6 +164,23 @@ export class FormatRepair {
     }
     if (typeof systemPrompt !== types.String) {
       throw new TypeError(messages.InvalidSystemPrompt);
+    }
+    if (typeof systemCacheable !== types.Boolean) {
+      throw new TypeError(messages.InvalidSystemCacheable);
+    }
+    if (systemCacheBreakpoint !== null) {
+      if (typeof systemCacheBreakpoint !== types.Number || !Number.isSafeInteger(systemCacheBreakpoint)) {
+        throw new TypeError(messages.InvalidSystemCacheBreakpointType);
+      }
+      if (systemCacheBreakpoint <= settings.Zero || systemCacheBreakpoint > systemPrompt.length) {
+        throw new RangeError(messages.InvalidSystemCacheBreakpointRange);
+      }
+      if (OpenRouterClient.isMidSurrogatePair(systemPrompt, systemCacheBreakpoint)) {
+        throw new RangeError(messages.InvalidSystemCacheBreakpointSurrogate);
+      }
+    }
+    if (systemCacheable && systemCacheBreakpoint !== null) {
+      throw new RangeError(messages.ExclusiveSystemCacheOptions);
     }
     if (
       budget === null ||
@@ -225,10 +279,17 @@ export class FormatRepair {
       }
     }
 
+    const systemMessage = { role: settings.RoleSystem, content: systemPrompt };
+    if (systemCacheable) {
+      systemMessage.cacheable = true;
+    } else if (systemCacheBreakpoint !== null) {
+      systemMessage.cacheBreakpoint = systemCacheBreakpoint;
+    }
+
     const completion = await client.complete({
       model: model.trim(),
       messages: [
-        { role: settings.RoleSystem, content: systemPrompt },
+        systemMessage,
         { role: settings.RoleUser, content: fittedPrompt },
       ],
       temperature: sampling.temperature,

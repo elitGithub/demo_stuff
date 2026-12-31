@@ -247,9 +247,18 @@ function createScriptedClient(handlers, { store = null } = {}) {
     },
     onSpend: store === null ? null : (spendDto) => store.recordSpend(spendDto),
     fetchImpl: async (url, init) => {
-      const payload = JSON.parse(init.body);
+      const wirePayload = JSON.parse(init.body);
+      const payload = Array.isArray(wirePayload.messages)
+        ? {
+            ...wirePayload,
+            messages: wirePayload.messages.map((messageEntry) => ({
+              ...messageEntry,
+              content: OpenRouterClient.flattenMessageContent(messageEntry.content),
+            })),
+          }
+        : wirePayload;
       const callIndex = calls.length;
-      calls.push({ payload, signal: init.signal });
+      calls.push({ payload, wirePayload, signal: init.signal });
       const entry = queue.shift();
       if (entry === undefined) {
         throw new Error(`Unexpected OpenRouter call #${callIndex} with empty queue.`);
@@ -9421,7 +9430,7 @@ describe('CharacterBrain', () => {
       assert.equal(systemContent.includes(BRAIN_SUITE.LegacyVoiceExamplesTag), false);
       assert.equal(
         systemContent.includes(
-          `Write only ${lize.name}'s own speech, actions, and private thoughts; leave ${frost.name} and every other character to their own turns.`,
+          `Write only your character's own speech, actions, and private thoughts; leave ${frost.name} and every other character to their own turns.`,
         ),
         true,
       );
@@ -9431,16 +9440,16 @@ describe('CharacterBrain', () => {
       assert.equal(systemContent.split(`<${TAG_SETTINGS.StoryState}>`).length, 2);
 
       const campaignPos = systemContent.indexOf(`<${TAG_SETTINGS.Campaign}>`);
+      const rulesPos = systemContent.indexOf(`<${TAG_SETTINGS.Rules}>`);
       const identityPos = systemContent.indexOf(`<${TAG_SETTINGS.Identity}>`);
       const portrayalPos = systemContent.indexOf(`<${TAG_SETTINGS.Portrayal}>`);
-      const rulesPos = systemContent.indexOf(`<${TAG_SETTINGS.Rules}>`);
       const storyPos = systemContent.indexOf(`<${TAG_SETTINGS.StoryState}>`);
       assert.ok(
         campaignPos > 0 &&
-          identityPos > campaignPos &&
+          rulesPos > campaignPos &&
+          identityPos > rulesPos &&
           portrayalPos > identityPos &&
-          rulesPos > portrayalPos &&
-          storyPos > rulesPos,
+          storyPos > portrayalPos,
       );
 
       assert.equal(userContent.includes('Narrator: A cold draft rattles the shutter.'), true);
@@ -9544,9 +9553,7 @@ describe('CharacterBrain', () => {
     assert.equal(systemContent.includes('Personality:'), false);
     assert.equal(systemContent.includes('Traits:'), false);
     assert.equal(
-      systemContent.includes(
-        "Write only Lize's own speech, actions, and private thoughts; leave every other character to their own turns.",
-      ),
+      systemContent.includes(CharacterBrain.Settings.DefaultBoundaryRule),
       true,
     );
     assert.equal(systemContent.includes(`<${TAG_SETTINGS.Next}>the name of who should answer you, or ${CharacterBrain.Settings.NextNone}</${TAG_SETTINGS.Next}>`), true);
@@ -10394,7 +10401,7 @@ describe('Character lorebook in the reply request', () => {
   const TAG_CLOSE = '>';
   const LORE_OPEN = '<lorebook>';
   const LORE_END = '</lorebook>';
-  const LORE_RULE_TEXT = 'Your lorebook is what you have come to feel, believe and want. Let it colour what you say and do; do not recite it.';
+  const LORE_RULE_TEXT = 'When <lorebook> is present, treat it as what your character has come to feel, believe and want. Let it colour what you say and do; do not recite it.';
   const ABORT_EVENT = 'abort';
   const PLAYER_ENTRY_SQL = `INSERT INTO card_entries (id, campaign_id, character_id, kind, text, author, state, position, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
@@ -10418,7 +10425,7 @@ describe('Character lorebook in the reply request', () => {
   const ABOUT_FROST = 'Frost';
   const ABOUT_VIOLA = 'Viola';
   const KNOWLEDGE_PREFIX = 'Knows about ';
-  const INTRO_PREFIX = 'You are ';
+  const INTRO_PREFIX = 'You are playing ';
   const WANT_PREFIX = 'Want: ';
   const BELIEF_PREFIX = 'Belief: ';
   const NARRATOR_DIRECTIVE = 'Rain at the window.';
@@ -10636,7 +10643,7 @@ describe('Character lorebook in the reply request', () => {
         systemText.includes(`${LORE_OPEN}${LINE_SEPARATOR}${FULL_LINES.join(LINE_SEPARATOR)}${LINE_SEPARATOR}${LORE_END}`),
         true,
       );
-      assert.equal(systemText.split(LORE_OPEN).length, 2);
+      assert.equal(TagReader.read(systemText, LORE_TAG).length, 1);
       assert.equal(rulesLines(systemText).includes(LORE_RULE_TEXT), true);
       assert.equal(messages[1].content.includes(LORE_TEXT.Status), false);
       for (const message of messages) {
@@ -10647,7 +10654,7 @@ describe('Character lorebook in the reply request', () => {
     }
   });
 
-  it('puts the section after identity, or after campaign, or first when the card and campaign give nothing', () => {
+  it('puts lorebook in Zone 2 after rules and role anchor (and after identity when present)', () => {
     const world = createWorldFixture();
     try {
       seedEntries(world, world.lize, FULL_SPECS);
@@ -10658,22 +10665,22 @@ describe('Character lorebook in the reply request', () => {
       });
       assert.deepEqual(
         sectionTags(buildLoreMessages({ entries, card: filledCard, campaign: { id: CAMPAIGN_ID, premise: PREMISE_TEXT } })[0].content),
-        [null, TAGS.Campaign, TAGS.Identity, LORE_TAG, TAGS.Rules],
+        [null, TAGS.Campaign, TAGS.Rules, null, TAGS.Identity, LORE_TAG],
       );
       assert.deepEqual(
         sectionTags(buildLoreMessages({ entries, campaign: { id: CAMPAIGN_ID, premise: PREMISE_TEXT } })[0].content),
-        [null, TAGS.Campaign, LORE_TAG, TAGS.Rules],
+        [null, TAGS.Campaign, TAGS.Rules, null, LORE_TAG],
       );
       assert.deepEqual(
         sectionTags(buildLoreMessages({ entries })[0].content),
-        [null, LORE_TAG, TAGS.Rules],
+        [null, TAGS.Rules, null, LORE_TAG],
       );
     } finally {
       world.store.close();
     }
   });
 
-  it('adds the rule line once, right before the answer shape, and only with a section', () => {
+  it('adds the unconditional lorebook rule line once, right before the answer shape, keeping Zone 1 rules identical with or without entries', () => {
     const world = createWorldFixture();
     try {
       seedEntries(world, world.lize, FULL_SPECS);
@@ -10683,8 +10690,8 @@ describe('Character lorebook in the reply request', () => {
       assert.equal(withLines.filter((line) => line === LORE_RULE).length, 1);
 
       const plainLines = rulesLines(buildLoreMessages()[0].content);
-      assert.equal(plainLines.includes(LORE_RULE), false);
-      assert.deepEqual(withLines.filter((line) => line !== LORE_RULE), plainLines);
+      assert.equal(plainLines.includes(LORE_RULE), true);
+      assert.deepEqual(withLines, plainLines);
     } finally {
       world.store.close();
     }
@@ -10694,8 +10701,8 @@ describe('Character lorebook in the reply request', () => {
     const world = createWorldFixture();
     try {
       const plain = buildLoreMessages();
-      assert.equal(plain[0].content.includes(LORE_TAG), false);
-      assert.equal(plain[0].content.includes(LORE_RULE), false);
+      assert.equal(TagReader.read(plain[0].content, LORE_TAG).length, 0);
+      assert.equal(plain[0].content.includes(LORE_RULE), true);
       assert.deepEqual(buildLoreMessages({ entries: [] }), plain);
 
       world.store.createCardEntry(world.campaign.id, world.lize.id, { kind: EntryKind.Direction, text: LORE_TEXT.Direction });
@@ -14651,7 +14658,7 @@ describe('TurnEngine sequential turn pipeline, budgets, handoffs, styles, and fa
     function assertCarriesOverrule(world, callRecord, stage, line) {
       if (stage === RuleStage.Director) {
         assert.equal(
-          directorUserText(callRecord).includes(
+          callRecord.payload.messages[RUN_SUITE.SystemIndex].content.includes(
             `${world.campaign.premise}${Director.Settings.SectionSeparator}${Director.Settings.PlayerOverrulesHeader}${line}`,
           ),
           true,
@@ -20736,7 +20743,10 @@ describe('Narrator multi-turn history and dialogue prompts', () => {
     });
 
     assert.equal(calls.length, 1);
-    assert.deepEqual(calls[0].payload.messages, Narrator.buildMessages(narrationOptions));
+    assert.deepEqual(
+      calls[0].payload.messages,
+      Narrator.buildMessages(narrationOptions).map(({ role, content }) => ({ role, content })),
+    );
     NarratorMessageShape.assertAlternates(calls[0].payload.messages);
     assert.equal(calls[0].payload.messages.length, suite.FourMessages);
     assert.equal(streamedDeltas.join(''), result.narration);
@@ -21502,7 +21512,10 @@ describe('Solo book prose & Ensemble cast isolation', () => {
         stageCastNames: [longLizeName],
       });
       assert.equal(roomyCalls.length, suite.CallCountThree);
-      assert.deepEqual(roomyCalls[suite.ComposerIndex].payload.messages, expectedRoomyMessages);
+      assert.deepEqual(
+        roomyCalls[suite.ComposerIndex].payload.messages,
+        expectedRoomyMessages.map(({ role, content }) => ({ role, content })),
+      );
     } finally {
       budgetFixture.store.close();
     }
@@ -23963,8 +23976,9 @@ describe('Wave 3 Task 5: CharacterBrain native history, voice priming & clean st
     ModelMain: 'openai/gpt-4.1',
     Context128k: 128000,
     ReplyReserve: 3000,
-    RuleYesAnd: 'Play "yes, and" in character: accept what just happened and answer it as Lize would—even when Lize resists, challenges, or sets terms. How far the exchange moves is set by this turn\'s size in [Stage note]: only a turn of size scene has room for extra beats, counter-moves, or a fresh hook.',
-    RuleThirdPersonProse: 'continuous third-person past-tense book prose (for example, "Nine," she said, setting the brush down on the wet stone), unless <campaign_rules> ask for *asterisk* actions. The Turn size line of [Stage note] says how much this turn holds; it outranks every rule and campaign rule that asks for more, and a reply never runs past 2–3 full, expressive paragraphs (~210–320 words).',
+    RuleYesAnd: CharacterBrain.Settings.YesAndRule,
+    RuleThirdPersonProse: 'continuous third-person past-tense book prose (for example, "Nine," she said, setting the brush down on the wet stone), unless <campaign_rules> ask for *asterisk* actions.',
+    RuleCeilingDetailedSingle: 'The Turn size line of [Stage note] says how much this turn holds; it outranks every rule and campaign rule that asks for more, and a reply never runs past 2–3 full, expressive paragraphs (~210–320 words).',
     SizeLineCases: Object.freeze([
       Object.freeze({
         size: 'answer',
@@ -23982,9 +23996,9 @@ describe('Wave 3 Task 5: CharacterBrain native history, voice priming & clean st
     PreviousOffset: -2,
     UnknownSize: 'huge',
     RuleThoughtsBrief: 'Keep <thoughts> brief (1–2 punchy sentences of raw private intent, never a summary of your reply).',
-    RuleThoughtsShape: '<thoughts>1–2 short private sentences on what Lize feels and wants now</thoughts>',
-    RuleBoundaryWithPlayer: 'Write only Lize\'s own speech, actions, and private thoughts; leave Frost and every other character to their own turns.',
-    RuleBoundaryNoPlayer: 'Write only Lize\'s own speech, actions, and private thoughts; leave every other character to their own turns.',
+    RuleThoughtsShape: '<thoughts>1–2 short private sentences on what your character feels and wants now</thoughts>',
+    RuleBoundaryWithPlayer: 'Write only your character\'s own speech, actions, and private thoughts; leave Frost and every other character to their own turns.',
+    RuleBoundaryNoPlayer: CharacterBrain.Settings.DefaultBoundaryRule,
     DisallowedFinalUserTags: Object.freeze([
       '<this_turn>',
       '</this_turn>',
@@ -24358,6 +24372,7 @@ describe('Wave 3 Task 5: CharacterBrain native history, voice priming & clean st
 
       assert.equal(defaultSystem.includes(TASK5_SUITE.RuleYesAnd), true);
       assert.equal(defaultSystem.includes(TASK5_SUITE.RuleThirdPersonProse), true);
+      assert.equal(defaultSystem.includes(TASK5_SUITE.RuleCeilingDetailedSingle), true);
       assert.equal(defaultSystem.includes(TASK5_SUITE.RuleThoughtsBrief), true);
       assert.equal(defaultSystem.includes(TASK5_SUITE.RuleThoughtsShape), true);
       assert.equal(defaultSystem.includes(TASK5_SUITE.RuleBoundaryWithPlayer), true);
@@ -24771,8 +24786,7 @@ describe('RP #4 Task 2: secret premise isolation and CharacterBrain glossary', (
     };
 
     const withoutGlossarySystem = CharacterBrain.buildMessages(baseOptions)[SECRET_SUITE.SystemIndex].content;
-    assert.equal(withoutGlossarySystem.includes(CharacterBrain.Settings.CanonRuleWithoutGlossary), true);
-    assert.equal(withoutGlossarySystem.includes(CharacterBrain.Settings.CanonRuleWithGlossary), false);
+    assert.equal(withoutGlossarySystem.includes(CharacterBrain.Settings.CanonRule), true);
     assert.equal(
       TagReader.read(withoutGlossarySystem, CharacterBrain.Settings.Tag.Glossary).length,
       SECRET_SUITE.FirstIndex,
@@ -24782,8 +24796,7 @@ describe('RP #4 Task 2: secret premise isolation and CharacterBrain glossary', (
       ...baseOptions,
       glossaryText: SECRET_SUITE.GlossaryTextSample,
     })[SECRET_SUITE.SystemIndex].content;
-    assert.equal(withGlossarySystem.includes(CharacterBrain.Settings.CanonRuleWithGlossary), true);
-    assert.equal(withGlossarySystem.includes(CharacterBrain.Settings.CanonRuleWithoutGlossary), false);
+    assert.equal(withGlossarySystem.includes(CharacterBrain.Settings.CanonRule), true);
     const glossaryOpen = `<${CharacterBrain.Settings.Tag.Glossary}>`;
     const storyOpen = `<${CharacterBrain.Settings.Tag.StoryState}>`;
     const glossaryIndex = withGlossarySystem.indexOf(glossaryOpen);
@@ -24874,9 +24887,9 @@ describe('RP #4 Task 2: secret premise isolation and CharacterBrain glossary', (
       await engine.runTurn({ campaignId: campaign.id, text: SECRET_SUITE.TurnInput });
 
       assert.equal(calls.length, SECRET_SUITE.ThreeCalls);
-      const directorUser = calls[SECRET_SUITE.DirectorCallIndex].payload.messages[SECRET_SUITE.UserIndex].content;
-      assert.equal(directorUser.includes(Director.Settings.SecretPremiseHeading), true);
-      assert.equal(directorUser.includes(SECRET_SUITE.SecretPremiseWithKeyword), true);
+      const directorSystem = calls[SECRET_SUITE.DirectorCallIndex].payload.messages[SECRET_SUITE.SystemIndex].content;
+      assert.equal(directorSystem.includes(Director.Settings.SecretPremiseHeading), true);
+      assert.equal(directorSystem.includes(SECRET_SUITE.SecretPremiseWithKeyword), true);
 
       const narratorSystem = calls[SECRET_SUITE.NarratorCallIndex].payload.messages[SECRET_SUITE.SystemIndex].content;
       assert.equal(
@@ -24893,8 +24906,7 @@ describe('RP #4 Task 2: secret premise isolation and CharacterBrain glossary', (
       assert.equal(brainJoined.includes(SECRET_SUITE.UnmatchedDefinition), false);
 
       const brainSystem = brainMessages[SECRET_SUITE.SystemIndex].content;
-      assert.equal(brainSystem.includes(CharacterBrain.Settings.CanonRuleWithGlossary), true);
-      assert.equal(brainSystem.includes(CharacterBrain.Settings.CanonRuleWithoutGlossary), false);
+      assert.equal(brainSystem.includes(CharacterBrain.Settings.CanonRule), true);
       const glossaryBlock = TagReader.read(brainSystem, CharacterBrain.Settings.Tag.Glossary)[SECRET_SUITE.FirstIndex];
       assert.equal(glossaryBlock.body.includes(SECRET_SUITE.AlwaysDefinition), true);
       assert.equal(glossaryBlock.body.includes(SECRET_SUITE.WitnessedDefinition), true);
@@ -24949,21 +24961,21 @@ describe('RP #4 Task 2: secret premise isolation and CharacterBrain glossary', (
         ...baseDirectorOptions,
         campaign: { ...campaign, secretPremise: SECRET_SUITE.SecretPremise },
       });
-      const withSecretUser = calls[SECRET_SUITE.FirstIndex].payload.messages[SECRET_SUITE.UserIndex].content;
-      const premisePos = withSecretUser.indexOf(SECRET_SUITE.PremiseHeading);
-      const secretPos = withSecretUser.indexOf(Director.Settings.SecretPremiseHeading);
-      const overrulePos = withSecretUser.indexOf(Director.Settings.PlayerOverrulesHeader);
+      const withSecretSystem = calls[SECRET_SUITE.FirstIndex].payload.messages[SECRET_SUITE.SystemIndex].content;
+      const premisePos = withSecretSystem.indexOf(SECRET_SUITE.PremiseHeading);
+      const secretPos = withSecretSystem.indexOf(Director.Settings.SecretPremiseHeading);
+      const overrulePos = withSecretSystem.indexOf(Director.Settings.PlayerOverrulesHeader);
       assert.equal(secretPos > premisePos, true);
       assert.equal(overrulePos > secretPos, true);
-      assert.equal(withSecretUser.includes(SECRET_SUITE.SecretPremise), true);
+      assert.equal(withSecretSystem.includes(SECRET_SUITE.SecretPremise), true);
 
       for (const [blankIndex, blankSecret] of SECRET_SUITE.BlankValues.entries()) {
         await Director.planTurn({
           ...baseDirectorOptions,
           campaign: { ...campaign, secretPremise: blankSecret },
         });
-        const blankUser = calls[SECRET_SUITE.OneCount + blankIndex].payload.messages[SECRET_SUITE.UserIndex].content;
-        assert.equal(blankUser.includes(Director.Settings.SecretPremiseHeading), false);
+        const blankSystem = calls[SECRET_SUITE.OneCount + blankIndex].payload.messages[SECRET_SUITE.SystemIndex].content;
+        assert.equal(blankSystem.includes(Director.Settings.SecretPremiseHeading), false);
       }
     } finally {
       world.store.close();
@@ -25106,8 +25118,8 @@ const WAVE_4_PROSE_ENGINE_SUITE = Object.freeze({
   SlaverBeatName: 'Slaver',
   SlaverBeatFragment: '"Move," he barked',
   AwningFragment: 'Rain ticked off the iron awning.',
-  ThirdPersonSelfFragment: 'Keep Lize\'s own narration in third person while referring to Kael as "you".',
-  FallbackThirdPersonSelfFragment: 'Keep Lize\'s own narration in third person while referring to the player character as "you".',
+  ThirdPersonSelfFragment: 'Keep your character\'s own narration in third person while referring to Kael as "you".',
+  FallbackThirdPersonSelfFragment: 'Keep your character\'s own narration in third person while referring to the player character as "you".',
 });
 
 describe(WAVE_4_PROSE_ENGINE_SUITE.SuiteName, () => {
@@ -25537,8 +25549,10 @@ describe(WAVE_4_PROSE_ENGINE_SUITE.SuiteName, () => {
       );
       assert.equal(retryStage.includes(suite.ProseSampleUniqueToken), false);
       assert.equal(retryStage.includes(characterHeader), false);
-      const rules = readCharacterRuleLines(messages[suite.Zero].content);
-      assert.equal(rules[suite.One].includes(ProseGuidance.characterBrainRuleParagraphTarget(replyLength)), true);
+      const zone1Text = messages[suite.Zero].content.slice(suite.Zero, messages[suite.Zero].cacheBreakpoint);
+      const zone2Text = messages[suite.Zero].content.slice(messages[suite.Zero].cacheBreakpoint);
+      assert.equal(zone1Text.includes(ProseGuidance.characterBrainRuleParagraphTarget(replyLength)), false);
+      assert.equal(zone2Text.includes(ProseGuidance.characterBrainRuleParagraphTarget(replyLength)), true);
       assert.equal(
         messages[messages.length - suite.One].content.includes(
           ProseGuidance.characterBrainStageParagraphTarget(replyLength),
@@ -27672,9 +27686,18 @@ describe(REFUSAL_ROUTING_TASK3_SUITE.SuiteName, () => {
       onSpend: (spendDto) => store.recordSpend(spendDto),
       replyLog,
       fetchImpl: async (url, init) => {
-        const payload = JSON.parse(init.body);
+        const wirePayload = JSON.parse(init.body);
+        const payload = Array.isArray(wirePayload.messages)
+          ? {
+              ...wirePayload,
+              messages: wirePayload.messages.map((messageEntry) => ({
+                ...messageEntry,
+                content: OpenRouterClient.flattenMessageContent(messageEntry.content),
+              })),
+            }
+          : wirePayload;
         const callIndex = calls.length;
-        calls.push({ payload });
+        calls.push({ payload, wirePayload });
         const entry = queue.shift();
         if (entry === undefined) {
           throw new Error(`Unexpected OpenRouter call #${callIndex}.`);
@@ -28844,8 +28867,8 @@ const WRITER_SIZE_SUITE = Object.freeze({
   BeatPrefix: 'Turn size — beat: ',
   ScenePrefix: 'Turn size — scene: ',
   CastAnswerPrefix: 'Turn size — answer: give only Lize\'s ',
-  SystemPrefixLize: 'You are Lize ',
-  SystemPrefixViola: 'You are Viola ',
+  SystemPrefixLize: 'You are playing Lize.',
+  SystemPrefixViola: 'You are playing Viola.',
   HandOffNext: 'viola',
   AddressedText: 'Viola, what do you see?',
   GarrickCallText: 'Lord-Marshal Garrick Dorn, come in.',
@@ -29823,7 +29846,7 @@ describe(UNIFIED_SCENE_ROSTER_SUITE.SuiteName, () => {
           ],
         });
         for (const systemPrefix of speakerCase.unbriefedPrefixes) {
-          const castCall = calls.find((call) => call.payload.messages[size.Zero].content.startsWith(systemPrefix));
+          const castCall = calls.find((call) => call.payload.messages[size.Zero].content.includes(systemPrefix));
           assert.equal(lastStageLineOf(castCall).startsWith(size.BeatPrefix), true, systemPrefix);
         }
       } finally {
@@ -29859,7 +29882,7 @@ describe('Wave A Task A2: Single Length Owner, Perspective Split, <pacing> & Con
     ModelMini: 'openai/gpt-4.1-mini',
     EmptyText: '',
     PerspectiveRuleFragment: 'Build on what the Narrator and earlier speakers just established without re-inventorying the scene',
-    PerspectiveRule: 'Build on what the Narrator and earlier speakers just established without re-inventorying the scene—do not re-list the same object counts, aromas, or room descriptions from scratch. When earlier speakers this turn have already shown what happened, do not show it again; go straight to Taryn\'s own part. React directly through Taryn\'s own senses, physical impulse, perspective, and voice. The reader already knows how Taryn looks, dresses and sounds: mention a look or a garment only when it matters to this beat, and let the speaking style show in the words of the lines instead of describing the voice. Never repeat or summarize what the player just wrote.',
+    PerspectiveRule: CharacterBrain.Settings.ContinuityRule,
     PerspectiveStageFragment: 'without re-inventorying the room',
     FullGroupPacingTemplate: '<pacing>intimate_deep|focused_one|group_banter|full_group|narrator_only</pacing>',
     OptionalNarratorFragment: 'leave the text empty on pure cast-to-player dialogue or banter in an established room',
@@ -30625,7 +30648,7 @@ describe('Task B1: Current-scene CharacterBrain history, 3-turn thoughts anchor,
     const parsedMemory = TagReader.read(systemContent, CharacterBrain.Settings.Tag.WitnessedMemory);
     assert.equal(parsedMemory.length, suite.One);
     assert.equal(parsedMemory[suite.Zero].body.includes(suite.SummaryOneText), true);
-    assert.equal(systemContent.includes(CharacterBrain.Settings.CanonRuleWithoutGlossary), true);
+    assert.equal(systemContent.includes(CharacterBrain.Settings.CanonRule), true);
     const voiceReply = messages[suite.Two].content;
     assert.equal(voiceReply.startsWith(`<${CharacterBrain.Settings.Tag.Thoughts}>`), true);
     assert.equal(voiceReply.includes(`<${CharacterBrain.Settings.Tag.Reply}>${suite.VoiceExample}</${CharacterBrain.Settings.Tag.Reply}>`), true);
@@ -34392,7 +34415,7 @@ const RP41_TASK4_ENGINE_SUITE = Object.freeze({
   TestNarratorPublicOnly: 'omits hidden facets and hidden milestones from Narrator prompt while preserving public nodes and item/pact scoping',
   TestStorySliceIdsFlag: 'controls WorldState code emission via StorySlice includeWorldStateIds and rejects non-boolean values with TypeError',
   TestZeroPaddedAndOverlongRefs: 'normalizes zero-padded RF#/RM# codes before dedupe and drops overlong codes with invalid_code without throwing',
-  TestDirectorOocNudgeRelationships: 'includes absent cast and subject named in oocNudge during ensemble Go on... turn in Director <relationships>',
+  TestDirectorOocNudgeRelationships: 'excludes absent cast and subject named in oocNudge from Director <relationships> while still resolving an oocNudge-named Item and Pact',
   TestSharedFocusNormalization: 'collapses multi-line >300-char direction focus to single line capped at 300 chars across SceneRoster and CharacterBrain',
   TestFadedFacetOmittedFromMilestoneRef: 'omits linked faded facet code from milestone prompt line when formatForPrompt receives raw store row',
   Zero: 0,
@@ -34413,6 +34436,8 @@ const RP41_TASK4_ENGINE_SUITE = Object.freeze({
   CorveSubjectId: 'S99',
   TarynToCorveBond: 'Owes Corve an unpaid harbour debt.',
   OocNudgeTarynCorve: 'Have Taryn arrive at the door asking about Corve.',
+  TarynHarbourLedgerItem: 'Taryn Brass Harbour Ledger',
+  TarynCorvePactSummary: 'Split the Corve harbour anchorage fees.',
   FrostName: 'Frost',
   FrostSlug: 'frost',
   EmptyText: '',
@@ -34466,17 +34491,17 @@ const RP41_TASK4_ENGINE_SUITE = Object.freeze({
   TimeLabel: 'Evening',
   SituationText: 'Harvest wagons line the courtyard.',
   TestScopeSelection: 'keeps a relationship with an absent card or walk-on out of the narrowed selection and keeps today\'s rule with the option off',
-  TestScopeNobodyAbsentNamed: 'sends the Director no pair with an absent card nobody named while the writer and narrator keep their bonds',
-  TestScopeAliasNamed: 'sends the Director both pairs of an absent card named by alias in the player line',
-  TestScopePreviousReplyText: 'counts an absent card named in the previous reply text as in scope for the Director',
-  TestScopeDepartedSpeaker: 'counts the speaker of the previous reply as in scope after the card leaves the scene',
+  TestScopeNobodyAbsentNamed: 'sends Director, Mind, and Narrator only present pairs and omits absent cast pairs',
+  TestScopeAliasNamed: 'keeps absent cast pairs out of Director, Mind, and Narrator even when named by alias in the player line',
+  TestScopePreviousReplyText: 'keeps absent cast pairs out of Director even when named in the previous reply text',
+  TestScopeDepartedSpeaker: 'drops a departed previous-turn speaker from Director, Mind, and Narrator relationships on the next turn',
   TestScopeMergedWalkOnPresent: 'keeps a merged walk-on pair while the card it was merged into is present',
   TestScopeMergedWalkOnAbsent: 'drops a merged walk-on pair while the card it was merged into is absent and unnamed',
-  TestScopeBookOnlyEnd: 'keeps a pair whose other end is a book-only subject that naming cannot reach',
+  TestScopeBookOnlyEnd: 'drops an off-scene book-only subject relationship from Director, Mind, and Narrator under present-only scoping',
   TestScopeFlashbackMergedWalkOn: 'keeps a set-aside merged walk-on pair inside a flashback while its card is there',
-  TestScopeFlashbackWalkOnNamed: 'sends the Director a set-aside walk-on pair inside a flashback only when the walk-on is named',
-  TestScopeMergedOldName: 'puts the merged card in scope for the Director only when its walk-on old name is said',
-  TestScopeMergedWalkOnOrder: 'keeps every walk-on merged into the named card whichever one is named',
+  TestScopeFlashbackWalkOnNamed: 'keeps a set-aside unmerged walk-on pair out of Director, Mind, and Narrator inside a flashback even when named',
+  TestScopeMergedOldName: 'keeps an absent merged card out of Director, Mind, and Narrator even when its walk-on old name is said',
+  TestScopeMergedWalkOnOrder: 'keeps every walk-on merged into a present card regardless of roster order',
   SecondWalkOnName: 'Grey Stranger',
   SecondWalkOnHandle: 'grey-stranger',
   BondSecondWalkOnFrost: 'Owes Frost for the night at the ferry.',
@@ -34486,6 +34511,8 @@ const RP41_TASK4_ENGINE_SUITE = Object.freeze({
   RosterPromptLead: 'I ask Lysandra where the ',
   RosterPromptTail: ' went.',
   Three: 3,
+  Four: 4,
+  Five: 5,
   TarynAlias: 'Netwarden',
   BrannName: 'Brann',
   BrannSlug: 'brann',
@@ -34633,19 +34660,29 @@ function scopePairLine(fromName, toName) {
 
 /**
  * @param {string} directorSystem
+ * @param {ReadonlyArray<{payload: object}>} [otherCalls]
  * @returns {void}
  * @throws {Error}
  */
-function assertOnlyTarynAbsentPairs(directorSystem) {
+function assertOnlyPresentLysandraFrostPair(directorSystem, otherCalls = []) {
   const suite = RP41_TASK4_ENGINE_SUITE;
-  assert.equal(directorSystem.includes(scopePairLine(suite.LysandraName, suite.TarynName)), true);
-  assert.equal(directorSystem.includes(scopePairLine(suite.TarynName, suite.LysandraName)), true);
-  assert.equal(directorSystem.includes(suite.BondLysandraTaryn), true);
-  assert.equal(directorSystem.includes(suite.BondTarynLysandra), true);
-  assert.equal(directorSystem.includes(scopePairLine(suite.LysandraName, suite.BrannName)), false);
-  assert.equal(directorSystem.includes(scopePairLine(suite.BrannName, suite.LysandraName)), false);
-  assert.equal(directorSystem.includes(suite.BondLysandraBrann), false);
-  assert.equal(directorSystem.includes(suite.BondBrannLysandra), false);
+  assert.equal(directorSystem.includes(scopePairLine(suite.LysandraName, suite.FrostName)), true);
+  assert.equal(directorSystem.includes(suite.LysandraBond), true);
+  for (const absentBond of [
+    suite.BondLysandraTaryn,
+    suite.BondTarynLysandra,
+    suite.BondLysandraBrann,
+    suite.BondBrannLysandra,
+  ]) {
+    assert.equal(directorSystem.includes(absentBond), false);
+    for (const otherCall of otherCalls) {
+      assert.equal(JSON.stringify(otherCall.payload.messages).includes(absentBond), false);
+    }
+  }
+  for (const absentName of [suite.TarynName, suite.BrannName]) {
+    assert.equal(directorSystem.includes(scopePairLine(suite.LysandraName, absentName)), false);
+    assert.equal(directorSystem.includes(scopePairLine(absentName, suite.LysandraName)), false);
+  }
 }
 
 /**
@@ -34766,12 +34803,14 @@ describe(RP41_TASK4_ENGINE_SUITE.SuiteTitle, () => {
       await engine.runTurn({ campaignId: campaign.id, text: suite.SecondPrompt });
       await engine.runTurn({ campaignId: campaign.id, text: suite.WalkOnPrompt });
 
-      const unnamedSystem = calls[suite.Zero].payload.messages[suite.Zero].content;
-      assert.equal(unnamedSystem.includes(scopePairLine(suite.WalkOnName, suite.FrostName)), false);
-      assert.equal(unnamedSystem.includes(suite.BondWalkOnFrost), false);
-      const namedSystem = calls[suite.Three].payload.messages[suite.Zero].content;
-      assert.equal(namedSystem.includes(scopePairLine(suite.WalkOnName, suite.FrostName)), true);
-      assert.equal(namedSystem.includes(suite.BondWalkOnFrost), true);
+      for (const callIndex of [suite.Zero, suite.Three]) {
+        const directorSystem = calls[callIndex].payload.messages[suite.Zero].content;
+        assert.equal(directorSystem.includes(scopePairLine(suite.WalkOnName, suite.FrostName)), false);
+        assert.equal(directorSystem.includes(suite.BondWalkOnFrost), false);
+      }
+      for (const callIndex of [suite.One, suite.Two, suite.Four, suite.Five]) {
+        assert.equal(JSON.stringify(calls[callIndex].payload.messages).includes(suite.BondWalkOnFrost), false);
+      }
     } finally {
       fixture.store.close();
     }
@@ -34789,7 +34828,7 @@ describe(RP41_TASK4_ENGINE_SUITE.SuiteTitle, () => {
       await engine.runTurn({ campaignId: campaign.id, text: suite.WalkOnPrompt });
 
       const directorSystem = calls[suite.Zero].payload.messages[suite.Zero].content;
-      assertOnlyTarynAbsentPairs(directorSystem);
+      assertOnlyPresentLysandraFrostPair(directorSystem, [calls[suite.One], calls[suite.Two]]);
       assert.equal(directorSystem.includes(scopePairLine(suite.TarynName, suite.BrannName)), false);
       assert.equal(directorSystem.includes(suite.BondTarynBrann), false);
       for (const callIndex of [suite.One, suite.Two]) {
@@ -34807,7 +34846,7 @@ describe(RP41_TASK4_ENGINE_SUITE.SuiteTitle, () => {
       const { store, campaign, frost } = fixture;
       const lysandra = createScopeCard(store, campaign.id, suite.LysandraName, suite.LysandraSlug);
       const taryn = createScopeCard(store, campaign.id, suite.TarynName, suite.TarynSlug);
-      setScopePresence(store, campaign.id, [frost.id, lysandra.id]);
+      setScopePresence(store, campaign.id, [frost.id, lysandra.id, taryn.id]);
       const firstWalkOn = createMergedWalkOn(store, campaign.id, suite.WalkOnHandle, suite.WalkOnName, taryn.id);
       const secondWalkOn = createMergedWalkOn(
         store,
@@ -34953,27 +34992,11 @@ describe(RP41_TASK4_ENGINE_SUITE.SuiteTitle, () => {
       await engine.runTurn({ campaignId: campaign.id, text: suite.PlayerPrompt });
 
       const directorSystem = calls[suite.Zero].payload.messages[suite.Zero].content;
-      assert.equal(directorSystem.includes(scopePairLine(suite.LysandraName, suite.FrostName)), true);
-      assert.equal(directorSystem.includes(suite.LysandraBond), true);
-      for (const absentName of [suite.TarynName, suite.BrannName]) {
-        assert.equal(directorSystem.includes(scopePairLine(suite.LysandraName, absentName)), false);
-        assert.equal(directorSystem.includes(scopePairLine(absentName, suite.LysandraName)), false);
-      }
-
-      const writerRequest = JSON.stringify(calls[suite.Two].payload.messages);
-      assert.equal(writerRequest.includes(suite.BondLysandraTaryn), true);
-      assert.equal(writerRequest.includes(suite.BondLysandraBrann), true);
-
       const narratorRequest = JSON.stringify(calls[suite.One].payload.messages);
-      for (const bond of [
-        suite.LysandraBond,
-        suite.BondLysandraTaryn,
-        suite.BondTarynLysandra,
-        suite.BondLysandraBrann,
-        suite.BondBrannLysandra,
-      ]) {
-        assert.equal(narratorRequest.includes(bond), true);
-      }
+      const writerRequest = JSON.stringify(calls[suite.Two].payload.messages);
+      assertOnlyPresentLysandraFrostPair(directorSystem, [calls[suite.One], calls[suite.Two]]);
+      assert.equal(narratorRequest.includes(suite.LysandraBond), true);
+      assert.equal(writerRequest.includes(suite.LysandraBond), true);
     } finally {
       fixture.store.close();
     }
@@ -34988,7 +35011,10 @@ describe(RP41_TASK4_ENGINE_SUITE.SuiteTitle, () => {
 
       await engine.runTurn({ campaignId: campaign.id, text: suite.AliasPrompt });
 
-      assertOnlyTarynAbsentPairs(calls[suite.Zero].payload.messages[suite.Zero].content);
+      assertOnlyPresentLysandraFrostPair(
+        calls[suite.Zero].payload.messages[suite.Zero].content,
+        [calls[suite.One], calls[suite.Two]],
+      );
     } finally {
       fixture.store.close();
     }
@@ -35007,7 +35033,10 @@ describe(RP41_TASK4_ENGINE_SUITE.SuiteTitle, () => {
       await engine.runTurn({ campaignId: campaign.id, text: suite.PlayerPrompt });
       await engine.runTurn({ campaignId: campaign.id, text: suite.SecondPrompt });
 
-      assertOnlyTarynAbsentPairs(calls[suite.Three].payload.messages[suite.Zero].content);
+      assertOnlyPresentLysandraFrostPair(
+        calls[suite.Three].payload.messages[suite.Zero].content,
+        [calls[suite.Four], calls[suite.Five]],
+      );
     } finally {
       fixture.store.close();
     }
@@ -35029,7 +35058,10 @@ describe(RP41_TASK4_ENGINE_SUITE.SuiteTitle, () => {
       setScopePresence(store, campaign.id, [frost.id, lysandra.id]);
       await engine.runTurn({ campaignId: campaign.id, text: suite.SecondPrompt });
 
-      assertOnlyTarynAbsentPairs(calls[suite.Three].payload.messages[suite.Zero].content);
+      assertOnlyPresentLysandraFrostPair(
+        calls[suite.Three].payload.messages[suite.Zero].content,
+        [calls[suite.Four], calls[suite.Five]],
+      );
     } finally {
       fixture.store.close();
     }
@@ -35068,8 +35100,11 @@ describe(RP41_TASK4_ENGINE_SUITE.SuiteTitle, () => {
       await engine.runTurn({ campaignId: campaign.id, text: suite.SecondPrompt });
 
       const directorSystem = calls[suite.Zero].payload.messages[suite.Zero].content;
-      assert.equal(directorSystem.includes(scopePairLine(suite.FrostName, suite.WifeName)), true);
-      assert.equal(directorSystem.includes(suite.BondFrostWife), true);
+      assert.equal(directorSystem.includes(scopePairLine(suite.FrostName, suite.WifeName)), false);
+      assert.equal(directorSystem.includes(suite.BondFrostWife), false);
+      for (const callIndex of [suite.One, suite.Two]) {
+        assert.equal(JSON.stringify(calls[callIndex].payload.messages).includes(suite.BondFrostWife), false);
+      }
     } finally {
       fixture.store.close();
     }
@@ -35726,6 +35761,23 @@ describe(RP41_TASK4_ENGINE_SUITE.SuiteTitle, () => {
         bond: suite.TarynToCorveBond,
         visibility: WorldStateVisibility.Public,
       });
+      store.worldState.createItem(campaign.id, {
+        name: suite.TarynHarbourLedgerItem,
+        holderKind: ItemHolderKind.Character,
+        holderRef: taryn.id,
+        holderLabel: suite.TarynName,
+        visibility: WorldStateVisibility.Public,
+      });
+      store.worldState.createPact(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: taryn.id,
+        fromLabel: suite.TarynName,
+        toKind: EntityRefKind.Subject,
+        toRef: suite.CorveSubjectId,
+        toLabel: suite.CorveName,
+        summary: suite.TarynCorvePactSummary,
+        visibility: WorldStateVisibility.Public,
+      });
 
       const directorReply = buildTaggedDirectorPlan({
         presentSlugs: [suite.FrostSlug, suite.LysandraSlug],
@@ -35757,9 +35809,19 @@ describe(RP41_TASK4_ENGINE_SUITE.SuiteTitle, () => {
       });
 
       const directorSystem = calls[suite.Zero].payload.messages[suite.Zero].content;
-      assert.equal(directorSystem.includes(suite.OpenRelationshipsTag), true);
-      assert.equal(directorSystem.includes(`${suite.TarynName}${WorldStateSlice.Settings.RelationArrow}${suite.CorveName}`), true);
-      assert.equal(directorSystem.includes(suite.TarynToCorveBond), true);
+      assert.equal(directorSystem.includes(`${suite.OpenRelationshipsTag}${suite.Newline}`), false);
+      assert.equal(directorSystem.includes(`${suite.TarynName}${WorldStateSlice.Settings.RelationArrow}${suite.CorveName}`), false);
+      assert.equal(directorSystem.includes(suite.TarynToCorveBond), false);
+
+      const narratorRequest = JSON.stringify(calls[suite.One].payload.messages);
+      assert.equal(narratorRequest.includes(suite.TarynToCorveBond), false);
+      assert.equal(narratorRequest.includes(suite.TarynHarbourLedgerItem), true);
+      assert.equal(narratorRequest.includes(suite.TarynCorvePactSummary), true);
+
+      const writerRequest = JSON.stringify(calls[suite.Two].payload.messages);
+      assert.equal(writerRequest.includes(suite.TarynToCorveBond), false);
+      assert.equal(writerRequest.includes(suite.TarynHarbourLedgerItem), true);
+      assert.equal(writerRequest.includes(suite.TarynCorvePactSummary), true);
     } finally {
       fixture.store.close();
     }
@@ -37612,14 +37674,13 @@ describe('World direction and custom content guidance across ToneBlock, Ensemble
     });
 
     const withSecretSystem = capturedCalls[wdSuite.Zero].messages[wdSuite.Zero].content;
-    const withSecretUser = capturedCalls[wdSuite.Zero].messages[wdSuite.One].content;
     assert.equal(withSecretSystem.includes(Director.Settings.WorldDirectionRule), true);
     assert.equal(withSecretSystem.includes(ContentGuidance.Settings.ExplicitNsfwDirectorFramingLine), true);
     assert.equal(withSecretSystem.includes(wdSuite.CustomDirectorGuidance), true);
-    assert.equal(withSecretUser.includes(wdSuite.ExpectedWorldDirHeader), true);
-    const secretIdx = withSecretUser.indexOf(wdSuite.SecretPremiseHeaderPrefix);
-    const worldDirIdx = withSecretUser.indexOf(wdSuite.WorldDirHeaderPrefix);
-    const overruleIdx = withSecretUser.indexOf(wdSuite.PlayerOverrulesHeaderPrefix);
+    assert.equal(withSecretSystem.includes(wdSuite.ExpectedWorldDirHeader), true);
+    const secretIdx = withSecretSystem.indexOf(wdSuite.SecretPremiseHeaderPrefix);
+    const worldDirIdx = withSecretSystem.indexOf(wdSuite.WorldDirHeaderPrefix);
+    const overruleIdx = withSecretSystem.indexOf(wdSuite.PlayerOverrulesHeaderPrefix);
     assert.equal(secretIdx >= wdSuite.Zero && secretIdx < worldDirIdx && worldDirIdx < overruleIdx, true);
 
     await Director.planTurn({
@@ -37642,10 +37703,10 @@ describe('World direction and custom content guidance across ToneBlock, Ensemble
       client: stubClient,
     });
 
-    const noSecretUser = capturedCalls[wdSuite.One].messages[wdSuite.One].content;
-    const premiseIdx = noSecretUser.indexOf(wdSuite.PremiseHeaderPrefix);
-    const noSecretWorldDirIdx = noSecretUser.indexOf(wdSuite.WorldDirHeaderPrefix);
-    const noSecretOverruleIdx = noSecretUser.indexOf(wdSuite.PlayerOverrulesHeaderPrefix);
+    const noSecretSystem = capturedCalls[wdSuite.One].messages[wdSuite.Zero].content;
+    const premiseIdx = noSecretSystem.indexOf(wdSuite.PremiseHeaderPrefix);
+    const noSecretWorldDirIdx = noSecretSystem.indexOf(wdSuite.WorldDirHeaderPrefix);
+    const noSecretOverruleIdx = noSecretSystem.indexOf(wdSuite.PlayerOverrulesHeaderPrefix);
     assert.equal(premiseIdx >= wdSuite.Zero && premiseIdx < noSecretWorldDirIdx && noSecretWorldDirIdx < noSecretOverruleIdx, true);
 
     await Director.planTurn({
@@ -37664,8 +37725,8 @@ describe('World direction and custom content guidance across ToneBlock, Ensemble
       model: wdSuite.DirectorModel,
       client: stubClient,
     });
-    const blankUser = capturedCalls[wdSuite.One + wdSuite.One].messages[wdSuite.One].content;
-    assert.equal(blankUser.includes(wdSuite.WorldDirHeaderPrefix), false);
+    const blankSystem = capturedCalls[wdSuite.One + wdSuite.One].messages[wdSuite.Zero].content;
+    assert.equal(blankSystem.includes(wdSuite.WorldDirHeaderPrefix), false);
 
     await assert.rejects(
       () => Director.planTurn({
@@ -38563,10 +38624,9 @@ describe('RP #43 Task 2: Prose Dials, 8-Style Profiles, Recency proseSample, Dir
       });
 
       const systemPrompt = calls[suite.Zero].payload.messages[suite.Zero].content;
-      const userPrompt = calls[suite.Zero].payload.messages[suite.One].content;
       assert.equal(systemPrompt.includes(Director.Settings.SessionFocusRule), true);
-      const worldDirIndex = userPrompt.indexOf(`${Director.Settings.WorldDirectionHeader}${suite.WorldDirection}`);
-      const sessionFocusIndex = userPrompt.indexOf(`${Director.Settings.SessionFocusHeader}${suite.SessionFocus}`);
+      const worldDirIndex = systemPrompt.indexOf(`${Director.Settings.WorldDirectionHeader}${suite.WorldDirection}`);
+      const sessionFocusIndex = systemPrompt.indexOf(`${Director.Settings.SessionFocusHeader}${suite.SessionFocus}`);
       assert.equal(worldDirIndex >= suite.Zero, true);
       assert.equal(sessionFocusIndex > worldDirIndex, true);
 
@@ -38584,8 +38644,8 @@ describe('RP #43 Task 2: Prose Dials, 8-Style Profiles, Recency proseSample, Dir
         model: suite.ModelId,
         client,
       });
-      const blankUserPrompt = calls[suite.One].payload.messages[suite.One].content;
-      assert.equal(blankUserPrompt.includes(Director.Settings.SessionFocusHeader), false);
+      const blankSystemPrompt = calls[suite.One].payload.messages[suite.Zero].content;
+      assert.equal(blankSystemPrompt.includes(Director.Settings.SessionFocusHeader), false);
 
       await assert.rejects(
         () => Director.planTurn({
@@ -38728,6 +38788,1214 @@ describe('RP #43 Task 2: Prose Dials, 8-Style Profiles, Recency proseSample, Dir
       } finally {
         retryFixture.store.close();
       }
+    }
+  });
+});
+
+const RP44_TASK1_ENGINE_SUITE = Object.freeze({
+  SuiteTitle: 'RP #44 Task 1: Present-Only Relationships, Per-Pair Facet Cap & Flashback Merged Walk-Ons',
+  TestEldoriaTurn228Fixture: 'scopes Director, Narrator, and Mind to present pairs with pinned+4 facet cap, blocks homonym walk-on leakage, preserves pre-spawn NPC subject-slug pairs, and resolves capped RF# refs',
+  TestFlashbackAndRegenerateMergedWalkOn: 'preserves merged walk-on pairs in Director, Narrator, and Mind during a flashback turn and across regenerateBeat for Narrator and Mind',
+  TestArchivedCastHomonymAndScribeKindFilter: 'blocks archived Cast homonym and characterOwnedSubjectIds leakage, matches active NPC handle to Scribe character subjects, and excludes place subjects across runTurn and regenerateBeat',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  Five: 5,
+  SeraphinaName: 'Seraphina',
+  SeraphinaSlug: 'seraphina',
+  MiraName: 'Mira',
+  MiraSlug: 'mira',
+  VesperName: 'Vesper',
+  VesperSlug: 'vesper',
+  NyxName: 'Nyx',
+  NyxSlug: 'nyx',
+  CroweName: 'Crowe',
+  CroweSlug: 'crowe',
+  CroweSubjectId: 'subj-crowe-cast',
+  VaneHandle: 'sub-factor-vane',
+  VaneName: 'Sub-Factor Vane',
+  DepartedHandle: 'dock-runner',
+  DepartedName: 'Dock Runner',
+  HomonymHandle: 'crowe-porter',
+  WifeSubjectRef: 'his-wife',
+  WifeName: 'His Wife',
+  SiphonSubjectRef: 'brass-siphon-rig',
+  SiphonName: 'Brass Siphon-Rig',
+  BondSeraphinaFrost: 'Sworn shield-partner across the Eldoria campaign.',
+  BondFrostVaneSubject: 'Tracked Sub-Factor Vane ledger trails before reaching the locks.',
+  BondSeraphinaCrowe: 'Distrusts absent Crowe over the old charter.',
+  BondFrostCroweSubject: 'Remembers absent Crowe scribe-keyed debt.',
+  BondFrostCroweSlug: 'Remembers absent Crowe slug-keyed wager.',
+  BondFrostDeparted: 'Paid departed Dock Runner for river tidings.',
+  BondFrostWife: 'Keeps a sealed locket for his absent wife.',
+  BondVaneSiphon: 'Protects the off-scene brass siphon-rig schematics.',
+  PinnedFacetOne: 'Pinned faint oath sworn beside the ash brazier.',
+  PinnedFacetTwo: 'Pinned faint vow to guard the east arch.',
+  DeepFacetOne: 'Deep trust forged at the sluice gate.',
+  DeepFacetTwo: 'Deep admiration for Frost tactical calm.',
+  DeepFacetThree: 'Deep protective instinct during ambush.',
+  SteadyFacetKeep: 'Steady reliance on Frost watch rotation.',
+  DroppedFaintOne: 'Dropped faint irritation over muddy lantern glass.',
+  DroppedFaintTwo: 'Dropped faint annoyance about cold porridge.',
+  DroppedFaintThree: 'Dropped faint complaint over loose saddle straps.',
+  DroppedFaintFour: 'Dropped faint grumble about squeaky boots.',
+  SeraphinaGoal: 'Steady the watch line while referencing the old lantern complaint.',
+  SeraphinaThoughts: 'Every detail counts at the locks.',
+  SeraphinaReply: 'Hold the gate, Frost—and wipe that lantern glass before nightfall.',
+  NarratorDirective: 'Brief canal mist along the stonework.',
+  NarratorText: 'Cold mist curled off the canal locks beneath the brass lanterns.',
+  EldoriaTurnPrompt: 'Frost checks with Seraphina, Sub-Factor Vane, and the porter Crowe while asking about absent Crowe and Dock Runner.',
+  LysandraName: 'Lysandra',
+  LysandraSlug: 'lysandra',
+  TarynName: 'Taryn',
+  TarynSlug: 'taryn',
+  DockHandHandle: 'dock-hand',
+  DockHandName: 'Dock Hand',
+  BondDockHandFrost: 'Merged walk-on owes Frost for hauling the soaked nets.',
+  BondLysandraDockHand: 'Lysandra remembers Dock Hand from the winter wharf.',
+  FlashbackEra: 'Three winters earlier',
+  FlashbackLocation: 'Old Wharf',
+  FlashbackPrompt: 'Frost glances at Lysandra across the wharf.',
+  LysandraGoal: 'Answer Frost quietly about the wharf nets.',
+  LysandraThoughts: 'Taryn still carries that old wharf habit.',
+  LysandraReply: 'The nets are stowed dry, Frost.',
+  LysandraRegenReply: 'Taryn stacked the nets beneath the eaves, Frost.',
+  NarratorRegenText: 'Salt spray misted the timber pilings while Frost waited.',
+  ArchivedCroweAkaHandle: 'Crowe Porter',
+  ArchivedCroweItemName: 'Archived Crowe Signet',
+  CanalPilotHandle: 'canal-pilot',
+  CanalPilotName: 'Pilot',
+  CanalPilotScribeId: 'S77',
+  CanalPilotScribeName: 'Canal Pilot',
+  RookHandle: 'the-rook',
+  RookName: 'The Rook',
+  RookPlaceScribeId: 'S88',
+  BondLysandraFrost: 'Steady field partner during the dock inspection.',
+  BondFrostCanalPilotScribe: 'Trusted canal pilot from the Scribe ledger.',
+  BondFrostRookPlace: 'Remembers an ambush at The Rook tavern.',
+  ArchivedTurnPrompt: 'Frost checks with Lysandra, Pilot, The Rook, and porter Crowe while mentioning Crowe.',
+});
+
+describe(RP44_TASK1_ENGINE_SUITE.SuiteTitle, () => {
+  it(RP44_TASK1_ENGINE_SUITE.TestEldoriaTurn228Fixture, async () => {
+    const suite = RP44_TASK1_ENGINE_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost } = fixture;
+      const seraphina = createScopeCard(store, campaign.id, suite.SeraphinaName, suite.SeraphinaSlug);
+      const mira = createScopeCard(store, campaign.id, suite.MiraName, suite.MiraSlug);
+      const vesper = createScopeCard(store, campaign.id, suite.VesperName, suite.VesperSlug);
+      const nyx = createScopeCard(store, campaign.id, suite.NyxName, suite.NyxSlug);
+      const crowe = store.createCharacter(campaign.id, {
+        name: suite.CroweName,
+        slug: suite.CroweSlug,
+        tier: CharacterTier.Main,
+        scribeSubjectId: suite.CroweSubjectId,
+        card: CharacterCard.empty(),
+      });
+
+      setScopePresence(store, campaign.id, [frost.id, seraphina.id, mira.id, vesper.id, nyx.id]);
+
+      const scribeService = new ScribeService({ store });
+      const loadedScribe = scribeService.loadState(campaign.id);
+      ScribeLogCore.syncCharacterSubject(loadedScribe.log, loadedScribe.state, {
+        subjectId: suite.CroweSubjectId,
+        name: suite.CroweName,
+        aliases: [],
+        kind: ScribeCategory.SubjectKinds.Character,
+      });
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(loadedScribe.log),
+        lastTurnSeq: suite.Zero,
+        dirty: false,
+      });
+
+      store.createEncounterNpc(campaign.id, { handle: suite.VaneHandle, name: suite.VaneName });
+      store.createEncounterNpc(campaign.id, { handle: suite.HomonymHandle, name: suite.CroweName });
+      const departedNpc = store.createEncounterNpc(campaign.id, {
+        handle: suite.DepartedHandle,
+        name: suite.DepartedName,
+      });
+      store.replaceEncounterNpcs(
+        campaign.id,
+        store.listAllEncounterNpcs(campaign.id).map((npc) => (
+          npc.id === departedNpc.id
+            ? { ...npc, presence: EncounterNpcPresence.Departed, active: false, leftTurnSeq: suite.One }
+            : npc
+        )),
+      );
+
+      const seraphinaToFrost = upsertScopePair(
+        store,
+        campaign.id,
+        scopeCardEnd(seraphina),
+        scopeCardEnd(frost),
+        suite.BondSeraphinaFrost,
+      );
+      const droppedFacet = store.worldState.createFacet(campaign.id, seraphinaToFrost.id, {
+        kind: RelationshipFacetKind.Resents,
+        strength: RelationshipFacetStrength.Faint,
+        text: suite.DroppedFaintOne,
+        visibility: WorldStateVisibility.Public,
+        pinned: false,
+      });
+      for (const droppedText of [suite.DroppedFaintTwo, suite.DroppedFaintThree, suite.DroppedFaintFour]) {
+        store.worldState.createFacet(campaign.id, seraphinaToFrost.id, {
+          kind: RelationshipFacetKind.Resents,
+          strength: RelationshipFacetStrength.Faint,
+          text: droppedText,
+          visibility: WorldStateVisibility.Public,
+          pinned: false,
+        });
+      }
+      for (const pinnedText of [suite.PinnedFacetOne, suite.PinnedFacetTwo]) {
+        store.worldState.createFacet(campaign.id, seraphinaToFrost.id, {
+          kind: RelationshipFacetKind.Trusts,
+          strength: RelationshipFacetStrength.Faint,
+          text: pinnedText,
+          visibility: WorldStateVisibility.Public,
+          pinned: true,
+        });
+      }
+      store.worldState.createFacet(campaign.id, seraphinaToFrost.id, {
+        kind: RelationshipFacetKind.Trusts,
+        strength: RelationshipFacetStrength.Steady,
+        text: suite.SteadyFacetKeep,
+        visibility: WorldStateVisibility.Public,
+        pinned: false,
+      });
+      for (const deepText of [suite.DeepFacetOne, suite.DeepFacetTwo, suite.DeepFacetThree]) {
+        store.worldState.createFacet(campaign.id, seraphinaToFrost.id, {
+          kind: RelationshipFacetKind.Protects,
+          strength: RelationshipFacetStrength.Deep,
+          text: deepText,
+          visibility: WorldStateVisibility.Public,
+          pinned: false,
+        });
+      }
+
+      upsertScopePair(
+        store,
+        campaign.id,
+        scopeCardEnd(frost),
+        { kind: EntityRefKind.Subject, ref: suite.VaneHandle, label: suite.VaneName },
+        suite.BondFrostVaneSubject,
+      );
+      upsertScopePair(
+        store,
+        campaign.id,
+        scopeCardEnd(seraphina),
+        scopeCardEnd(crowe),
+        suite.BondSeraphinaCrowe,
+      );
+      upsertScopePair(
+        store,
+        campaign.id,
+        scopeCardEnd(frost),
+        { kind: EntityRefKind.Subject, ref: suite.CroweSubjectId, label: suite.CroweName },
+        suite.BondFrostCroweSubject,
+      );
+      upsertScopePair(
+        store,
+        campaign.id,
+        scopeCardEnd(frost),
+        { kind: EntityRefKind.Subject, ref: suite.CroweSlug, label: suite.CroweName },
+        suite.BondFrostCroweSlug,
+      );
+      upsertScopePair(
+        store,
+        campaign.id,
+        scopeCardEnd(frost),
+        { kind: EntityRefKind.Npc, ref: suite.DepartedHandle, label: suite.DepartedName },
+        suite.BondFrostDeparted,
+      );
+      upsertScopePair(
+        store,
+        campaign.id,
+        scopeCardEnd(frost),
+        { kind: EntityRefKind.Subject, ref: suite.WifeSubjectRef, label: suite.WifeName },
+        suite.BondFrostWife,
+      );
+      upsertScopePair(
+        store,
+        campaign.id,
+        { kind: EntityRefKind.Npc, ref: suite.VaneHandle, label: suite.VaneName },
+        { kind: EntityRefKind.Subject, ref: suite.SiphonSubjectRef, label: suite.SiphonName },
+        suite.BondVaneSiphon,
+      );
+
+      const directionAttrs = [
+        `${Director.Settings.Attr.To}="${suite.SeraphinaSlug}"`,
+        `${Director.Settings.Attr.Reacting}="${Director.Settings.ReactingPlayer}"`,
+        `${Director.Settings.Attr.Refs}="${droppedFacet.code}"`,
+      ].join(Director.Settings.Space);
+      const directorPlan = [
+        `<${Director.Settings.Tag.Scene} ${Director.Settings.Attr.Changed}="${Director.Settings.Bool.No}">${campaign.sceneState.location} | day ${campaign.sceneState.day} | ${campaign.sceneState.timeLabel} | ${campaign.sceneState.sceneType}</${Director.Settings.Tag.Scene}>`,
+        `<${Director.Settings.Tag.Situation}>${suite.NarratorDirective}</${Director.Settings.Tag.Situation}>`,
+        `<${Director.Settings.Tag.Input}>${Director.Settings.InputKind.PlayerTag}</${Director.Settings.Tag.Input}>`,
+        `<${Director.Settings.Tag.Encounter} ${Director.Settings.Attr.Accepted}="${Director.Settings.Bool.No}"></${Director.Settings.Tag.Encounter}>`,
+        `<${Director.Settings.Tag.Pacing}>${Director.Settings.Pacing.FocusedOne}</${Director.Settings.Tag.Pacing}>`,
+        `<${Director.Settings.Tag.Narrator}>${suite.NarratorDirective}</${Director.Settings.Tag.Narrator}>`,
+        `<${Director.Settings.Tag.Direction} ${directionAttrs}>${suite.SeraphinaGoal}</${Director.Settings.Tag.Direction}>`,
+        `<${Director.Settings.Tag.Style}>${SceneStyle.None}</${Director.Settings.Tag.Style}>`,
+      ].join(Director.Settings.LineSeparator);
+      const { client, calls } = createScriptedClient(
+        [
+          { text: directorPlan },
+          buildNarratorStreamEntry(suite.NarratorText),
+          buildBrainStreamEntry({ thoughts: suite.SeraphinaThoughts, reply: suite.SeraphinaReply }),
+        ],
+        { store },
+      );
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService,
+        pedantService: null,
+        modelCatalog: createContextCatalog(),
+      });
+
+      await engine.runTurn({ campaignId: campaign.id, text: suite.EldoriaTurnPrompt });
+
+      const directorSystem = calls[suite.Zero].payload.messages[suite.Zero].content;
+      const narratorSystem = calls[suite.One].payload.messages[suite.Zero].content;
+      const mindSystem = calls[suite.Two].payload.messages[suite.Zero].content;
+      const mindFinalUser = NarratorMessageShape.finalUserContent(calls[suite.Two].payload.messages);
+
+      for (const stagePrompt of [directorSystem, narratorSystem, mindSystem]) {
+        assert.equal(stagePrompt.includes(suite.BondSeraphinaFrost), true);
+        assert.equal(stagePrompt.includes(suite.BondFrostVaneSubject), true);
+        assert.equal(stagePrompt.includes(suite.PinnedFacetOne), true);
+        assert.equal(stagePrompt.includes(suite.PinnedFacetTwo), true);
+        assert.equal(stagePrompt.includes(suite.DeepFacetOne), true);
+        assert.equal(stagePrompt.includes(suite.DeepFacetTwo), true);
+        assert.equal(stagePrompt.includes(suite.DeepFacetThree), true);
+        assert.equal(stagePrompt.includes(suite.SteadyFacetKeep), true);
+
+        for (const omitted of [
+          suite.BondSeraphinaCrowe,
+          suite.BondFrostCroweSubject,
+          suite.BondFrostCroweSlug,
+          suite.BondFrostDeparted,
+          suite.BondFrostWife,
+          suite.BondVaneSiphon,
+          suite.DroppedFaintOne,
+          suite.DroppedFaintTwo,
+          suite.DroppedFaintThree,
+          suite.DroppedFaintFour,
+        ]) {
+          assert.equal(stagePrompt.includes(omitted), false);
+        }
+      }
+
+      assert.equal(mindFinalUser.includes(suite.DroppedFaintOne), true);
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it(RP44_TASK1_ENGINE_SUITE.TestFlashbackAndRegenerateMergedWalkOn, async () => {
+    const suite = RP44_TASK1_ENGINE_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost } = fixture;
+      const lysandra = createScopeCard(store, campaign.id, suite.LysandraName, suite.LysandraSlug);
+      const taryn = createScopeCard(store, campaign.id, suite.TarynName, suite.TarynSlug);
+      setScopePresence(store, campaign.id, [frost.id, lysandra.id, taryn.id]);
+
+      const walkOn = createMergedWalkOn(store, campaign.id, suite.DockHandHandle, suite.DockHandName, taryn.id);
+      upsertScopePair(store, campaign.id, scopeWalkOnEnd(walkOn), scopeCardEnd(frost), suite.BondDockHandFrost);
+      upsertScopePair(store, campaign.id, scopeCardEnd(lysandra), scopeWalkOnEnd(walkOn), suite.BondLysandraDockHand);
+
+      const directorPlan = buildTaggedDirectorPlan({
+        location: suite.FlashbackLocation,
+        day: campaign.sceneState.day,
+        timeLabel: campaign.sceneState.timeLabel,
+        sceneType: campaign.sceneState.sceneType,
+        pacing: Director.Settings.Pacing.FocusedOne,
+        responders: [{ slug: suite.LysandraSlug, beatGoal: suite.LysandraGoal }],
+        narratorDirective: suite.NarratorDirective,
+      });
+      const { client, calls } = createScriptedClient(
+        [
+          { text: directorPlan },
+          buildNarratorStreamEntry(suite.NarratorText),
+          buildBrainStreamEntry({ thoughts: suite.LysandraThoughts, reply: suite.LysandraReply }),
+          buildNarratorStreamEntry(suite.NarratorRegenText),
+          buildBrainStreamEntry({ thoughts: suite.LysandraThoughts, reply: suite.LysandraRegenReply }),
+        ],
+        { store },
+      );
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        pedantService: null,
+        modelCatalog: createContextCatalog(),
+      });
+
+      await engine.startFlashback({
+        campaignId: campaign.id,
+        mode: FlashbackMode.Private,
+        povCharacterId: frost.id,
+        eraLabel: suite.FlashbackEra,
+        location: suite.FlashbackLocation,
+        castIds: [frost.id, lysandra.id, taryn.id],
+      });
+
+      const turnResult = await engine.runTurn({ campaignId: campaign.id, text: suite.FlashbackPrompt });
+      assert.equal(calls.length, suite.Three);
+
+      for (const callIndex of [suite.Zero, suite.One, suite.Two]) {
+        const promptText = calls[callIndex].payload.messages[suite.Zero].content;
+        assert.equal(promptText.includes(suite.BondDockHandFrost), true);
+        assert.equal(promptText.includes(suite.BondLysandraDockHand), true);
+      }
+
+      const narratorBeat = turnResult.assistantTurn.beats.find(
+        (beat) => beat.speakerType === SpeakerType.Narrator,
+      );
+      const lysandraBeat = turnResult.assistantTurn.beats.find(
+        (beat) => beat.characterId === lysandra.id,
+      );
+      assert.notEqual(narratorBeat, undefined);
+      assert.notEqual(lysandraBeat, undefined);
+
+      await engine.regenerateBeat({
+        campaignId: campaign.id,
+        beatId: narratorBeat.id,
+      });
+      assert.equal(calls.length, suite.Four);
+      await engine.regenerateBeat({
+        campaignId: campaign.id,
+        beatId: lysandraBeat.id,
+      });
+      assert.equal(calls.length, suite.Five);
+
+      for (const callIndex of [suite.Three, suite.Four]) {
+        const regenPrompt = calls[callIndex].payload.messages[suite.Zero].content;
+        assert.equal(regenPrompt.includes(suite.BondDockHandFrost), true);
+        assert.equal(regenPrompt.includes(suite.BondLysandraDockHand), true);
+      }
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it(RP44_TASK1_ENGINE_SUITE.TestArchivedCastHomonymAndScribeKindFilter, async () => {
+    const suite = RP44_TASK1_ENGINE_SUITE;
+    const fixture = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost } = fixture;
+      const lysandra = createScopeCard(store, campaign.id, suite.LysandraName, suite.LysandraSlug);
+      const crowe = store.createCharacter(campaign.id, {
+        name: suite.CroweName,
+        slug: suite.CroweSlug,
+        tier: CharacterTier.Main,
+        scribeSubjectId: suite.CroweSubjectId,
+        card: CharacterCard.empty(),
+      });
+      store.updateCharacter(campaign.id, crowe.id, { archived: true });
+      setScopePresence(store, campaign.id, [frost.id, lysandra.id]);
+
+      const scribeService = new ScribeService({ store });
+      const loadedScribe = scribeService.loadState(campaign.id);
+      let currentScribeState = loadedScribe.state;
+      ScribeLogCore.syncCharacterSubject(loadedScribe.log, currentScribeState, {
+        subjectId: suite.CroweSubjectId,
+        name: suite.CroweName,
+        aliases: [suite.ArchivedCroweAkaHandle],
+        kind: ScribeCategory.SubjectKinds.Character,
+      });
+      currentScribeState = ScribeReplay.run(loadedScribe.log, []);
+      ScribeLogCore.syncCharacterSubject(loadedScribe.log, currentScribeState, {
+        subjectId: suite.CanalPilotScribeId,
+        name: suite.CanalPilotScribeName,
+        aliases: [suite.CanalPilotHandle],
+        kind: ScribeCategory.SubjectKinds.Character,
+      });
+      currentScribeState = ScribeReplay.run(loadedScribe.log, []);
+      ScribeLogCore.syncCharacterSubject(loadedScribe.log, currentScribeState, {
+        subjectId: suite.RookPlaceScribeId,
+        name: suite.RookName,
+        aliases: [suite.RookHandle],
+        kind: ScribeCategory.SubjectKinds.Place,
+      });
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(loadedScribe.log),
+        lastTurnSeq: suite.Zero,
+        dirty: false,
+      });
+
+      store.createEncounterNpc(campaign.id, { handle: suite.HomonymHandle, name: suite.CroweName });
+      store.createEncounterNpc(campaign.id, { handle: suite.CanalPilotHandle, name: suite.CanalPilotName });
+      store.createEncounterNpc(campaign.id, { handle: suite.RookHandle, name: suite.RookName });
+
+      upsertScopePair(store, campaign.id, scopeCardEnd(lysandra), scopeCardEnd(frost), suite.BondLysandraFrost);
+      upsertScopePair(
+        store,
+        campaign.id,
+        scopeCardEnd(frost),
+        { kind: EntityRefKind.Subject, ref: suite.CroweSubjectId, label: suite.CroweName },
+        suite.BondFrostCroweSubject,
+      );
+      upsertScopePair(
+        store,
+        campaign.id,
+        scopeCardEnd(frost),
+        { kind: EntityRefKind.Subject, ref: suite.CroweSlug, label: suite.CroweName },
+        suite.BondFrostCroweSlug,
+      );
+      upsertScopePair(
+        store,
+        campaign.id,
+        scopeCardEnd(frost),
+        { kind: EntityRefKind.Subject, ref: suite.CanalPilotScribeId, label: suite.CanalPilotScribeName },
+        suite.BondFrostCanalPilotScribe,
+      );
+      upsertScopePair(
+        store,
+        campaign.id,
+        scopeCardEnd(frost),
+        { kind: EntityRefKind.Subject, ref: suite.RookPlaceScribeId, label: suite.RookName },
+        suite.BondFrostRookPlace,
+      );
+      store.worldState.createItem(campaign.id, {
+        name: suite.ArchivedCroweItemName,
+        holderKind: ItemHolderKind.Character,
+        holderRef: crowe.id,
+        holderLabel: suite.CroweName,
+        visibility: WorldStateVisibility.Public,
+      });
+
+      const directorPlan = buildTaggedDirectorPlan({
+        location: campaign.sceneState.location,
+        day: campaign.sceneState.day,
+        timeLabel: campaign.sceneState.timeLabel,
+        sceneType: campaign.sceneState.sceneType,
+        pacing: Director.Settings.Pacing.FocusedOne,
+        responders: [{ slug: suite.LysandraSlug, beatGoal: suite.LysandraGoal }],
+        narratorDirective: suite.NarratorDirective,
+      });
+      const { client, calls } = createScriptedClient(
+        [
+          { text: directorPlan },
+          buildNarratorStreamEntry(suite.NarratorText),
+          buildBrainStreamEntry({ thoughts: suite.LysandraThoughts, reply: suite.LysandraReply }),
+          buildNarratorStreamEntry(suite.NarratorRegenText),
+          buildBrainStreamEntry({ thoughts: suite.LysandraThoughts, reply: suite.LysandraRegenReply }),
+        ],
+        { store },
+      );
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService,
+        pedantService: null,
+        modelCatalog: createContextCatalog(),
+      });
+
+      const turnResult = await engine.runTurn({ campaignId: campaign.id, text: suite.ArchivedTurnPrompt });
+      assert.equal(calls.length, suite.Three);
+
+      const narratorBeat = turnResult.assistantTurn.beats.find(
+        (beat) => beat.speakerType === SpeakerType.Narrator,
+      );
+      const lysandraBeat = turnResult.assistantTurn.beats.find(
+        (beat) => beat.characterId === lysandra.id,
+      );
+      assert.notEqual(narratorBeat, undefined);
+      assert.notEqual(lysandraBeat, undefined);
+
+      await engine.regenerateBeat({ campaignId: campaign.id, beatId: narratorBeat.id });
+      assert.equal(calls.length, suite.Four);
+      await engine.regenerateBeat({ campaignId: campaign.id, beatId: lysandraBeat.id });
+      assert.equal(calls.length, suite.Five);
+
+      for (const callIndex of [suite.Zero, suite.One, suite.Two, suite.Three, suite.Four]) {
+        const promptText = calls[callIndex].payload.messages[suite.Zero].content;
+        assert.equal(promptText.includes(suite.BondLysandraFrost), true);
+        assert.equal(promptText.includes(suite.BondFrostCanalPilotScribe), true);
+        assert.equal(promptText.includes(suite.BondFrostCroweSubject), false);
+        assert.equal(promptText.includes(suite.BondFrostCroweSlug), false);
+        assert.equal(promptText.includes(suite.BondFrostRookPlace), false);
+        assert.equal(promptText.includes(suite.ArchivedCroweItemName), false);
+      }
+    } finally {
+      fixture.store.close();
+    }
+  });
+});
+
+const RP44_TASK2_STORYSLICE_SUITE = Object.freeze({
+  SuiteName: 'RP #44 Task 2: StorySlice Per-Category Fact Cap & Relevance Promotion',
+  TestFrost95FactCap: 'caps 95-fact Frost fixture per category while preserving Fixed/Moving/pinned/decided/rule/belonging, promoting keyword-matched older ability, rejecting stop-word false positives, and handling prototype keys safely',
+  TestOptOutValidationAndNullScene: 'supports capFactsPerCategory: false opt-out, rejects non-boolean values with TypeError, and handles scene: null cleanly',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Four: 4,
+  Five: 5,
+  Six: 6,
+  Ten: 10,
+  Sixteen: 16,
+  TwentyFive: 25,
+  Forty: 40,
+  BudgetContextLength: 100000,
+  BudgetReplyReserve: 1000,
+  SubjectFrostId: 'S1',
+  FrostLabel: 'Frost',
+  FrostName: 'Frost',
+  LocationAlchemicalForge: 'Iron Forge',
+  TimeLabelMorning: 'morning',
+  SituationForge: 'Frost tests an alchemy furnace against the draft without stopping between hammer blows.',
+  NamedTextEmpty: '',
+  KindCategory: 'kind',
+  HairCategory: 'hair',
+  StatusCategory: 'status',
+  LocationCategory: 'location',
+  RuleCategory: 'rule',
+  BelongingCategory: 'belonging',
+  TraitCategory: 'trait',
+  AbilityCategory: 'ability',
+  ConditionCategory: 'condition',
+  CustomCategory: 'quirk',
+  PrototypeKeyCategory: 'constructor',
+  KindText: 'human',
+  HairText: 'silver-streaked black',
+  StatusText: 'alive',
+  LocationText: 'Iron Forge',
+  RuleText: 'iron suppresses ambient runes',
+  BelongingText: 'etched brass compass',
+  PinnedTraitText: 'pinned refusal to strike an unarmed guest',
+  DecidedTraitText: 'decided habit of counting exits first',
+  MatchedOldAbilityText: 'channels sealed alchemy sparks through bare palms',
+  StopWordOldAbilityText: 'waits against heavy gusts without moving between pillars',
+  TraitPrefix: 'routine-trait-entry-',
+  AbilityPrefix: 'routine-ability-entry-',
+  ConditionPrefix: 'routine-condition-entry-',
+  CustomPrefix: 'routine-quirk-entry-',
+  ProtoPrefix: 'routine-proto-entry-',
+  FactIdPrefix: 'F',
+  TurnCitePrefix: 't-',
+  ZeroPad: '0',
+  InvalidCapValues: Object.freeze(['true', 1, null, {}]),
+});
+
+describe(RP44_TASK2_STORYSLICE_SUITE.SuiteName, () => {
+  /**
+   * @param {number} value
+   * @returns {string}
+   */
+  function padStorySliceTag(value) {
+    return String(value).padStart(RP44_TASK2_STORYSLICE_SUITE.Two, RP44_TASK2_STORYSLICE_SUITE.ZeroPad);
+  }
+
+  /**
+   * @returns {{state: object, budget: object, scene: object}}
+   * @throws {TypeError | RangeError}
+   */
+  function buildFrostNinetyFiveFactFixture() {
+    const suite = RP44_TASK2_STORYSLICE_SUITE;
+    const facts = [];
+    let nextFactIndex = suite.One;
+    /**
+     * @param {{category: string, text: string, position: number, pinned?: boolean, origin?: string}} entry
+     * @returns {object}
+     */
+    const addFact = ({
+      category,
+      text,
+      position,
+      pinned = false,
+      origin = ScribeLogCore.Origin.Story,
+    }) => {
+      const fact = {
+        id: `${suite.FactIdPrefix}${nextFactIndex}`,
+        subject: suite.SubjectFrostId,
+        category,
+        target: null,
+        targetText: null,
+        text,
+        status: ScribeReplay.Status.InForce,
+        position,
+        cite: `${suite.TurnCitePrefix}${position}`,
+        hidden: false,
+        scope: ScribeAnswer.Scope.Public,
+        domains: [],
+        audience: [],
+        told: [],
+        widened: null,
+        pinned,
+        made: false,
+        origin,
+        ended: null,
+        replacedBy: null,
+      };
+      nextFactIndex += suite.One;
+      facts.push(fact);
+      return fact;
+    };
+
+    addFact({ category: suite.KindCategory, text: suite.KindText, position: suite.One });
+    addFact({ category: suite.HairCategory, text: suite.HairText, position: suite.One });
+    addFact({ category: suite.StatusCategory, text: suite.StatusText, position: suite.One });
+    addFact({ category: suite.LocationCategory, text: suite.LocationText, position: suite.One });
+    addFact({ category: suite.RuleCategory, text: suite.RuleText, position: suite.One });
+    addFact({ category: suite.BelongingCategory, text: suite.BelongingText, position: suite.One });
+    addFact({ category: suite.TraitCategory, text: suite.PinnedTraitText, position: suite.One, pinned: true });
+    const decidedTrait = addFact({ category: suite.TraitCategory, text: suite.DecidedTraitText, position: suite.Two });
+
+    addFact({ category: suite.AbilityCategory, text: suite.MatchedOldAbilityText, position: suite.Two });
+    addFact({ category: suite.AbilityCategory, text: suite.StopWordOldAbilityText, position: suite.Two });
+
+    for (let index = suite.One; index <= suite.Forty; index += suite.One) {
+      addFact({ category: suite.TraitCategory, text: `${suite.TraitPrefix}${padStorySliceTag(index)}`, position: suite.Ten + index });
+    }
+    for (let index = suite.One; index <= suite.TwentyFive; index += suite.One) {
+      addFact({ category: suite.AbilityCategory, text: `${suite.AbilityPrefix}${padStorySliceTag(index)}`, position: suite.Ten + index });
+    }
+    for (let index = suite.One; index <= suite.Sixteen; index += suite.One) {
+      addFact({ category: suite.ConditionCategory, text: `${suite.ConditionPrefix}${padStorySliceTag(index)}`, position: suite.Ten + index });
+    }
+    for (let index = suite.One; index <= suite.Six; index += suite.One) {
+      addFact({ category: suite.CustomCategory, text: `${suite.CustomPrefix}${padStorySliceTag(index)}`, position: suite.Ten + index });
+      addFact({ category: suite.PrototypeKeyCategory, text: `${suite.ProtoPrefix}${padStorySliceTag(index)}`, position: suite.Ten + index });
+    }
+
+    const state = {
+      subjects: [
+        {
+          id: suite.SubjectFrostId,
+          label: suite.FrostLabel,
+          name: suite.FrostName,
+          kind: ScribeCategory.SubjectKinds.Character,
+          aka: [],
+          mergedInto: null,
+        },
+      ],
+      facts,
+      threads: [],
+      scenes: [],
+      decidedFacts: { [decidedTrait.id]: suite.One },
+    };
+    const budget = RequestBudget.create({
+      contextLength: suite.BudgetContextLength,
+      replyReserve: suite.BudgetReplyReserve,
+      charsPerToken: suite.Four,
+    });
+    const scene = {
+      location: suite.LocationAlchemicalForge,
+      day: suite.One,
+      timeLabel: suite.TimeLabelMorning,
+      sceneType: SceneType.Public,
+      situation: suite.SituationForge,
+    };
+    return { state, budget, scene };
+  }
+
+  it(RP44_TASK2_STORYSLICE_SUITE.TestFrost95FactCap, () => {
+    const suite = RP44_TASK2_STORYSLICE_SUITE;
+    const { state, budget, scene } = buildFrostNinetyFiveFactFixture();
+
+    const capped = StorySlice.build({
+      state,
+      viewer: { omniscient: true, subjectId: null },
+      scene,
+      presentSubjectIds: [suite.SubjectFrostId],
+      remoteSubjectIds: [],
+      namedText: suite.NamedTextEmpty,
+      playerName: suite.FrostName,
+      budget,
+      usedTokens: suite.Zero,
+    });
+
+    for (const mustKeep of [
+      suite.KindText,
+      suite.HairText,
+      suite.StatusText,
+      suite.LocationText,
+      suite.RuleText,
+      suite.BelongingText,
+      suite.PinnedTraitText,
+      suite.DecidedTraitText,
+      suite.MatchedOldAbilityText,
+    ]) {
+      assert.equal(capped.text.includes(mustKeep), true);
+    }
+
+    assert.equal(capped.text.includes(suite.StopWordOldAbilityText), false);
+
+    let keptTraits = suite.Zero;
+    for (let index = suite.One; index <= suite.Forty; index += suite.One) {
+      if (capped.text.includes(`${suite.TraitPrefix}${padStorySliceTag(index)}`)) {
+        keptTraits += suite.One;
+      }
+    }
+    assert.equal(keptTraits, suite.Five);
+    assert.equal(capped.text.includes(`${suite.TraitPrefix}${padStorySliceTag(suite.Forty)}`), true);
+    assert.equal(capped.text.includes(`${suite.TraitPrefix}${padStorySliceTag(suite.One)}`), false);
+
+    let keptUnmatchedAbilities = suite.Zero;
+    for (let index = suite.One; index <= suite.TwentyFive; index += suite.One) {
+      if (capped.text.includes(`${suite.AbilityPrefix}${padStorySliceTag(index)}`)) {
+        keptUnmatchedAbilities += suite.One;
+      }
+    }
+    assert.equal(keptUnmatchedAbilities, suite.Four);
+    assert.equal(capped.text.includes(`${suite.AbilityPrefix}${padStorySliceTag(suite.TwentyFive)}`), true);
+    assert.equal(capped.text.includes(`${suite.AbilityPrefix}${padStorySliceTag(suite.One)}`), false);
+
+    let keptConditions = suite.Zero;
+    for (let index = suite.One; index <= suite.Sixteen; index += suite.One) {
+      if (capped.text.includes(`${suite.ConditionPrefix}${padStorySliceTag(index)}`)) {
+        keptConditions += suite.One;
+      }
+    }
+    assert.equal(keptConditions, suite.Four);
+
+    let keptCustom = suite.Zero;
+    let keptProto = suite.Zero;
+    for (let index = suite.One; index <= suite.Six; index += suite.One) {
+      if (capped.text.includes(`${suite.CustomPrefix}${padStorySliceTag(index)}`)) {
+        keptCustom += suite.One;
+      }
+      if (capped.text.includes(`${suite.ProtoPrefix}${padStorySliceTag(index)}`)) {
+        keptProto += suite.One;
+      }
+    }
+    assert.equal(keptCustom, suite.Four);
+    assert.equal(keptProto, suite.Four);
+  });
+
+  it(RP44_TASK2_STORYSLICE_SUITE.TestOptOutValidationAndNullScene, () => {
+    const suite = RP44_TASK2_STORYSLICE_SUITE;
+    const { state, budget, scene } = buildFrostNinetyFiveFactFixture();
+
+    const uncapped = StorySlice.build({
+      state,
+      viewer: { omniscient: true, subjectId: null },
+      scene,
+      presentSubjectIds: [suite.SubjectFrostId],
+      remoteSubjectIds: [],
+      namedText: suite.NamedTextEmpty,
+      playerName: suite.FrostName,
+      budget,
+      usedTokens: suite.Zero,
+      capFactsPerCategory: false,
+    });
+    assert.equal(uncapped.text.includes(`${suite.TraitPrefix}${padStorySliceTag(suite.One)}`), true);
+    assert.equal(uncapped.text.includes(`${suite.AbilityPrefix}${padStorySliceTag(suite.One)}`), true);
+    assert.equal(uncapped.text.includes(`${suite.ConditionPrefix}${padStorySliceTag(suite.One)}`), true);
+    assert.equal(uncapped.text.includes(suite.StopWordOldAbilityText), true);
+
+    for (const invalidValue of suite.InvalidCapValues) {
+      assert.throws(
+        () =>
+          StorySlice.build({
+            state,
+            viewer: { omniscient: true, subjectId: null },
+            scene,
+            presentSubjectIds: [suite.SubjectFrostId],
+            budget,
+            capFactsPerCategory: invalidValue,
+          }),
+        TypeError,
+      );
+    }
+
+    const nullSceneResult = StorySlice.build({
+      state,
+      viewer: { omniscient: true, subjectId: null },
+      scene: null,
+      presentSubjectIds: [suite.SubjectFrostId],
+      namedText: suite.SituationForge,
+      budget,
+      usedTokens: suite.Zero,
+    });
+    assert.equal(nullSceneResult.text.includes(suite.MatchedOldAbilityText), true);
+    assert.equal(nullSceneResult.text.includes(suite.StopWordOldAbilityText), false);
+    assert.equal(nullSceneResult.text.includes(`${suite.TraitPrefix}${padStorySliceTag(suite.Forty)}`), true);
+    assert.equal(nullSceneResult.text.includes(`${suite.TraitPrefix}${padStorySliceTag(suite.One)}`), false);
+  });
+});
+
+const RP44_TASK3_CACHE_SUITE = Object.freeze({
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  Five: 5,
+  ModelMini: 'openai/gpt-4.1-mini',
+  ModelMain: 'openai/gpt-4.1',
+  LargeContext: 128000,
+  ReplyReserve: 1000,
+  PartTypeText: 'text',
+  EphemeralControl: Object.freeze({ type: 'ephemeral' }),
+  LocationHall: 'Lantern Hall',
+  FlashbackEra: 'Three winters ago',
+  FlashbackLocation: 'Old Watchtower',
+  TurnInputNormal: 'Frost sets the lantern down and glances at Lize and Viola.',
+  TurnInputSingleAddressed: 'Frost sets the lantern down and glances at Lize.',
+  TurnInputSecond: 'Frost asks who checked the eastern gate this morning.',
+  TurnInputFlashback: 'Frost recalls the storm outside the watchtower.',
+  NarratorDirective: 'Rain patters against the shuttered glass.',
+  NarratorLine: 'Rain patters against the shuttered glass while the hall stays quiet.',
+  LizeGoal: 'Answer Frost warily.',
+  ViolaGoal: 'Chime in with a sharp remark.',
+  LizeThoughts: 'Keep the ledger hidden.',
+  LizeReply: 'The watch is quiet enough.',
+  ViolaThoughts: 'Lize is holding something back.',
+  ViolaReply: 'Too quiet for my liking.',
+  LizeLoreText: 'Lize secretly keeps a spare cipher key.',
+  ViolaLoreText: 'Viola distrusts harbor customs officers.',
+  LizeBond: 'Guarded respect toward Frost.',
+  ViolaBond: 'Dry camaraderie with Frost.',
+  LizeAnchor: 'You are playing Lize.',
+  ViolaAnchor: 'You are playing Viola.',
+  RelationshipsOpen: '<relationships>',
+  FlashbackFrameOpen: '<flashback_frame>',
+  IdentityOpen: '<identity>',
+  LorebookOpen: '<lorebook>',
+  StoryStateOpen: '<story_state>',
+  GateCorrectionText: 'Keep everyone in Lantern Hall and do not advance the clock.',
+  WantText: 'Test Frost on the missing seal.',
+  GarbledDirectorReply: 'Let us have Lize answer right away without tags.',
+  ContentFilterFinish: 'content_filter',
+  ExplicitGuidance: 'Keep explicit scenes grounded in adult tension.',
+  StoryStateSample: 'Location: Lantern Hall\nTime: Day 1, Morning',
+  PremiseHeader: 'CAMPAIGN PREMISE:\n',
+  IdleRoll: Object.freeze({
+    triggered: false,
+    forced: false,
+    plausibilityRequired: false,
+    targetKind: null,
+    stance: null,
+  }),
+  TestSharedCastPrefix: 'shares byte-identical ephemeral Zone 1 prefix across 2+ cast responders on normal and flashback turns while keeping per-character anchor and data in Zone 2',
+  TestNextHandoffSharedPrefix: 'keeps CharacterBrain Zone 1 byte-identical across <next> handoff when speakerCount grows from 1 to 2 while placing scaled ceiling in Zone 2',
+  TestDirectorAndNarratorCaching: 'keeps Ensemble Director Zone 1 byte-identical across turns and gate replans, syncs SceneWantRules and RefusalRouter nonExplicit FormatRepair breakpoints, and marks Ensemble Narrator cache_control',
+});
+
+describe('RP #44 Task 3: Ensemble Prompt Caching Prefix Invariance, Shared Cast Prefix & RefusalRouter Sync', () => {
+  it(RP44_TASK3_CACHE_SUITE.TestSharedCastPrefix, async () => {
+    const suite = RP44_TASK3_CACHE_SUITE;
+    const world = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize, viola } = world;
+      store.updateCampaign(campaign.id, {
+        sceneState: {
+          ...campaign.sceneState,
+          location: suite.LocationHall,
+          presentIds: [frost.id, lize.id, viola.id],
+        },
+      });
+      store.createCardEntry(campaign.id, lize.id, { kind: EntryKind.Belief, text: suite.LizeLoreText });
+      store.createCardEntry(campaign.id, viola.id, { kind: EntryKind.Belief, text: suite.ViolaLoreText });
+      store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: lize.id,
+        fromLabel: lize.name,
+        toKind: EntityRefKind.Character,
+        toRef: frost.id,
+        toLabel: frost.name,
+        bond: suite.LizeBond,
+        visibility: WorldStateVisibility.Public,
+      });
+      store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: viola.id,
+        fromLabel: viola.name,
+        toKind: EntityRefKind.Character,
+        toRef: frost.id,
+        toLabel: frost.name,
+        bond: suite.ViolaBond,
+        visibility: WorldStateVisibility.Public,
+      });
+
+      const normalPlan = buildTaggedDirectorPlan({
+        location: suite.LocationHall,
+        presentSlugs: [frost.slug, lize.slug, viola.slug],
+        pacing: Director.Settings.Pacing.GroupBanter,
+        narratorDirective: suite.NarratorDirective,
+        responders: [
+          { slug: lize.slug, beatGoal: suite.LizeGoal },
+          { slug: viola.slug, beatGoal: suite.ViolaGoal },
+        ],
+      });
+      const flashbackPlan = buildTaggedDirectorPlan({
+        location: suite.FlashbackLocation,
+        presentSlugs: [frost.slug, lize.slug, viola.slug],
+        pacing: Director.Settings.Pacing.GroupBanter,
+        narratorDirective: suite.NarratorDirective,
+        responders: [
+          { slug: lize.slug, beatGoal: suite.LizeGoal },
+          { slug: viola.slug, beatGoal: suite.ViolaGoal },
+        ],
+      });
+
+      const { client, calls } = createScriptedClient([
+        { text: normalPlan },
+        buildNarratorStreamEntry(suite.NarratorLine),
+        buildBrainStreamEntry({ thoughts: suite.LizeThoughts, reply: suite.LizeReply }),
+        buildBrainStreamEntry({ thoughts: suite.ViolaThoughts, reply: suite.ViolaReply }),
+        { text: flashbackPlan },
+        buildNarratorStreamEntry(suite.NarratorLine),
+        buildBrainStreamEntry({ thoughts: suite.LizeThoughts, reply: suite.LizeReply }),
+        buildBrainStreamEntry({ thoughts: suite.ViolaThoughts, reply: suite.ViolaReply }),
+      ], { store });
+
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog({
+          [suite.ModelMini]: suite.LargeContext,
+          [suite.ModelMain]: suite.LargeContext,
+        }),
+      });
+
+      await engine.runTurn({ campaignId: campaign.id, text: suite.TurnInputNormal });
+      assert.equal(calls.length, suite.Four);
+      const normalLizeWire = calls[suite.Two].wirePayload.messages[suite.Zero].content;
+      const normalViolaWire = calls[suite.Three].wirePayload.messages[suite.Zero].content;
+      assert.equal(Array.isArray(normalLizeWire), true);
+      assert.equal(normalLizeWire.length, suite.Two);
+      assert.equal(normalViolaWire.length, suite.Two);
+      assert.equal(normalLizeWire[suite.Zero].type, suite.PartTypeText);
+      assert.deepEqual(normalLizeWire[suite.Zero].cache_control, suite.EphemeralControl);
+      assert.deepEqual(normalLizeWire[suite.Zero], normalViolaWire[suite.Zero]);
+      assert.equal(normalLizeWire[suite.One].text.trimStart().startsWith(suite.LizeAnchor), true);
+      assert.equal(normalViolaWire[suite.One].text.trimStart().startsWith(suite.ViolaAnchor), true);
+      assert.equal(normalLizeWire[suite.One].text.includes(suite.IdentityOpen), true);
+      assert.equal(normalLizeWire[suite.One].text.includes(suite.LorebookOpen), true);
+      assert.equal(normalLizeWire[suite.One].text.includes(suite.LizeLoreText), true);
+      assert.equal(normalLizeWire[suite.One].text.includes(suite.LizeBond), true);
+      assert.equal(normalLizeWire[suite.One].text.includes(suite.StoryStateOpen), true);
+      assert.equal(normalViolaWire[suite.One].text.includes(suite.ViolaLoreText), true);
+      assert.equal(normalViolaWire[suite.One].text.includes(suite.ViolaBond), true);
+
+      await engine.startFlashback({
+        campaignId: campaign.id,
+        mode: FlashbackMode.Told,
+        povCharacterId: frost.id,
+        eraLabel: suite.FlashbackEra,
+        location: suite.FlashbackLocation,
+        castIds: [frost.id, lize.id, viola.id],
+      });
+      await engine.runTurn({ campaignId: campaign.id, text: suite.TurnInputFlashback });
+
+      assert.equal(calls.length, suite.Four + suite.Four);
+      const fbLizeWire = calls[suite.Four + suite.Two].wirePayload.messages[suite.Zero].content;
+      const fbViolaWire = calls[suite.Four + suite.Three].wirePayload.messages[suite.Zero].content;
+      assert.equal(fbLizeWire.length, suite.Two);
+      assert.equal(fbViolaWire.length, suite.Two);
+      assert.equal(fbLizeWire[suite.Zero].text.includes(suite.FlashbackFrameOpen), true);
+      assert.deepEqual(fbLizeWire[suite.Zero].cache_control, suite.EphemeralControl);
+      assert.deepEqual(fbLizeWire[suite.Zero], fbViolaWire[suite.Zero]);
+      assert.equal(fbLizeWire[suite.One].text.trimStart().startsWith(suite.LizeAnchor), true);
+      assert.equal(fbViolaWire[suite.One].text.trimStart().startsWith(suite.ViolaAnchor), true);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it(RP44_TASK3_CACHE_SUITE.TestNextHandoffSharedPrefix, async () => {
+    const suite = RP44_TASK3_CACHE_SUITE;
+    const world = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize, viola } = world;
+      store.updateCampaign(campaign.id, {
+        sceneState: {
+          ...campaign.sceneState,
+          location: suite.LocationHall,
+          presentIds: [frost.id, lize.id, viola.id],
+        },
+      });
+      const singlePlannedPlan = buildTaggedDirectorPlan({
+        location: suite.LocationHall,
+        presentSlugs: [frost.slug, lize.slug, viola.slug],
+        pacing: Director.Settings.Pacing.GroupBanter,
+        narratorDirective: suite.NarratorDirective,
+        responders: [{ slug: lize.slug, beatGoal: suite.LizeGoal }],
+      });
+      const { client, calls } = createScriptedClient([
+        { text: singlePlannedPlan },
+        buildNarratorStreamEntry(suite.NarratorLine),
+        buildBrainStreamEntry({ thoughts: suite.LizeThoughts, reply: suite.LizeReply, next: viola.slug }),
+        buildBrainStreamEntry({ thoughts: suite.ViolaThoughts, reply: suite.ViolaReply }),
+      ], { store });
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog({
+          [suite.ModelMini]: suite.LargeContext,
+          [suite.ModelMain]: suite.LargeContext,
+        }),
+      });
+
+      await engine.runTurn({ campaignId: campaign.id, text: suite.TurnInputSingleAddressed });
+
+      assert.equal(calls.length, suite.Four);
+      const lizeWire = calls[suite.Two].wirePayload.messages[suite.Zero].content;
+      const violaWire = calls[suite.Three].wirePayload.messages[suite.Zero].content;
+      const singleTarget = ProseGuidance.characterBrainRuleParagraphTarget(campaign.replyLength, suite.One);
+      const pairTarget = ProseGuidance.characterBrainRuleParagraphTarget(campaign.replyLength, suite.Two);
+
+      assert.equal(lizeWire.length, suite.Two);
+      assert.equal(violaWire.length, suite.Two);
+      assert.deepEqual(lizeWire[suite.Zero].cache_control, suite.EphemeralControl);
+      assert.deepEqual(lizeWire[suite.Zero], violaWire[suite.Zero]);
+      assert.equal(lizeWire[suite.Zero].text.includes(singleTarget), false);
+      assert.equal(lizeWire[suite.Zero].text.includes(pairTarget), false);
+      assert.equal(lizeWire[suite.One].text.trimStart().startsWith(suite.LizeAnchor), true);
+      assert.equal(lizeWire[suite.One].text.includes(singleTarget), true);
+      assert.equal(violaWire[suite.One].text.trimStart().startsWith(suite.ViolaAnchor), true);
+      assert.equal(violaWire[suite.One].text.includes(pairTarget), true);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it(RP44_TASK3_CACHE_SUITE.TestDirectorAndNarratorCaching, async () => {
+    const suite = RP44_TASK3_CACHE_SUITE;
+    const world = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize } = world;
+      const validPlan = buildTaggedDirectorPlan({
+        location: suite.LocationHall,
+        presentSlugs: [frost.slug, lize.slug],
+        pacing: Director.Settings.Pacing.FocusedOne,
+        narratorDirective: suite.NarratorDirective,
+        responders: [{ slug: lize.slug, beatGoal: suite.LizeGoal }],
+      });
+      const relationshipsText = `${suite.RelationshipsOpen}\nR1 | Lize -> Frost: ${suite.LizeBond}\n</relationships>`;
+      const enrichedCampaign = {
+        ...campaign,
+        contentCeiling: ContentCeiling.ExplicitNsfw,
+        directorContentGuidance: suite.ExplicitGuidance,
+      };
+      const basePreState = {
+        ...campaign.sceneState,
+        location: suite.LocationHall,
+        presentIds: [frost.id, lize.id],
+      };
+
+      const { client, calls } = createScriptedClient([
+        { text: validPlan },
+        { text: validPlan },
+        { text: validPlan },
+        { text: suite.GarbledDirectorReply, finishReason: suite.ContentFilterFinish },
+        { text: suite.GarbledDirectorReply },
+        { text: validPlan },
+        buildNarratorStreamEntry(suite.NarratorLine),
+        buildNarratorStreamEntry(suite.NarratorLine),
+      ], { store });
+
+      await Director.planTurn({
+        campaign: enrichedCampaign,
+        characters: [frost, lize],
+        preState: basePreState,
+        turnInput: suite.TurnInputNormal,
+        mode: TurnMode.Normal,
+        encounterRoll: suite.IdleRoll,
+        relationshipsText,
+        model: suite.ModelMini,
+        client,
+      });
+
+      await Director.planTurn({
+        campaign: enrichedCampaign,
+        characters: [frost, lize],
+        preState: { ...basePreState, day: suite.Two },
+        turnInput: suite.TurnInputSecond,
+        gateCorrection: suite.GateCorrectionText,
+        mode: TurnMode.Normal,
+        encounterRoll: suite.IdleRoll,
+        relationshipsText,
+        model: suite.ModelMini,
+        client,
+      });
+
+      const turnOneWire = calls[suite.Zero].wirePayload.messages[suite.Zero].content;
+      const turnTwoWire = calls[suite.One].wirePayload.messages[suite.Zero].content;
+      assert.equal(turnOneWire.length, suite.Two);
+      assert.deepEqual(turnOneWire[suite.Zero].cache_control, suite.EphemeralControl);
+      assert.deepEqual(turnOneWire[suite.Zero], turnTwoWire[suite.Zero]);
+      assert.equal(turnOneWire[suite.Zero].text.includes(suite.PremiseHeader), true);
+      assert.equal(turnOneWire[suite.One].text.trimStart().startsWith(suite.RelationshipsOpen), true);
+
+      await Director.planTurn({
+        campaign: enrichedCampaign,
+        characters: [frost, lize],
+        preState: basePreState,
+        turnInput: suite.TurnInputNormal,
+        mode: TurnMode.Normal,
+        encounterRoll: suite.IdleRoll,
+        relationshipsText,
+        wantLines: [{ slug: lize.slug, text: suite.WantText }],
+        model: suite.ModelMini,
+        client,
+      });
+
+      const withWantsWire = calls[suite.Two].wirePayload.messages[suite.Zero].content;
+      assert.equal(withWantsWire.length, suite.Two);
+      assert.deepEqual(withWantsWire[suite.Zero].cache_control, suite.EphemeralControl);
+      assert.equal(withWantsWire[suite.Zero].text.includes(Director.Settings.SceneWantRules[suite.Zero]), true);
+      assert.equal(withWantsWire[suite.Zero].text.includes(suite.LizeBond), false);
+      assert.equal(withWantsWire[suite.One].text.trimStart().startsWith(suite.RelationshipsOpen), true);
+      assert.equal(withWantsWire[suite.One].text.includes(suite.LizeBond), true);
+
+      await Director.planTurn({
+        campaign: enrichedCampaign,
+        characters: [frost, lize],
+        preState: basePreState,
+        turnInput: suite.TurnInputNormal,
+        mode: TurnMode.Normal,
+        encounterRoll: suite.IdleRoll,
+        relationshipsText,
+        refusalPolicy: RefusalPolicy.NonExplicitOnly,
+        model: suite.ModelMini,
+        client,
+      });
+
+      const refusedPrimaryWire = calls[suite.Three].wirePayload.messages[suite.Zero].content;
+      const nonExplicitFallbackWire = calls[suite.Four].wirePayload.messages[suite.Zero].content;
+      const nonExplicitRepairWire = calls[suite.Five].wirePayload.messages[suite.Zero].content;
+      assert.notEqual(refusedPrimaryWire[suite.Zero].text, nonExplicitFallbackWire[suite.Zero].text);
+      assert.deepEqual(nonExplicitRepairWire[suite.Zero], nonExplicitFallbackWire[suite.Zero]);
+      assert.deepEqual(nonExplicitRepairWire[suite.Zero].cache_control, suite.EphemeralControl);
+      assert.equal(nonExplicitRepairWire[suite.One].text.trimStart().startsWith(suite.RelationshipsOpen), true);
+
+      await Narrator.narrate({
+        campaign: enrichedCampaign,
+        storyState: suite.StoryStateSample,
+        thisTurn: suite.TurnInputNormal,
+        model: suite.ModelMain,
+        replyReserve: suite.ReplyReserve,
+        client,
+      });
+      await Narrator.narrate({
+        campaign: enrichedCampaign,
+        thisTurn: suite.TurnInputNormal,
+        model: suite.ModelMain,
+        replyReserve: suite.ReplyReserve,
+        client,
+      });
+
+      const narratorWithZone2Wire = calls[suite.Five + suite.One].wirePayload.messages[suite.Zero].content;
+      const narratorZone1OnlyWire = calls[suite.Five + suite.Two].wirePayload.messages[suite.Zero].content;
+      assert.equal(narratorWithZone2Wire.length, suite.Two);
+      assert.deepEqual(narratorWithZone2Wire[suite.Zero].cache_control, suite.EphemeralControl);
+      assert.equal(narratorWithZone2Wire[suite.One].text.trimStart().startsWith(suite.StoryStateOpen), true);
+      assert.equal(narratorZone1OnlyWire.length, suite.One);
+      assert.deepEqual(narratorZone1OnlyWire[suite.Zero], narratorWithZone2Wire[suite.Zero]);
+    } finally {
+      world.store.close();
     }
   });
 });

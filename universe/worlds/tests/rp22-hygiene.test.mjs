@@ -529,7 +529,7 @@ describe('RP #22 prompt rules, ReplyLogAction.DirectorGateReplan, and Director g
       const infoBoundaryIndex = brainSystem.indexOf(Fixture.CharacterInfoBoundaryMarker);
       const brainAntiLoopIndex = brainSystem.indexOf(CharacterBrain.Settings.AntiLoopRule);
       const brainPropIndex = brainSystem.indexOf(CharacterBrain.Settings.PhysicalStateAndPropRule);
-      const brainCanonIndex = brainSystem.indexOf(CharacterBrain.Settings.CanonRuleWithoutGlossary);
+      const brainCanonIndex = brainSystem.indexOf(CharacterBrain.Settings.CanonRule);
       assert.ok(infoBoundaryIndex >= Fixture.Zero);
       assert.ok(brainAntiLoopIndex > infoBoundaryIndex);
       assert.ok(brainPropIndex > brainAntiLoopIndex);
@@ -1498,7 +1498,7 @@ describe('RP #27 canon defenses and no auto-hit hostile outcome rules', () => {
         const systemPrompt = messages[Fixture.Zero].content;
         const physicalIndex = systemPrompt.indexOf(CharacterBrain.Settings.PhysicalStateAndPropRule);
         const hostileIndex = systemPrompt.indexOf(CharacterBrain.Settings.HostileOutcomeRule);
-        const canonIndex = systemPrompt.indexOf(CharacterBrain.Settings.CanonRuleWithoutGlossary);
+        const canonIndex = systemPrompt.indexOf(CharacterBrain.Settings.CanonRule);
         assert.ok(physicalIndex >= Fixture.Zero);
         assert.ok(hostileIndex > physicalIndex);
         assert.ok(canonIndex > hostileIndex);

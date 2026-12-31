@@ -1408,3 +1408,132 @@ describe('BrainRoundService format repair', () => {
     }
   });
 });
+
+const FORMAT_REPAIR_CACHE_SUITE = Object.freeze({
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Breakpoint: 6,
+  InvalidString: 'true',
+  InvalidFloat: 2.5,
+  NegativeBreakpoint: -1,
+  UnknownOptionKey: 'unknownCacheFlag',
+  MisspelledCacheableKey: 'systemCacheab1e',
+  SymbolOptionLabel: 'unknownSymbol',
+  SurrogatePrompt: '\uD83D\uDE00 static',
+  RepairedReply: '<scene changed="no">Harbor Hall | day 1 | Morning | public</scene>',
+  TestTitleForwarding: 'forwards systemCacheable and systemCacheBreakpoint to client.complete messages[0] and omits them by default',
+  TestTitleValidation: 'rejects unknown option keys, symbol keys, and invalid or conflicting system cache options',
+});
+
+describe('FormatRepair prompt caching option forwarding and validation', () => {
+  it(FORMAT_REPAIR_CACHE_SUITE.TestTitleForwarding, async () => {
+    const suite = FORMAT_REPAIR_CACHE_SUITE;
+    const budget = RequestBudget.create({
+      contextLength: Fixture.ContextLengthLarge,
+      replyReserve: Fixture.ReplyReserve,
+      charsPerToken: Fixture.CharsPerToken,
+    });
+    const { client, calls } = createScriptedClient([
+      { text: suite.RepairedReply },
+      { text: suite.RepairedReply },
+      { text: suite.RepairedReply },
+    ]);
+    const baseOptions = {
+      client,
+      model: Fixture.Model,
+      systemPrompt: Fixture.SystemPrompt,
+      originalUserPrompt: Fixture.OriginalUserPrompt,
+      invalidOutput: Fixture.InvalidOutputShort,
+      repairInstructions: Fixture.RepairInstructions,
+      budget,
+      sampling: Fixture.Sampling,
+      stage: SpendStage.Director,
+      campaignId: Fixture.CampaignId,
+    };
+
+    await FormatRepair.run(baseOptions);
+    await FormatRepair.run({ ...baseOptions, systemCacheable: true });
+    await FormatRepair.run({ ...baseOptions, systemCacheBreakpoint: suite.Breakpoint });
+
+    assert.deepEqual(calls[suite.Zero].messages[suite.Zero], {
+      role: FormatRepair.Settings.RoleSystem,
+      content: Fixture.SystemPrompt,
+    });
+    assert.deepEqual(calls[suite.One].messages[suite.Zero], {
+      role: FormatRepair.Settings.RoleSystem,
+      content: Fixture.SystemPrompt,
+      cacheable: true,
+    });
+    assert.deepEqual(calls[suite.Two].messages[suite.Zero], {
+      role: FormatRepair.Settings.RoleSystem,
+      content: Fixture.SystemPrompt,
+      cacheBreakpoint: suite.Breakpoint,
+    });
+  });
+
+  it(FORMAT_REPAIR_CACHE_SUITE.TestTitleValidation, async () => {
+    const suite = FORMAT_REPAIR_CACHE_SUITE;
+    const budget = RequestBudget.create({
+      contextLength: Fixture.ContextLengthLarge,
+      replyReserve: Fixture.ReplyReserve,
+      charsPerToken: Fixture.CharsPerToken,
+    });
+    const { client, calls } = createScriptedClient([{ text: suite.RepairedReply }]);
+    const baseOptions = {
+      client,
+      model: Fixture.Model,
+      systemPrompt: Fixture.SystemPrompt,
+      originalUserPrompt: Fixture.OriginalUserPrompt,
+      invalidOutput: Fixture.InvalidOutputShort,
+      repairInstructions: Fixture.RepairInstructions,
+      budget,
+      sampling: Fixture.Sampling,
+      stage: SpendStage.Director,
+      campaignId: Fixture.CampaignId,
+    };
+    const unknownSymbol = Symbol(suite.SymbolOptionLabel);
+    const inheritedOptions = Object.create({
+      ...baseOptions,
+      [suite.MisspelledCacheableKey]: true,
+    });
+
+    const invalidCases = [
+      { options: new Date(), errorClass: TypeError },
+      { options: inheritedOptions, errorClass: TypeError },
+      { options: { ...baseOptions, [suite.UnknownOptionKey]: true }, errorClass: TypeError },
+      { options: { ...baseOptions, [unknownSymbol]: true }, errorClass: TypeError },
+      { options: { ...baseOptions, systemCacheable: suite.InvalidString }, errorClass: TypeError },
+      { options: { ...baseOptions, systemCacheBreakpoint: suite.InvalidString }, errorClass: TypeError },
+      { options: { ...baseOptions, systemCacheBreakpoint: suite.InvalidFloat }, errorClass: TypeError },
+      { options: { ...baseOptions, systemCacheBreakpoint: suite.Zero }, errorClass: RangeError },
+      { options: { ...baseOptions, systemCacheBreakpoint: suite.NegativeBreakpoint }, errorClass: RangeError },
+      {
+        options: { ...baseOptions, systemCacheBreakpoint: Fixture.SystemPrompt.length + suite.One },
+        errorClass: RangeError,
+      },
+      {
+        options: { ...baseOptions, systemPrompt: suite.SurrogatePrompt, systemCacheBreakpoint: suite.One },
+        errorClass: RangeError,
+      },
+      {
+        options: { ...baseOptions, systemCacheable: true, systemCacheBreakpoint: suite.Breakpoint },
+        errorClass: RangeError,
+      },
+    ];
+    for (const invalidCase of invalidCases) {
+      await assert.rejects(() => FormatRepair.run(invalidCase.options), invalidCase.errorClass);
+    }
+
+    await FormatRepair.run({
+      ...baseOptions,
+      systemPrompt: suite.SurrogatePrompt,
+      systemCacheBreakpoint: suite.Two,
+    });
+    assert.deepEqual(calls[suite.Zero].messages[suite.Zero], {
+      role: FormatRepair.Settings.RoleSystem,
+      content: suite.SurrogatePrompt,
+      cacheBreakpoint: suite.Two,
+    });
+  });
+});

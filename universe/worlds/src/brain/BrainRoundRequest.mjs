@@ -98,7 +98,7 @@ export class BrainRoundRequest {
       AntiStaleWant:
         'Confirm any want has not been completed or superseded in <story_state> or <witnessed>; retire completed or superseded wants instead of repeating them.',
       RelationshipContinuity:
-        'Track interpersonal feelings in <relationships> using <rel_root>, <rel_facet>, <rel_facet_update>, <rel_facet_fade>, and <rel_milestone>. Never modify [pinned] roots or [pinned] facets. Never overwrite bond with one scene\'s mood; put short-term scene carryover in temperature (bond may be omitted when updating temperature or visibility on an existing root). Evolve facets in small steps; default visibility="hidden" for private feelings unless openly expressed or shared.',
+        'Track interpersonal feelings in <relationships> using <rel_root>, <rel_facet>, <rel_facet_update>, <rel_facet_fade>, and <rel_milestone>. Never modify [pinned] roots or [pinned] facets. Never overwrite bond with one scene\'s mood; put short-term scene carryover in temperature (bond may be omitted when updating temperature or visibility on an existing root). Evolve facets in small steps; default visibility="hidden" for private feelings unless openly expressed or shared. Prefer <rel_facet_update> or <rel_facet_fade> over adding a new <rel_facet> whenever an existing facet already covers the same feeling or tension; aim to keep at most 4 active facets per relationship by updating or fading older facets rather than stacking near-duplicates.',
       OnlyChanges: 'Propose only what changed. Most rounds change a few entries. No change is a valid answer.',
       NoRestate: `Never restate <${BrainRoundRequest.#Tag.Identity}>.`,
       NoCoreChange: 'Never propose a change to name, appearance or way of speaking.',

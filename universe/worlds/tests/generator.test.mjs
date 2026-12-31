@@ -308,6 +308,7 @@ const GeneratorFixture = Object.freeze({
  * @param {Array<string>} replies
  * @param {SqliteStore} store
  * @returns {{client: OpenRouterClient, calls: Array<object>, spendDtos: Array<object>}}
+ * @throws {Error}
  */
 function createScriptedGeneratorClient(replies, store) {
   const queue = [...replies];
@@ -329,8 +330,17 @@ function createScriptedGeneratorClient(replies, store) {
      * @returns {Promise<Response>}
      */
     fetchImpl: async (url, init) => {
-      const payload = JSON.parse(init.body);
-      calls.push({ url, payload });
+      const wirePayload = JSON.parse(init.body);
+      const payload = Array.isArray(wirePayload.messages)
+        ? {
+            ...wirePayload,
+            messages: wirePayload.messages.map((messageEntry) => ({
+              ...messageEntry,
+              content: OpenRouterClient.flattenMessageContent(messageEntry.content),
+            })),
+          }
+        : wirePayload;
+      calls.push({ url, payload, wirePayload });
       const text = queue.shift();
       return new Response(
         JSON.stringify({

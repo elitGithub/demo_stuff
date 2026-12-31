@@ -24,6 +24,7 @@ import { TagBlock } from '../src/engine/TagBlock.mjs';
 import { TagReader } from '../src/engine/TagReader.mjs';
 import { ToneBlock } from '../src/engine/ToneBlock.mjs';
 import { TurnEngine } from '../src/engine/TurnEngine.mjs';
+import { WorldStateSlice } from '../src/engine/WorldStateSlice.mjs';
 import { ContentRefusalError } from '../src/openrouter/ContentRefusalError.mjs';
 import { ModelAvailability } from '../src/openrouter/ModelAvailability.mjs';
 import { ModelAvailabilityService } from '../src/openrouter/ModelAvailabilityService.mjs';
@@ -38,6 +39,10 @@ import { CharacterTier } from '../src/store/enums/CharacterTier.mjs';
 import { ContentCeiling } from '../src/store/enums/ContentCeiling.mjs';
 import { DirectorInitiative } from '../src/store/enums/DirectorInitiative.mjs';
 import { EncounterNpcPresence } from '../src/store/enums/EncounterNpcPresence.mjs';
+import { EntityRefKind } from '../src/store/enums/EntityRefKind.mjs';
+import { RelationshipFacetKind } from '../src/store/enums/RelationshipFacetKind.mjs';
+import { RelationshipFacetStrength } from '../src/store/enums/RelationshipFacetStrength.mjs';
+import { WorldStateVisibility } from '../src/store/enums/WorldStateVisibility.mjs';
 import { PovTightness } from '../src/store/enums/PovTightness.mjs';
 import { ProseDensity } from '../src/store/enums/ProseDensity.mjs';
 import { ProsePov } from '../src/store/enums/ProsePov.mjs';
@@ -490,7 +495,8 @@ function buildSoloSseStream(text) {
 /**
  * @param {ReadonlyArray<{type?: string, text: string}>} handlers
  * @param {SqliteStore | null} [store]
- * @returns {{client: OpenRouterClient, calls: Array<{payload: object}>}}
+ * @returns {{client: OpenRouterClient, calls: Array<{payload: object, wirePayload: object}>}}
+ * @throws {Error}
  */
 function createScriptedOpenRouterClient(handlers, store = null) {
   const queue = [...handlers];
@@ -503,8 +509,17 @@ function createScriptedOpenRouterClient(handlers, store = null) {
     },
     onSpend: store === null ? null : (spendDto) => store.recordSpend(spendDto),
     fetchImpl: async (url, init) => {
-      const payload = JSON.parse(init.body);
-      calls.push({ payload });
+      const wirePayload = JSON.parse(init.body);
+      const payload = Array.isArray(wirePayload.messages)
+        ? {
+            ...wirePayload,
+            messages: wirePayload.messages.map((messageEntry) => ({
+              ...messageEntry,
+              content: OpenRouterClient.flattenMessageContent(messageEntry.content),
+            })),
+          }
+        : wirePayload;
+      calls.push({ payload, wirePayload });
       const entry = queue.shift();
       if (entry === undefined) {
         throw new Error(`Unexpected OpenRouter call at index ${calls.length - 1}.`);
@@ -2715,9 +2730,10 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       assert.equal(result.plan.encounterAccepted, false);
       assert.equal(result.plan.npcAdds.length, 4);
 
+      const directorSystemPrompt = calls[0].payload.messages[0].content;
       const directorUserPrompt = calls[0].payload.messages[1].content;
-      assert.equal(directorUserPrompt.includes(Fixture.PlayerSectionMarker), true);
-      assert.equal(directorUserPrompt.includes(Fixture.PlayerName), true);
+      assert.equal(directorSystemPrompt.includes(Fixture.PlayerSectionMarker), true);
+      assert.equal(directorSystemPrompt.includes(Fixture.PlayerName), true);
       assert.equal(directorUserPrompt.includes(Fixture.DefIronLaw), true);
 
       const narratorMessages = calls[1].payload.messages;
@@ -2834,6 +2850,7 @@ describe('Solo TurnEngine pipeline, glossary, and rollback', () => {
       });
 
       assert.equal(calls.length, 2);
+      assert.equal(calls[0].payload.messages[0].content.includes(Fixture.PlayerSectionMarker), false);
       assert.equal(calls[0].payload.messages[1].content.includes(Fixture.PlayerSectionMarker), false);
       assert.equal(
         calls[1].payload.messages.every((message) => {
@@ -5919,13 +5936,13 @@ describe('RP #4 Task 2: Solo secret isolation and player summary split', () => {
         player: soloWorld.player,
         client,
       }));
-      const withSecretUser = calls[SOLO_SECRET_SUITE.FirstIndex].payload.messages[SOLO_SECRET_SUITE.UserIndex].content;
-      const premisePos = withSecretUser.indexOf(SOLO_SECRET_SUITE.PremiseHeading);
-      const secretPos = withSecretUser.indexOf(Director.Settings.SecretPremiseHeading);
-      const stylePos = withSecretUser.indexOf(SOLO_SECRET_SUITE.StyleNotesHeading);
+      const withSecretSystem = calls[SOLO_SECRET_SUITE.FirstIndex].payload.messages[SOLO_SECRET_SUITE.FirstIndex].content;
+      const premisePos = withSecretSystem.indexOf(SOLO_SECRET_SUITE.PremiseHeading);
+      const secretPos = withSecretSystem.indexOf(Director.Settings.SecretPremiseHeading);
+      const stylePos = withSecretSystem.indexOf(SOLO_SECRET_SUITE.StyleNotesHeading);
       assert.equal(secretPos > premisePos, true);
       assert.equal(stylePos > secretPos, true);
-      assert.equal(withSecretUser.includes(SOLO_SECRET_SUITE.SecretPremise), true);
+      assert.equal(withSecretSystem.includes(SOLO_SECRET_SUITE.SecretPremise), true);
 
       for (const [blankIndex, blankSecret] of SOLO_SECRET_SUITE.BlankValues.entries()) {
         await Director.planTurn(buildSoloPlanTurnOptions({
@@ -5933,8 +5950,8 @@ describe('RP #4 Task 2: Solo secret isolation and player summary split', () => {
           player: soloWorld.player,
           client,
         }));
-        const blankUser = calls[SOLO_SECRET_SUITE.OneCount + blankIndex].payload.messages[SOLO_SECRET_SUITE.UserIndex].content;
-        assert.equal(blankUser.includes(Director.Settings.SecretPremiseHeading), false);
+        const blankSystem = calls[SOLO_SECRET_SUITE.OneCount + blankIndex].payload.messages[SOLO_SECRET_SUITE.FirstIndex].content;
+        assert.equal(blankSystem.includes(Director.Settings.SecretPremiseHeading), false);
       }
 
       const narratorWithSecret = Narrator.buildMessages({
@@ -7131,9 +7148,18 @@ describe(SOLO_REFUSAL_TASK3_SUITE.SuiteName, () => {
       onSpend: (spendDto) => store.recordSpend(spendDto),
       replyLog,
       fetchImpl: async (url, init) => {
-        const payload = JSON.parse(init.body);
+        const wirePayload = JSON.parse(init.body);
+        const payload = Array.isArray(wirePayload.messages)
+          ? {
+              ...wirePayload,
+              messages: wirePayload.messages.map((messageEntry) => ({
+                ...messageEntry,
+                content: OpenRouterClient.flattenMessageContent(messageEntry.content),
+              })),
+            }
+          : wirePayload;
         const callIndex = calls.length;
-        calls.push({ payload });
+        calls.push({ payload, wirePayload });
         const entry = queue.shift();
         if (entry === undefined) {
           throw new Error(`Unexpected Solo OpenRouter call #${callIndex}.`);
@@ -8990,8 +9016,17 @@ describe('Explicit / NSFW active prompting and omitted <style> promotion (Freeus
       },
       onSpend: (spendDto) => store.recordSpend(spendDto),
       fetchImpl: async (url, init) => {
-        const payload = JSON.parse(init.body);
-        calls.push({ payload });
+        const wirePayload = JSON.parse(init.body);
+        const payload = Array.isArray(wirePayload.messages)
+          ? {
+              ...wirePayload,
+              messages: wirePayload.messages.map((messageEntry) => ({
+                ...messageEntry,
+                content: OpenRouterClient.flattenMessageContent(messageEntry.content),
+              })),
+            }
+          : wirePayload;
+        calls.push({ payload, wirePayload });
         const entry = queue.shift();
         if (entry === undefined) {
           throw new Error(`Unexpected NSFW test OpenRouter call at index ${calls.length - nsfwSuite.One}.`);
@@ -9525,14 +9560,11 @@ describe('Solo Director and Solo Narrator worldDirection and custom content guid
     assert.equal(firstSystem.includes(Director.Settings.WorldDirectionRule), true);
     assert.equal(firstSystem.includes(ContentGuidance.Settings.ExplicitNsfwDirectorFramingLine), true);
     assert.equal(firstSystem.includes(soloWdSuite.CustomDirectorGuidance), true);
-    assert.equal(firstUser.includes(soloWdSuite.ExpectedWorldDirHeader), true);
-    const styleIdx = firstUser.indexOf(soloWdSuite.StyleNotesHeaderPrefix);
-    const worldDirIdx = firstUser.indexOf(soloWdSuite.WorldDirHeaderPrefix);
-    const sceneStateIdx = firstUser.indexOf(soloWdSuite.CurrentSceneStatePrefix);
-    assert.equal(
-      styleIdx >= soloWdSuite.Zero && styleIdx < worldDirIdx && worldDirIdx < sceneStateIdx,
-      true,
-    );
+    assert.equal(firstSystem.includes(soloWdSuite.ExpectedWorldDirHeader), true);
+    const styleIdx = firstSystem.indexOf(soloWdSuite.StyleNotesHeaderPrefix);
+    const worldDirIdx = firstSystem.indexOf(soloWdSuite.WorldDirHeaderPrefix);
+    assert.equal(styleIdx >= soloWdSuite.Zero && styleIdx < worldDirIdx, true);
+    assert.equal(firstUser.includes(soloWdSuite.CurrentSceneStatePrefix), true);
 
     const retrySystem = capturedCalls[soloWdSuite.One].messages[soloWdSuite.Zero].content;
     assert.equal(retrySystem.includes(ContentGuidance.Settings.LogicFramingLine), true);
@@ -9567,7 +9599,7 @@ describe('Solo Director and Solo Narrator worldDirection and custom content guid
         },
       },
     });
-    assert.equal(blankCalls[soloWdSuite.Zero].messages[soloWdSuite.One].content.includes(soloWdSuite.WorldDirHeaderPrefix), false);
+    assert.equal(blankCalls[soloWdSuite.Zero].messages[soloWdSuite.Zero].content.includes(soloWdSuite.WorldDirHeaderPrefix), false);
   });
 
   it('Solo Narrator injects World direction in Stage note, applies custom proseContentGuidance, and bypasses custom guidance on nonExplicitRetry', () => {
@@ -9681,11 +9713,10 @@ describe('Solo Director and Solo Narrator worldDirection and custom content guid
       },
     });
     const withDirSystem = withDirCalls[soloSessionSuite.Zero].messages[soloSessionSuite.Zero].content;
-    const withDirUser = withDirCalls[soloSessionSuite.Zero].messages[soloSessionSuite.One].content;
     assert.equal(withDirSystem.includes(Director.Settings.SessionFocusRule), true);
     assert.equal(
-      withDirUser.indexOf(`${Director.Settings.SessionFocusHeader}${soloSessionSuite.SessionFocus}`) >
-        withDirUser.indexOf(`${Director.Settings.WorldDirectionHeader}${soloSessionSuite.WorldDirection}`),
+      withDirSystem.indexOf(`${Director.Settings.SessionFocusHeader}${soloSessionSuite.SessionFocus}`) >
+        withDirSystem.indexOf(`${Director.Settings.WorldDirectionHeader}${soloSessionSuite.WorldDirection}`),
       true,
     );
 
@@ -9713,10 +9744,10 @@ describe('Solo Director and Solo Narrator worldDirection and custom content guid
         },
       },
     });
-    const noWorldDirUser = noWorldDirCalls[soloSessionSuite.Zero].messages[soloSessionSuite.One].content;
+    const noWorldDirSystem = noWorldDirCalls[soloSessionSuite.Zero].messages[soloSessionSuite.Zero].content;
     assert.equal(
-      noWorldDirUser.indexOf(`${Director.Settings.SessionFocusHeader}${soloSessionSuite.SessionFocus}`) >
-        noWorldDirUser.indexOf(`${soloSessionSuite.StyleNotesHeader}${soloSessionSuite.StyleNotes}`),
+      noWorldDirSystem.indexOf(`${Director.Settings.SessionFocusHeader}${soloSessionSuite.SessionFocus}`) >
+        noWorldDirSystem.indexOf(`${soloSessionSuite.StyleNotesHeader}${soloSessionSuite.StyleNotes}`),
       true,
     );
 
@@ -9744,7 +9775,7 @@ describe('Solo Director and Solo Narrator worldDirection and custom content guid
       },
     });
     assert.equal(
-      blankCalls[soloSessionSuite.Zero].messages[soloSessionSuite.One].content.includes(
+      blankCalls[soloSessionSuite.Zero].messages[soloSessionSuite.Zero].content.includes(
         Director.Settings.SessionFocusHeader,
       ),
       false,
@@ -9862,8 +9893,8 @@ describe('Solo Director and Solo Narrator worldDirection and custom content guid
       });
       await engine.runTurn({ campaignId: normalWorld.campaign.id, text: soloRp43.TurnText });
 
-      const directorUser = calls[soloRp43.Zero].payload.messages[soloRp43.One].content;
-      assert.equal(directorUser.includes(`${Director.Settings.SessionFocusHeader}${soloRp43.SessionFocus}`), true);
+      const directorSystem = calls[soloRp43.Zero].payload.messages[soloRp43.Zero].content;
+      assert.equal(directorSystem.includes(`${Director.Settings.SessionFocusHeader}${soloRp43.SessionFocus}`), true);
 
       const narratorStage = NarratorMessageShape.stageNoteBody(
         NarratorMessageShape.finalUserContent(calls[soloRp43.One].payload.messages),
@@ -9940,6 +9971,364 @@ describe('Solo Director and Solo Narrator worldDirection and custom content guid
       assert.equal(retryStage.includes(soloRp43.RuleX1Marker), false);
     } finally {
       retryWorld.store.close();
+    }
+  });
+});
+
+const SOLO_RP44_TASK1_SUITE = Object.freeze({
+  SuiteTitle: 'RP #44 Task 1: Solo Director present-only relationships and 4-facet cap',
+  TestSoloDirectorScoping: 'keeps player <-> active/remote NPC and pre-Scribe subject-slug pairs, drops departed NPC and off-scene subject pairs, and caps active facets at pinned + 4',
+  Zero: 0,
+  One: 1,
+  Four: 4,
+  LargeContext: 32000,
+  ActiveNpcHandle: 'sub-factor-vane',
+  ActiveNpcName: 'Sub-Factor Vane',
+  UnnamedNpcHandle: 'nameless-scout',
+  UnnamedNpcAppearance: 'Cloaked scout watching the river beacon',
+  EmptyText: '',
+  RemoteNpcHandle: 'radio-scout',
+  RemoteNpcName: 'Radio Scout',
+  DepartedNpcHandle: 'old-porter',
+  DepartedNpcName: 'Old Porter',
+  OffsceneSubjectRef: 'brass-siphon',
+  OffsceneSubjectName: 'Brass Siphon-Rig',
+  BondActiveNpc: 'Wary trade counterpart at the locks.',
+  BondPreScribeSubject: 'Heard Vane ran the northern barges before arrival.',
+  BondUnnamedSubject: 'Recognizes the unnamed scout from the river beacon.',
+  BondRemoteNpc: 'Relies on Scout for relay signals.',
+  BondDepartedNpc: 'Owed the porter a lantern coin.',
+  BondOffsceneSubject: 'Obsessed with keeping the siphon-rig pressurized.',
+  PinnedFaintFacet: 'Pinned faint curiosity about Vane ledger marks.',
+  DeepFacetOne: 'Deep respect for Vane lock timing.',
+  DeepFacetTwo: 'Deep suspicion of Vane toll math.',
+  DeepFacetThree: 'Deep wariness around Vane guards.',
+  SteadyFacetKeep: 'Steady patience during canal talks.',
+  FaintFacetDrop: 'Oldest faint irritation over wet boots.',
+  TurnTextNamingDeparted: 'I ask Sub-Factor Vane whether Old Porter ever left the brass siphon key behind.',
+  DirectorReply: [
+    '<scene changed="no" day="1" time="Morning" location="North Gate" type="public"/>',
+    '<situation>Canal ledger talk at the north gate.</situation>',
+    '<narrator>Vane taps the ledger once and listens.</narrator>',
+  ].join('\n'),
+  NarratorReply: 'Sub-Factor Vane sets the brass ledger down beside the gatepost.',
+});
+
+describe(SOLO_RP44_TASK1_SUITE.SuiteTitle, () => {
+  it(SOLO_RP44_TASK1_SUITE.TestSoloDirectorScoping, async () => {
+    const suite = SOLO_RP44_TASK1_SUITE;
+    const soloWorld = createSoloWorld();
+    try {
+      const { store, campaign, player } = soloWorld;
+      store.createEncounterNpc(campaign.id, {
+        handle: suite.ActiveNpcHandle,
+        name: suite.ActiveNpcName,
+      });
+      store.createEncounterNpc(campaign.id, {
+        handle: suite.UnnamedNpcHandle,
+        name: suite.EmptyText,
+        appearance: suite.UnnamedNpcAppearance,
+      });
+      const remoteNpc = store.createEncounterNpc(campaign.id, {
+        handle: suite.RemoteNpcHandle,
+        name: suite.RemoteNpcName,
+      });
+      const departedNpc = store.createEncounterNpc(campaign.id, {
+        handle: suite.DepartedNpcHandle,
+        name: suite.DepartedNpcName,
+      });
+      store.replaceEncounterNpcs(
+        campaign.id,
+        store.listAllEncounterNpcs(campaign.id).map((npc) => {
+          if (npc.id === remoteNpc.id) {
+            return { ...npc, presence: EncounterNpcPresence.Remote, active: false };
+          }
+          if (npc.id === departedNpc.id) {
+            return { ...npc, presence: EncounterNpcPresence.Departed, active: false, leftTurnSeq: suite.One };
+          }
+          return npc;
+        }),
+      );
+
+      const activePair = store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: player.id,
+        fromLabel: player.name,
+        toKind: EntityRefKind.Npc,
+        toRef: suite.ActiveNpcHandle,
+        toLabel: suite.ActiveNpcName,
+        bond: suite.BondActiveNpc,
+        visibility: WorldStateVisibility.Public,
+      });
+      store.worldState.createFacet(campaign.id, activePair.id, {
+        kind: RelationshipFacetKind.Likes,
+        strength: RelationshipFacetStrength.Faint,
+        text: suite.FaintFacetDrop,
+        visibility: WorldStateVisibility.Public,
+        pinned: false,
+      });
+      store.worldState.createFacet(campaign.id, activePair.id, {
+        kind: RelationshipFacetKind.Respects,
+        strength: RelationshipFacetStrength.Faint,
+        text: suite.PinnedFaintFacet,
+        visibility: WorldStateVisibility.Public,
+        pinned: true,
+      });
+      store.worldState.createFacet(campaign.id, activePair.id, {
+        kind: RelationshipFacetKind.Trusts,
+        strength: RelationshipFacetStrength.Steady,
+        text: suite.SteadyFacetKeep,
+        visibility: WorldStateVisibility.Public,
+        pinned: false,
+      });
+      for (const deepText of [suite.DeepFacetOne, suite.DeepFacetTwo, suite.DeepFacetThree]) {
+        store.worldState.createFacet(campaign.id, activePair.id, {
+          kind: RelationshipFacetKind.Distrusts,
+          strength: RelationshipFacetStrength.Deep,
+          text: deepText,
+          visibility: WorldStateVisibility.Public,
+          pinned: false,
+        });
+      }
+
+      store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: player.id,
+        fromLabel: player.name,
+        toKind: EntityRefKind.Subject,
+        toRef: suite.ActiveNpcHandle,
+        toLabel: suite.ActiveNpcName,
+        bond: suite.BondPreScribeSubject,
+        visibility: WorldStateVisibility.Public,
+      });
+      store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: player.id,
+        fromLabel: player.name,
+        toKind: EntityRefKind.Subject,
+        toRef: suite.UnnamedNpcHandle,
+        toLabel: suite.UnnamedNpcHandle,
+        bond: suite.BondUnnamedSubject,
+        visibility: WorldStateVisibility.Public,
+      });
+      store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: player.id,
+        fromLabel: player.name,
+        toKind: EntityRefKind.Npc,
+        toRef: suite.RemoteNpcHandle,
+        toLabel: suite.RemoteNpcName,
+        bond: suite.BondRemoteNpc,
+        visibility: WorldStateVisibility.Public,
+      });
+      store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Character,
+        fromRef: player.id,
+        fromLabel: player.name,
+        toKind: EntityRefKind.Npc,
+        toRef: suite.DepartedNpcHandle,
+        toLabel: suite.DepartedNpcName,
+        bond: suite.BondDepartedNpc,
+        visibility: WorldStateVisibility.Public,
+      });
+      store.worldState.upsertRelationship(campaign.id, {
+        fromKind: EntityRefKind.Npc,
+        fromRef: suite.ActiveNpcHandle,
+        fromLabel: suite.ActiveNpcName,
+        toKind: EntityRefKind.Subject,
+        toRef: suite.OffsceneSubjectRef,
+        toLabel: suite.OffsceneSubjectName,
+        bond: suite.BondOffsceneSubject,
+        visibility: WorldStateVisibility.Public,
+      });
+
+      const { client, calls } = createScriptedOpenRouterClient([
+        { text: suite.DirectorReply },
+        { type: Fixture.StreamEntryType, text: suite.NarratorReply },
+      ], store);
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: soloWorld.throwingScribe,
+        pedantService: soloWorld.throwingPedant,
+        random: RandomSequence.of(suite.MissDraws),
+        modelCatalog: createCatalogStub({
+          [Fixture.ModelDirector]: suite.LargeContext,
+          [Fixture.ModelComposer]: suite.LargeContext,
+        }),
+      });
+
+      await engine.runTurn({ campaignId: campaign.id, text: suite.TurnTextNamingDeparted });
+
+      const directorSystem = calls[suite.Zero].payload.messages[suite.Zero].content;
+      assert.equal(directorSystem.includes(suite.BondActiveNpc), true);
+      assert.equal(directorSystem.includes(suite.BondPreScribeSubject), true);
+      assert.equal(directorSystem.includes(suite.BondUnnamedSubject), true);
+      assert.equal(directorSystem.includes(suite.BondRemoteNpc), true);
+      assert.equal(directorSystem.includes(suite.BondDepartedNpc), false);
+      assert.equal(directorSystem.includes(suite.BondOffsceneSubject), false);
+
+      assert.equal(directorSystem.includes(suite.PinnedFaintFacet), true);
+      assert.equal(directorSystem.includes(suite.DeepFacetOne), true);
+      assert.equal(directorSystem.includes(suite.DeepFacetTwo), true);
+      assert.equal(directorSystem.includes(suite.DeepFacetThree), true);
+      assert.equal(directorSystem.includes(suite.SteadyFacetKeep), true);
+      assert.equal(directorSystem.includes(suite.FaintFacetDrop), false);
+      assert.equal(WorldStateSlice.Settings.DefaultMaxFacetsPerRelationship, suite.Four);
+    } finally {
+      soloWorld.store.close();
+    }
+  });
+});
+
+const RP44_TASK3_SOLO_CACHE_SUITE = Object.freeze({
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  LargeContext: 128000,
+  EphemeralControl: Object.freeze({ type: 'ephemeral' }),
+  RelationshipsOpen: '<relationships>',
+  SceneStateOpen: '<scene_state>',
+  RelationshipsBlock: '<relationships>\nR1 | Rowan -> Mara: wary allies\n</relationships>',
+  TurnOneText: 'Rowan inspects the harbor gate ledger.',
+  TurnTwoText: 'Rowan asks the clerk about the night barge.',
+  GateCorrectionText: 'Stay at the gatehouse and do not jump the clock.',
+  GarbledDirectorReply: 'Let us narrate the clerk speaking without any XML tags.',
+  DirectorReplyTurnOne: [
+    '<scene changed="no">Salt Gate | day 1 | Morning | public</scene>',
+    '<duration>short</duration>',
+    '<busy>sparse</busy>',
+    '<setting>outdoors</setting>',
+    '<situation>Morning mist hangs over the harbor gate.</situation>',
+    '<input>player</input>',
+    '<encounter accepted="no"></encounter>',
+    '<pacing>narrator_only</pacing>',
+    '<narrator size="beat">The gate clerk taps the wet ledger and waits for Rowan.</narrator>',
+    '<style>none</style>',
+  ].join('\n'),
+  DirectorReplyTurnTwo: [
+    '<scene changed="yes">Harbor Pier | day 1 | Afternoon | public</scene>',
+    '<duration>medium</duration>',
+    '<busy>busy</busy>',
+    '<setting>outdoors</setting>',
+    '<situation>Barges creak along the afternoon pier.</situation>',
+    '<input>player</input>',
+    '<encounter accepted="no"></encounter>',
+    '<pacing>narrator_only</pacing>',
+    '<narrator size="beat">A dockhand points toward the black-hulled barge.</narrator>',
+    '<style>none</style>',
+  ].join('\n'),
+  NarratorReplyOne: 'The gate clerk taps the wet ledger beside the lantern.',
+  NarratorReplyTwo: 'Salt wind snaps across the pier as a dockhand points out the barge.',
+  MissDraws: Object.freeze([0.99, 0.99, 0.99, 0.99]),
+  TestSoloDirectorCaching: 'keeps Solo Director Zone 1 byte-identical across turns, gate_correction replans, FormatRepair retries, and empty-relationships whole-message caching',
+  TestSoloNarratorCaching: 'keeps Solo Narrator Zone 1 byte-identical across consecutive turns while <scene_state> changes in Zone 2',
+});
+
+describe('RP #44 Task 3: Solo Director & Narrator Prompt Caching Prefix Invariance', () => {
+  it(RP44_TASK3_SOLO_CACHE_SUITE.TestSoloDirectorCaching, async () => {
+    const suite = RP44_TASK3_SOLO_CACHE_SUITE;
+    const soloWorld = createSoloWorld();
+    try {
+      const { store, campaign, player } = soloWorld;
+      const { client, calls } = createScriptedOpenRouterClient([
+        { text: suite.DirectorReplyTurnOne },
+        { text: suite.DirectorReplyTurnOne },
+        { text: suite.GarbledDirectorReply },
+        { text: suite.DirectorReplyTurnOne },
+        { text: suite.DirectorReplyTurnOne },
+      ], store);
+
+      await Director.planTurn(buildSoloPlanTurnOptions(
+        { campaign, player, client },
+        {
+          turnInput: suite.TurnOneText,
+          relationshipsText: suite.RelationshipsBlock,
+        },
+      ));
+      await Director.planTurn(buildSoloPlanTurnOptions(
+        { campaign, player, client },
+        {
+          turnInput: suite.TurnTwoText,
+          gateCorrection: suite.GateCorrectionText,
+          relationshipsText: suite.RelationshipsBlock,
+        },
+      ));
+      await Director.planTurn(buildSoloPlanTurnOptions(
+        { campaign, player, client },
+        {
+          turnInput: suite.TurnOneText,
+          relationshipsText: suite.RelationshipsBlock,
+        },
+      ));
+      await Director.planTurn(buildSoloPlanTurnOptions(
+        { campaign, player, client },
+        {
+          turnInput: suite.TurnOneText,
+        },
+      ));
+
+      assert.equal(calls.length, suite.Four + suite.One);
+      const turnOneWire = calls[suite.Zero].wirePayload.messages[suite.Zero].content;
+      const gateReplanWire = calls[suite.One].wirePayload.messages[suite.Zero].content;
+      const garbledPrimaryWire = calls[suite.Two].wirePayload.messages[suite.Zero].content;
+      const repairWire = calls[suite.Three].wirePayload.messages[suite.Zero].content;
+      const noRelWire = calls[suite.Four].wirePayload.messages[suite.Zero].content;
+
+      assert.equal(turnOneWire.length, suite.Two);
+      assert.deepEqual(turnOneWire[suite.Zero].cache_control, suite.EphemeralControl);
+      assert.deepEqual(turnOneWire[suite.Zero], gateReplanWire[suite.Zero]);
+      assert.deepEqual(turnOneWire[suite.Zero], garbledPrimaryWire[suite.Zero]);
+      assert.deepEqual(turnOneWire[suite.Zero], repairWire[suite.Zero]);
+      assert.equal(turnOneWire[suite.One].text.trimStart().startsWith(suite.RelationshipsOpen), true);
+      assert.equal(repairWire[suite.One].text.trimStart().startsWith(suite.RelationshipsOpen), true);
+      assert.equal(noRelWire.length, suite.One);
+      assert.deepEqual(noRelWire[suite.Zero], turnOneWire[suite.Zero]);
+    } finally {
+      soloWorld.store.close();
+    }
+  });
+
+  it(RP44_TASK3_SOLO_CACHE_SUITE.TestSoloNarratorCaching, async () => {
+    const suite = RP44_TASK3_SOLO_CACHE_SUITE;
+    const soloWorld = createSoloWorld();
+    try {
+      const { store, campaign } = soloWorld;
+      const { client, calls } = createScriptedOpenRouterClient([
+        { text: suite.DirectorReplyTurnOne },
+        { type: Fixture.StreamEntryType, text: suite.NarratorReplyOne },
+        { text: suite.DirectorReplyTurnTwo },
+        { type: Fixture.StreamEntryType, text: suite.NarratorReplyTwo },
+      ], store);
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: soloWorld.throwingScribe,
+        pedantService: soloWorld.throwingPedant,
+        random: RandomSequence.of(suite.MissDraws),
+        modelCatalog: createCatalogStub({
+          [Fixture.ModelDirector]: suite.LargeContext,
+          [Fixture.ModelComposer]: suite.LargeContext,
+        }),
+      });
+
+      await engine.runTurn({ campaignId: campaign.id, text: suite.TurnOneText });
+      await engine.runTurn({ campaignId: campaign.id, text: suite.TurnTwoText });
+
+      assert.equal(calls.length, suite.Four);
+      const narratorTurnOneWire = calls[suite.One].wirePayload.messages[suite.Zero].content;
+      const narratorTurnTwoWire = calls[suite.Three].wirePayload.messages[suite.Zero].content;
+      assert.equal(narratorTurnOneWire.length, suite.Two);
+      assert.equal(narratorTurnTwoWire.length, suite.Two);
+      assert.deepEqual(narratorTurnOneWire[suite.Zero].cache_control, suite.EphemeralControl);
+      assert.deepEqual(narratorTurnOneWire[suite.Zero], narratorTurnTwoWire[suite.Zero]);
+      assert.equal(narratorTurnOneWire[suite.One].text.trimStart().startsWith(suite.SceneStateOpen), true);
+      assert.equal(narratorTurnTwoWire[suite.One].text.trimStart().startsWith(suite.SceneStateOpen), true);
+      assert.notEqual(narratorTurnOneWire[suite.One].text, narratorTurnTwoWire[suite.One].text);
+    } finally {
+      soloWorld.store.close();
     }
   });
 });

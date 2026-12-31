@@ -69,6 +69,14 @@ Living index of completed foundations and upcoming major initiatives discussed f
 
 ## Upcoming Major Tasks
 
+### Prompt Caching, Scribe Fact Scoping & Present-Only Relationships (`RP #44`)
+
+- **Reference:** `docs/superpowers/specs/2026-12-31-prompt-caching-fact-scoping-and-present-relationships-design.md`, `docs/superpowers/plans/2026-12-31-prompt-caching-fact-scoping-and-present-relationships.md`, `docs/RP-TUNING-LEDGER.md` (`RP #44`)
+- **Status:** Brainstorm complete 2026-12-31 (Forks 1A, 2A, 3A locked). Spec Draft 2 & Plan Draft 2 approved by operator 2026-12-31. **All 3 Tasks Complete — Commit-ready (2026-12-31)** (`Task 1 FR1`, `Task 2 FR1`, and `Task 3 FR1` scoped re-reviews all clean `0H / 0M / 0L / 0N / 0 CL` on `Gemini Carbon (High)`, `0` audit hits across 27 files, all affected serial suites green). **RP #44 Complete.**
+- **Scope:** Strict present-only relationships (`relationshipScopeRefs`) + 4-facet cap (`maxFacetsPerRelationship`) across Director, Mind, Narrator, and Pedant + BrainRound facet consolidation rule; deterministic rollback-safe `ScribeReplay` stale `condition` expiry (`Status.Expired`, 2-scene window) + `ScribeAnalyzer` stop-rule + `StorySlice` per-category fact caps + `PedantService` scoped `F#` `LEDGER`; static-first prefix layout across `CharacterBrain`, `Director`, `Narrator`, `PedantService`, and `ScribeService` + backwards-compatible `cacheable`/`cacheBreakpoint` `cache_control` serialization + `cachedTokens`/`cacheWriteTokens` logging in `ReplyLog`.
+
+---
+
 ### Prose & Style Control Layer (`RP #43`)
 
 - **Reference:** `docs/superpowers/specs/2026-12-31-prose-and-style-control-layer-design.md`, `docs/superpowers/plans/2026-12-31-prose-and-style-control-layer.md`, `docs/RP-TUNING-LEDGER.md` (`RP #43`)

@@ -2187,4 +2187,205 @@ describe('StoryReminderContext and StoryReminderService', () => {
       ensembleStore.close();
     }
   });
+
+  it('excludes Replay-expired Scene-1 conditions (fact.ended = null) from spoiler-free active StoryReminderContext facts', () => {
+    const expiredSuite = Object.freeze({
+      SceneOne: 1,
+      SceneTwo: 2,
+      SceneThree: 3,
+      SubjectFrostId: 'S1',
+      ConditionCategory: 'condition',
+      ExpiredConditionText: 'soaked wool cloak from the first pier squall',
+      RetainedConditionText: 'fresh linen wrap over his left knuckles',
+      PlacePier: 'Lantern Quay',
+      PlaceHall: 'Council Hall',
+      PlaceBridge: 'Iron Bridge',
+      TurnPromptOne: 'Frost waits on the rainy quay.',
+      TurnReplyOne: 'Rain drums across the timbers.',
+      TurnPromptTwo: 'Frost steps into the council hall.',
+      TurnReplyTwo: 'Braziers warm the stone floor.',
+      TurnPromptThree: 'Frost crosses the iron bridge.',
+      TurnReplyThree: 'Mist drifts along the parapet.',
+      SummaryOne: 'Arrival in the rain.',
+      SummaryTwo: 'Hall meeting.',
+      SummaryThree: 'Bridge watch.',
+      QuestionText: 'What is Frost wearing or injured with?',
+      ExpiredBracketTag: '[Expired]',
+      Space: ' ',
+    });
+
+    const store = new SqliteStore(ReminderSuite.MemoryDb);
+    try {
+      const campaign = store.createCampaign({
+        title: ReminderSuite.TitleEnsemble,
+        premise: ReminderSuite.PublicPremise,
+        campaignType: CampaignType.Ensemble,
+      });
+      const frost = store.createCharacter(campaign.id, {
+        slug: ReminderSuite.PlayerSlug,
+        name: ReminderSuite.PlayerName,
+        isPlayer: true,
+        tier: CharacterTier.Main,
+        scribeSubjectId: expiredSuite.SubjectFrostId,
+      });
+      store.updateCampaign(campaign.id, { playerCharacterId: frost.id });
+
+      const sceneOneState = {
+        ...campaign.sceneState,
+        location: expiredSuite.PlacePier,
+        presentIds: [frost.id],
+      };
+      const pairOne = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: expiredSuite.TurnPromptOne, sceneNumber: expiredSuite.SceneOne, witnessIds: [frost.id] },
+        userBeat: { speakerType: SpeakerType.Player, characterId: frost.id, speakerName: frost.name, text: expiredSuite.TurnPromptOne, witnessIds: [frost.id] },
+        assistantTurn: { mode: TurnMode.Normal, rawText: expiredSuite.TurnReplyOne, sceneNumber: expiredSuite.SceneOne, witnessIds: [frost.id] },
+        assistantBeats: [{ speakerType: SpeakerType.Narrator, characterId: null, speakerName: SpeakerType.label(SpeakerType.Narrator), text: expiredSuite.TurnReplyOne, witnessIds: [frost.id] }],
+        nextSceneState: sceneOneState,
+      });
+      const sceneTwoState = {
+        ...sceneOneState,
+        location: expiredSuite.PlaceHall,
+        sceneNumber: expiredSuite.SceneTwo,
+      };
+      const pairTwo = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: expiredSuite.TurnPromptTwo, sceneNumber: expiredSuite.SceneTwo, witnessIds: [frost.id] },
+        userBeat: { speakerType: SpeakerType.Player, characterId: frost.id, speakerName: frost.name, text: expiredSuite.TurnPromptTwo, witnessIds: [frost.id] },
+        assistantTurn: { mode: TurnMode.Normal, rawText: expiredSuite.TurnReplyTwo, sceneNumber: expiredSuite.SceneTwo, witnessIds: [frost.id] },
+        assistantBeats: [{ speakerType: SpeakerType.Narrator, characterId: null, speakerName: SpeakerType.label(SpeakerType.Narrator), text: expiredSuite.TurnReplyTwo, witnessIds: [frost.id] }],
+        nextSceneState: sceneTwoState,
+      });
+      const sceneThreeState = {
+        ...sceneTwoState,
+        location: expiredSuite.PlaceBridge,
+        sceneNumber: expiredSuite.SceneThree,
+      };
+      const pairThree = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: { mode: TurnMode.Normal, rawText: expiredSuite.TurnPromptThree, sceneNumber: expiredSuite.SceneThree, witnessIds: [frost.id] },
+        userBeat: { speakerType: SpeakerType.Player, characterId: frost.id, speakerName: frost.name, text: expiredSuite.TurnPromptThree, witnessIds: [frost.id] },
+        assistantTurn: { mode: TurnMode.Normal, rawText: expiredSuite.TurnReplyThree, sceneNumber: expiredSuite.SceneThree, witnessIds: [frost.id] },
+        assistantBeats: [{ speakerType: SpeakerType.Narrator, characterId: null, speakerName: SpeakerType.label(SpeakerType.Narrator), text: expiredSuite.TurnReplyThree, witnessIds: [frost.id] }],
+        nextSceneState: sceneThreeState,
+      });
+
+      const scribeService = new ScribeService({ store });
+      const loaded = scribeService.loadState(campaign.id);
+      const messageById = new Map(loaded.messages.map((message) => [message.id, message]));
+      const msgUserOne = messageById.get(pairOne.userTurn.id);
+      const msgAssistOne = messageById.get(pairOne.assistantTurn.id);
+      const msgUserTwo = messageById.get(pairTwo.userTurn.id);
+      const msgAssistTwo = messageById.get(pairTwo.assistantTurn.id);
+      const msgUserThree = messageById.get(pairThree.userTurn.id);
+      const msgAssistThree = messageById.get(pairThree.assistantTurn.id);
+      const appendOutcome = ScribeLogCore.append(loaded.log, loaded.state, [
+        { type: ScribeAnswer.Type.Subject, label: frost.name, kind: ScribeCategory.SubjectKinds.Character },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: frost.name,
+          category: expiredSuite.ConditionCategory,
+          target: null,
+          text: expiredSuite.ExpiredConditionText,
+          hidden: false,
+          position: msgAssistOne.position,
+        },
+        {
+          type: ScribeAnswer.Type.Scene,
+          day: expiredSuite.SceneOne,
+          first: msgUserOne.position,
+          last: msgAssistOne.position,
+          place: expiredSuite.PlacePier,
+          reach: ScribeAnswer.Reach.Public,
+          present: [{ label: frost.name, from: null, until: null }],
+          summary: expiredSuite.SummaryOne,
+        },
+        {
+          type: ScribeAnswer.Type.Fact,
+          label: frost.name,
+          category: expiredSuite.ConditionCategory,
+          target: null,
+          text: expiredSuite.RetainedConditionText,
+          hidden: false,
+          position: msgAssistTwo.position,
+        },
+        {
+          type: ScribeAnswer.Type.Scene,
+          day: expiredSuite.SceneOne,
+          first: msgUserTwo.position,
+          last: msgAssistTwo.position,
+          place: expiredSuite.PlaceHall,
+          reach: ScribeAnswer.Reach.Public,
+          present: [{ label: frost.name, from: null, until: null }],
+          summary: expiredSuite.SummaryTwo,
+        },
+        {
+          type: ScribeAnswer.Type.Scene,
+          day: expiredSuite.SceneOne,
+          first: msgUserThree.position,
+          last: msgAssistThree.position,
+          place: expiredSuite.PlaceBridge,
+          reach: ScribeAnswer.Reach.Public,
+          present: [{ label: frost.name, from: null, until: null }],
+          summary: expiredSuite.SummaryThree,
+        },
+      ], { origin: ScribeLogCore.Origin.Story, messages: loaded.messages });
+      assert.equal(appendOutcome.refused.length, ReminderSuite.Zero);
+      store.saveScribeBook(campaign.id, {
+        bookJson: JSON.stringify(loaded.log),
+        lastTurnSeq: pairThree.assistantTurn.seq,
+        dirty: false,
+      });
+
+      const replayed = scribeService.loadState(campaign.id);
+      const expiredFact = replayed.state.facts.find((fact) => fact.text === expiredSuite.ExpiredConditionText);
+      const retainedFact = replayed.state.facts.find((fact) => fact.text === expiredSuite.RetainedConditionText);
+      assert.equal(expiredFact.status, ScribeReplay.Status.Expired);
+      assert.equal(expiredFact.ended, null);
+      assert.equal(retainedFact.status, ScribeReplay.Status.InForce);
+
+      const snapshot = StoryReminderContext.loadSnapshot({
+        store,
+        scribeService,
+        campaign: store.getCampaign(campaign.id),
+        includeSecrets: false,
+      });
+      const frostRecord = snapshot.subjectsById.get(expiredSuite.SubjectFrostId);
+      const expiredWrap = frostRecord.visibleFacts.find((wrap) => wrap.fact.id === expiredFact.id);
+      const retainedWrap = frostRecord.visibleFacts.find((wrap) => wrap.fact.id === retainedFact.id);
+      assert.equal(expiredWrap.isHistorical, true);
+      assert.equal(expiredWrap.effectiveStatus, ScribeReplay.Status.Expired);
+      assert.equal(expiredWrap.visibleEndedReason, null);
+      assert.equal(retainedWrap.isHistorical, false);
+      assert.equal(retainedWrap.effectiveStatus, ScribeReplay.Status.InForce);
+
+      const evidence = StoryReminderContext.buildEvidence(snapshot, {
+        plan: {
+          glossary: [],
+          subjects: [`${ReminderSuite.CharacterIdPrefix}${frost.id}`],
+          worldState: [],
+          threads: [],
+          hooks: [],
+          searchTerms: [],
+        },
+        question: expiredSuite.QuestionText,
+      });
+      const activeSubjectsBlock = evidence.retrievedLoreBlocks.find(
+        (block) => block.text.startsWith(StoryReminderContext.Settings.LoreHeading.Subjects),
+      );
+      const historicalSubjectsBlock = evidence.retrievedLoreBlocks.find(
+        (block) => block.text.startsWith(StoryReminderContext.Settings.LoreHeading.HistoricalSubjects),
+      );
+      assert.notEqual(activeSubjectsBlock, undefined);
+      assert.equal(activeSubjectsBlock.text.includes(expiredSuite.RetainedConditionText), true);
+      assert.equal(activeSubjectsBlock.text.includes(expiredSuite.ExpiredConditionText), false);
+      assert.notEqual(historicalSubjectsBlock, undefined);
+      assert.equal(
+        historicalSubjectsBlock.text.includes(`${expiredSuite.ExpiredConditionText}${expiredSuite.Space}${expiredSuite.ExpiredBracketTag}`),
+        true,
+      );
+    } finally {
+      store.close();
+    }
+  });
 });

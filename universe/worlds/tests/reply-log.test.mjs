@@ -1012,4 +1012,69 @@ describe('ReplyLogReader multimodal requestMessages formatting', () => {
     assert.equal(records[ambienceSuite.Zero].scene.ambienceGuard, ambienceSuite.AmbienceGuard);
     assert.deepEqual(records[ambienceSuite.Zero].scene.dealtStreetLife, ambienceSuite.DealtStrokes);
   });
+
+  it('records usage.cachedTokens and usage.cacheWriteTokens on call records', (testContext) => {
+    const cacheUsageSuite = Object.freeze({
+      LogDirName: 'cache-usage-logs',
+      CampaignId: 'camp-cache-usage',
+      CampaignTitle: 'Cache Ledger',
+      Model: 'google/gemini-3.8-flash',
+      ReplyText: 'ok',
+      PromptTokens: 4000,
+      CompletionTokens: 120,
+      CachedTokens: 3200,
+      CacheWriteTokens: 400,
+      CostUsd: 0.0021,
+      Utf8: 'utf8',
+      Newline: '\n',
+      Zero: 0,
+      One: 1,
+      Two: 2,
+    });
+    const logDir = path.join(createTempDir(testContext), cacheUsageSuite.LogDirName);
+    const replyLog = new ReplyLog({ logDir });
+
+    replyLog.append({
+      stage: SpendStage.Mind,
+      campaignId: cacheUsageSuite.CampaignId,
+      campaignTitle: cacheUsageSuite.CampaignTitle,
+      model: cacheUsageSuite.Model,
+      status: ReplyStatus.Ok,
+      reply: cacheUsageSuite.ReplyText,
+      usage: {
+        promptTokens: cacheUsageSuite.PromptTokens,
+        completionTokens: cacheUsageSuite.CompletionTokens,
+        cachedTokens: cacheUsageSuite.CachedTokens,
+        cacheWriteTokens: cacheUsageSuite.CacheWriteTokens,
+        costUsd: cacheUsageSuite.CostUsd,
+      },
+    });
+    replyLog.append({
+      stage: SpendStage.Director,
+      campaignId: cacheUsageSuite.CampaignId,
+      campaignTitle: cacheUsageSuite.CampaignTitle,
+      model: cacheUsageSuite.Model,
+      status: ReplyStatus.Ok,
+      reply: cacheUsageSuite.ReplyText,
+      usage: {
+        promptTokens: cacheUsageSuite.PromptTokens,
+        completionTokens: cacheUsageSuite.CompletionTokens,
+        cachedTokens: null,
+        cacheWriteTokens: null,
+        costUsd: null,
+      },
+    });
+
+    const logFiles = fs.readdirSync(logDir);
+    const records = fs
+      .readFileSync(path.join(logDir, logFiles[cacheUsageSuite.Zero]), cacheUsageSuite.Utf8)
+      .trim()
+      .split(cacheUsageSuite.Newline)
+      .map((lineText) => JSON.parse(lineText));
+    assert.equal(records.length, cacheUsageSuite.Two);
+    assert.equal(records[cacheUsageSuite.Zero].usage.cachedTokens, cacheUsageSuite.CachedTokens);
+    assert.equal(records[cacheUsageSuite.Zero].usage.cacheWriteTokens, cacheUsageSuite.CacheWriteTokens);
+    assert.equal(records[cacheUsageSuite.One].usage.cachedTokens, null);
+    assert.equal(records[cacheUsageSuite.One].usage.cacheWriteTokens, null);
+  });
 });

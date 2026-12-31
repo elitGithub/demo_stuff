@@ -1523,7 +1523,7 @@ export class ScribeService {
           const attemptCompletion = await this.#client.complete({
             model: attemptModel,
             messages: [
-              { role: defaults.RoleSystem, content: attemptSystemPrompt },
+              { role: defaults.RoleSystem, content: attemptSystemPrompt, cacheable: true },
               { role: defaults.RoleUser, content: batchData.batchPrompt },
             ],
             temperature: attemptSampling.temperature,
@@ -1575,6 +1575,7 @@ export class ScribeService {
             client: this.#client,
             model: finalModel,
             systemPrompt: finalSystemPrompt,
+            systemCacheable: true,
             originalUserPrompt: batchPrompt,
             invalidOutput: completion.text,
             repairInstructions,

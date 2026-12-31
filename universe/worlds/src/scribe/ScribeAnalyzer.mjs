@@ -186,12 +186,12 @@ export const ScribeAnalyzer = Object.freeze({
       '  aka (bare alternate name, full name, or nickname ONLY — no commentary, commas, semicolons, or usage notes, and never FULLER-expanded; put when or why they use a name in background or trait)',
       '  title (a rank or honour they hold)',
       '  appearance (permanent looks only: scars, tattoos, piercings, birthmarks, the way they habitually dress)',
-      '  ability (a lasting skill, craft, or power they possess, or a permanent limit on one — never a one-off tip, conversational remark, improvised trick, or single-turn tactic)',
+      '  ability (a durable learned skill, magic, craft, or trained capability — never a single-turn tactic, one-off improvisation, or momentary move)',
     ]),
     PromptBelongingCategoryLine: '  belonging (something they own and keep)',
     PromptAnyValueAfterBelonging: Object.freeze([
       '  background (their life before the story began)',
-      '  trait (a lasting personality habit, taste, fear or preference shown repeatedly or stated as how they always are — never a one-off reaction, single-turn action, offer, threat, haggling line, or quoted speech)',
+      '  trait (a durable defining habit, demeanor, or temperament that holds across scenes — never a one-off gesture, spoken line, or passing mood)',
       '  condition (a material passing state that persists beyond the current exchange: wounds, injuries, illness, bindings or shackles, intoxication, or a notable current outfit — never fleeting expressions, blushes, moods, postures, or poetic surface marks)',
       '  feature (of a place or item), rule (how the world works; the subject is the world)',
       '',
@@ -226,13 +226,13 @@ export const ScribeAnalyzer = Object.freeze({
     ]),
     PromptRule2Lines: Object.freeze({
       Legacy:
-        '2. Facts are what stays true: what a storyteller must know to keep this person consistent next scene or next month. Never file quoted dialogue, single-turn actions, haggling, or fleeting visual beats as trait or condition. An event produces a fact only through what it leaves behind: a title, a belonging, a scar, a lasting wound, or a changed relation.',
+        '2. Facts are what stays true: what a storyteller must know to keep this person consistent next scene or next month. Never file one-off remarks, tips, quoted dialogue, single-turn tactics, haggling, or fleeting visual beats as ability, trait, or condition. An event produces a fact only through what it leaves behind: a title, a belonging, a scar, a lasting wound, or a changed relation.',
       NoBelonging:
-        '2. Facts are what stays true: what a storyteller must know to keep this person consistent next scene or next month. Never file quoted dialogue, single-turn actions, haggling, or fleeting visual beats as trait or condition. An event produces a fact only through what it leaves behind: a title, a scar, a lasting wound, or a changed relation.',
+        '2. Facts are what stays true: what a storyteller must know to keep this person consistent next scene or next month. Never file one-off remarks, tips, quoted dialogue, single-turn tactics, haggling, or fleeting visual beats as ability, trait, or condition. An event produces a fact only through what it leaves behind: a title, a scar, a lasting wound, or a changed relation.',
       NoRelation:
-        '2. Facts are what stays true: what a storyteller must know to keep this person consistent next scene or next month. Never file quoted dialogue, single-turn actions, haggling, or fleeting visual beats as trait or condition. An event produces a fact only through what it leaves behind: a title, a belonging, a scar, or a lasting wound.',
+        '2. Facts are what stays true: what a storyteller must know to keep this person consistent next scene or next month. Never file one-off remarks, tips, quoted dialogue, single-turn tactics, haggling, or fleeting visual beats as ability, trait, or condition. An event produces a fact only through what it leaves behind: a title, a belonging, a scar, or a lasting wound.',
       Migrated:
-        '2. Facts are what stays true: what a storyteller must know to keep this person consistent next scene or next month. Never file quoted dialogue, single-turn actions, haggling, or fleeting visual beats as trait or condition. An event produces a fact only through what it leaves behind: a title, a scar, or a lasting wound.',
+        '2. Facts are what stays true: what a storyteller must know to keep this person consistent next scene or next month. Never file one-off remarks, tips, quoted dialogue, single-turn tactics, haggling, or fleeting visual beats as ability, trait, or condition. An event produces a fact only through what it leaves behind: a title, a scar, or a lasting wound.',
     }),
     PromptRulesMidLines: Object.freeze([
       '3. Read the LEDGER before adding. Never repeat what it holds, even in other words.',

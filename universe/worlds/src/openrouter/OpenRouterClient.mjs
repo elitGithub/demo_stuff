@@ -87,6 +87,21 @@ export class OpenRouterClient {
     ProviderOptionBucketTypeError: 'Each providerOptions entry must be a plain object.',
     ProviderOptionUnknownKeyPrefix: 'Unsupported providerOptions key: ',
     ProviderOptionValueTypeError: 'providerOptions values must be non-empty single-line strings or finite numbers.',
+    AllowedMessageKeys: Object.freeze(['role', 'content', 'cacheable', 'cacheBreakpoint']),
+    CacheControlEphemeral: Object.freeze({ type: 'ephemeral' }),
+    HighSurrogateMin: 0xd800,
+    HighSurrogateMax: 0xdbff,
+    LowSurrogateMin: 0xdc00,
+    LowSurrogateMax: 0xdfff,
+    MessageUnknownKeyPrefix: 'Unsupported message key: ',
+    MessageCacheableTypeError: 'message.cacheable must be a boolean.',
+    MessageCacheBreakpointTypeError: 'message.cacheBreakpoint must be null or a safe integer.',
+    MessageCacheBreakpointRangeError: 'message.cacheBreakpoint must be greater than 0 and at most content.length.',
+    MessageCacheBreakpointSurrogateError: 'message.cacheBreakpoint must not split a UTF-16 surrogate pair.',
+    MessageCacheExclusiveError: 'message.cacheable and message.cacheBreakpoint cannot both be active.',
+    FlattenContentTypeError: 'content must be a string or an array of content parts.',
+    FlattenPartTypeError: 'Each content part must be a plain object.',
+    FlattenTextPartTypeError: 'Each text content part must have a string text.',
     RequestOptionsTypeError: 'Request options must be a plain object.',
     InvalidCampaignIdMessage: 'campaignId must be null or a non-empty string.',
     InvalidResponseShapeMessage: 'OpenRouter response JSON must be an object.',
@@ -274,8 +289,56 @@ export class OpenRouterClient {
   }
 
   /**
-   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, maxReasoningHeadroom?: number | null, captureReasoning?: boolean, responseFormat?: Record<string, unknown> | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} [requestOptions]
-   * @returns {Promise<Readonly<{text: string, refusal: string | null, refused: boolean, finishReason: string | null, usage: Readonly<{promptTokens: number, completionTokens: number, costUsd: number | null}>, truncated: boolean, spendId: string | null, reasoningFallback: boolean, fallbackFromReasoning: string | null}>>}
+   * @param {string} text
+   * @param {number} offset
+   * @returns {boolean}
+   */
+  static isMidSurrogatePair(text, offset) {
+    const clientSettings = OpenRouterClient.Settings;
+    if (offset <= clientSettings.Zero || offset >= text.length) {
+      return false;
+    }
+    const prevCode = text.charCodeAt(offset - clientSettings.One);
+    const nextCode = text.charCodeAt(offset);
+    return (
+      prevCode >= clientSettings.HighSurrogateMin &&
+      prevCode <= clientSettings.HighSurrogateMax &&
+      nextCode >= clientSettings.LowSurrogateMin &&
+      nextCode <= clientSettings.LowSurrogateMax
+    );
+  }
+
+  /**
+   * @param {string | ReadonlyArray<Record<string, unknown>>} content
+   * @returns {string}
+   * @throws {TypeError}
+   */
+  static flattenMessageContent(content) {
+    const clientSettings = OpenRouterClient.Settings;
+    if (typeof content === clientSettings.StringType) {
+      return content;
+    }
+    if (!Array.isArray(content)) {
+      throw new TypeError(clientSettings.FlattenContentTypeError);
+    }
+    const textParts = [];
+    for (const part of content) {
+      if (!OpenRouterClient.#isPlainObject(part)) {
+        throw new TypeError(clientSettings.FlattenPartTypeError);
+      }
+      if (part.type === clientSettings.PartTypeText) {
+        if (typeof part.text !== clientSettings.StringType) {
+          throw new TypeError(clientSettings.FlattenTextPartTypeError);
+        }
+        textParts.push(part.text);
+      }
+    }
+    return textParts.join(clientSettings.EmptyText);
+  }
+
+  /**
+   * @param {{model: string, messages: readonly {role: string, content: string, cacheable?: boolean, cacheBreakpoint?: number | null}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, maxReasoningHeadroom?: number | null, captureReasoning?: boolean, responseFormat?: Record<string, unknown> | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} [requestOptions]
+   * @returns {Promise<Readonly<{text: string, refusal: string | null, refused: boolean, finishReason: string | null, usage: Readonly<{promptTokens: number, completionTokens: number, cachedTokens: number | null, cacheWriteTokens: number | null, costUsd: number | null}>, truncated: boolean, spendId: string | null, reasoningFallback: boolean, fallbackFromReasoning: string | null}>>}
    * @throws {Error}
    */
   async complete(requestOptions = {}) {
@@ -284,7 +347,7 @@ export class OpenRouterClient {
 
   /**
    * @param {{model: string, prompt: string, aspectRatio?: string, referenceImages?: ReadonlyArray<{mimeType: string, dataBase64: string}>, providerOptions?: Record<string, Record<string, string | number>>, maxPromptChars?: number, campaignId?: string | null, signal?: AbortSignal | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null}} [requestOptions]
-   * @returns {Promise<Readonly<{mimeType: string, dataBase64: string, byteLength: number, model: string, usage: Readonly<{promptTokens: number, completionTokens: number, costUsd: number | null}>, spendId: string | null}>>}
+   * @returns {Promise<Readonly<{mimeType: string, dataBase64: string, byteLength: number, model: string, usage: Readonly<{promptTokens: number, completionTokens: number, cachedTokens: number | null, cacheWriteTokens: number | null, costUsd: number | null}>, spendId: string | null}>>}
    * @throws {Error}
    */
   async generateImage(requestOptions = {}) {
@@ -807,9 +870,9 @@ export class OpenRouterClient {
   }
 
   /**
-   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, maxReasoningHeadroom?: number | null, captureReasoning?: boolean, responseFormat?: Record<string, unknown> | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
+   * @param {{model: string, messages: readonly {role: string, content: string, cacheable?: boolean, cacheBreakpoint?: number | null}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, maxReasoningHeadroom?: number | null, captureReasoning?: boolean, responseFormat?: Record<string, unknown> | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
    * @param {{allowMandatoryFallback?: boolean, allowReasoningExhaustedRetry?: boolean}} [retryControl]
-   * @returns {Promise<Readonly<{text: string, refusal: string | null, refused: boolean, finishReason: string | null, usage: Readonly<{promptTokens: number, completionTokens: number, costUsd: number | null}>, truncated: boolean, spendId: string | null, reasoningFallback: boolean, fallbackFromReasoning: string | null}>>}
+   * @returns {Promise<Readonly<{text: string, refusal: string | null, refused: boolean, finishReason: string | null, usage: Readonly<{promptTokens: number, completionTokens: number, cachedTokens: number | null, cacheWriteTokens: number | null, costUsd: number | null}>, truncated: boolean, spendId: string | null, reasoningFallback: boolean, fallbackFromReasoning: string | null}>>}
    * @throws {Error}
    */
   async #completeInternal(requestOptions, retryControl = {}) {
@@ -1111,8 +1174,8 @@ export class OpenRouterClient {
   }
 
   /**
-   * @param {{model: string, messages: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, maxReasoningHeadroom?: number | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onDelta?: ((delta: string) => void | Promise<void>) | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} [requestOptions]
-   * @returns {Promise<Readonly<{text: string, refusal: string | null, refused: boolean, finishReason: string | null, usage: Readonly<{promptTokens: number, completionTokens: number, costUsd: number | null}>, truncated: boolean, spendId: string | null}>>}
+   * @param {{model: string, messages: readonly {role: string, content: string, cacheable?: boolean, cacheBreakpoint?: number | null}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, maxReasoningHeadroom?: number | null, signal?: AbortSignal | null, stage: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onDelta?: ((delta: string) => void | Promise<void>) | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} [requestOptions]
+   * @returns {Promise<Readonly<{text: string, refusal: string | null, refused: boolean, finishReason: string | null, usage: Readonly<{promptTokens: number, completionTokens: number, cachedTokens: number | null, cacheWriteTokens: number | null, costUsd: number | null}>, truncated: boolean, spendId: string | null}>>}
    * @throws {Error}
    */
   async stream(requestOptions = {}) {
@@ -1186,11 +1249,7 @@ export class OpenRouterClient {
         let accumulatedText = clientSettings.EmptyText;
         let accumulatedRefusal = clientSettings.EmptyText;
         let finishReason = null;
-        let usage = {
-          promptTokens: 0,
-          completionTokens: 0,
-          costUsd: null,
-        };
+        let usage = this.#extractUsage(null);
         let receivedUsage = false;
         let bytesEmitted = 0;
         let readerClosed = false;
@@ -1608,9 +1667,9 @@ export class OpenRouterClient {
   }
 
   /**
-   * @param {{model?: string, messages?: readonly {role: string, content: string}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, maxReasoningHeadroom?: number | null, captureReasoning?: boolean, responseFormat?: Record<string, unknown> | null, onDelta?: ((delta: string) => void | Promise<void>) | null, signal?: AbortSignal | null, stage?: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
+   * @param {{model?: string, messages?: readonly {role: string, content: string, cacheable?: boolean, cacheBreakpoint?: number | null}[], temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, maxTokens?: number | null, maxReasoningHeadroom?: number | null, captureReasoning?: boolean, responseFormat?: Record<string, unknown> | null, onDelta?: ((delta: string) => void | Promise<void>) | null, signal?: AbortSignal | null, stage?: string, campaignId?: string | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, onRetry?: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => void | Promise<void>) | null}} requestOptions
    * @param {boolean} isStream
-   * @returns {Promise<{url: string, apiKey: string, model: string, stage: string, campaignId: string | null, logContext: Readonly<{runId: string | null, turnSeq: number | null, action: string | null, characterName: string | null, campaignTitle: string | null}>, sampling: Readonly<{temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string | null, maxTokens: number | null}>, promptChars: number, captureReasoning: boolean, signal: AbortSignal | null, onDelta: ((delta: string) => void | Promise<void>) | null, notify: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => Promise<void>) | undefined, headers: Record<string, string>, payload: {model: string, messages: readonly {role: string, content: string}[], stream: boolean, usage: {include: boolean}, temperature?: number, min_p?: number, frequency_penalty?: number, presence_penalty?: number, reasoning?: {effort: string, exclude: boolean}, max_tokens?: number, response_format?: Record<string, unknown>}}>}
+   * @returns {Promise<{url: string, apiKey: string, model: string, stage: string, campaignId: string | null, logContext: Readonly<{runId: string | null, turnSeq: number | null, action: string | null, characterName: string | null, campaignTitle: string | null}>, sampling: Readonly<{temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string | null, maxTokens: number | null}>, promptChars: number, captureReasoning: boolean, signal: AbortSignal | null, onDelta: ((delta: string) => void | Promise<void>) | null, notify: ((info: {attempt: number, maxRetries: number, delayMs: number, reason: string}) => Promise<void>) | undefined, headers: Record<string, string>, payload: {model: string, messages: readonly {role: string, content: string | readonly object[]}[], stream: boolean, usage: {include: boolean}, temperature?: number, min_p?: number, frequency_penalty?: number, presence_penalty?: number, reasoning?: {effort: string, exclude: boolean}, max_tokens?: number, response_format?: Record<string, unknown>}}>}
    * @throws {Error}
    */
   async #prepareRequest(requestOptions, isStream) {
@@ -1647,19 +1706,84 @@ export class OpenRouterClient {
     }
 
     const normalizedMessages = [];
+    let promptChars = clientSettings.Zero;
     for (const messageEntry of messages) {
-      if (messageEntry === null || typeof messageEntry !== 'object' || Array.isArray(messageEntry)) {
+      if (!OpenRouterClient.#isPlainObject(messageEntry)) {
         throw new TypeError('Each message must be a plain object.');
       }
-      if (typeof messageEntry.role !== 'string' || messageEntry.role.trim().length === 0) {
+      this.#assertAllowedObjectKeys(
+        messageEntry,
+        clientSettings.AllowedMessageKeys,
+        clientSettings.MessageUnknownKeyPrefix,
+      );
+      if (typeof messageEntry.role !== clientSettings.StringType || messageEntry.role.trim().length === clientSettings.Zero) {
         throw new RangeError('Each message must have a non-empty role string.');
       }
-      if (typeof messageEntry.content !== 'string') {
+      if (typeof messageEntry.content !== clientSettings.StringType) {
         throw new TypeError('Each message must have a string content.');
+      }
+      if (messageEntry.cacheable !== undefined && typeof messageEntry.cacheable !== clientSettings.BooleanType) {
+        throw new TypeError(clientSettings.MessageCacheableTypeError);
+      }
+      const isCacheable = messageEntry.cacheable === true;
+      const hasBreakpoint = messageEntry.cacheBreakpoint !== undefined && messageEntry.cacheBreakpoint !== null;
+      if (hasBreakpoint) {
+        if (
+          typeof messageEntry.cacheBreakpoint !== clientSettings.NumberType ||
+          !Number.isSafeInteger(messageEntry.cacheBreakpoint)
+        ) {
+          throw new TypeError(clientSettings.MessageCacheBreakpointTypeError);
+        }
+        if (
+          messageEntry.cacheBreakpoint <= clientSettings.Zero ||
+          messageEntry.cacheBreakpoint > messageEntry.content.length
+        ) {
+          throw new RangeError(clientSettings.MessageCacheBreakpointRangeError);
+        }
+        if (OpenRouterClient.isMidSurrogatePair(messageEntry.content, messageEntry.cacheBreakpoint)) {
+          throw new RangeError(clientSettings.MessageCacheBreakpointSurrogateError);
+        }
+      }
+      if (isCacheable && hasBreakpoint) {
+        throw new RangeError(clientSettings.MessageCacheExclusiveError);
+      }
+      const rawContent = messageEntry.content;
+      promptChars += rawContent.length;
+      let serializedContent = rawContent;
+      if (isCacheable && rawContent.length > clientSettings.Zero) {
+        serializedContent = [
+          {
+            type: clientSettings.PartTypeText,
+            text: rawContent,
+            cache_control: clientSettings.CacheControlEphemeral,
+          },
+        ];
+      } else if (hasBreakpoint) {
+        const prefixText = rawContent.slice(clientSettings.Zero, messageEntry.cacheBreakpoint);
+        const suffixText = rawContent.slice(messageEntry.cacheBreakpoint);
+        serializedContent = suffixText.length > clientSettings.Zero
+          ? [
+              {
+                type: clientSettings.PartTypeText,
+                text: prefixText,
+                cache_control: clientSettings.CacheControlEphemeral,
+              },
+              {
+                type: clientSettings.PartTypeText,
+                text: suffixText,
+              },
+            ]
+          : [
+              {
+                type: clientSettings.PartTypeText,
+                text: prefixText,
+                cache_control: clientSettings.CacheControlEphemeral,
+              },
+            ];
       }
       normalizedMessages.push({
         role: messageEntry.role.trim(),
-        content: messageEntry.content,
+        content: serializedContent,
       });
     }
 
@@ -1786,7 +1910,6 @@ export class OpenRouterClient {
     const apiKey = await this.#resolveValidatedApiKey();
 
     const normalizedModel = model.trim();
-    const promptChars = normalizedMessages.reduce((total, entry) => total + entry.content.length, 0);
     const payload = {
       model: normalizedModel,
       messages: normalizedMessages,
@@ -1951,7 +2074,7 @@ export class OpenRouterClient {
 
   /**
    * @param {{stage: string, campaignId: string | null, logContext: Readonly<{runId: string | null, turnSeq: number | null, action: string | null, characterName: string | null, campaignTitle: string | null}>, sampling: Readonly<{temperature: number | null, minP: number | null, frequencyPenalty: number | null, presencePenalty: number | null, reasoning: string | null, maxTokens: number | null}>, model: string, apiKey: string, payload: {messages: readonly {role: string, content: string | readonly object[]}[]}}} prepared
-   * @param {{status: string, finishReason?: string | null, attempt?: number | null, durationMs?: number | null, usage?: {promptTokens: number, completionTokens: number, costUsd: number | null} | null, text: string, errorMessage?: string | null, reasoning?: string | null, reasoningTokens?: number | null, provider?: string | null}} record
+   * @param {{status: string, finishReason?: string | null, attempt?: number | null, durationMs?: number | null, usage?: {promptTokens: number, completionTokens: number, cachedTokens: number | null, cacheWriteTokens: number | null, costUsd: number | null} | null, text: string, errorMessage?: string | null, reasoning?: string | null, reasoningTokens?: number | null, provider?: string | null}} record
    * @returns {void}
    */
   #logReply(
@@ -2409,42 +2532,72 @@ export class OpenRouterClient {
 
   /**
    * @param {unknown} rawUsage
-   * @returns {{promptTokens: number, completionTokens: number, costUsd: number | null}}
+   * @returns {{promptTokens: number, completionTokens: number, cachedTokens: number | null, cacheWriteTokens: number | null, costUsd: number | null}}
    */
   #extractUsage(rawUsage) {
-    if (rawUsage === undefined || rawUsage === null || typeof rawUsage !== 'object' || Array.isArray(rawUsage)) {
+    const clientSettings = OpenRouterClient.Settings;
+    if (rawUsage === undefined || rawUsage === null || typeof rawUsage !== clientSettings.ObjectType || Array.isArray(rawUsage)) {
       return {
-        promptTokens: 0,
-        completionTokens: 0,
+        promptTokens: clientSettings.Zero,
+        completionTokens: clientSettings.Zero,
+        cachedTokens: null,
+        cacheWriteTokens: null,
         costUsd: null,
       };
     }
     const rawPrompt = rawUsage.prompt_tokens;
-    const truncatedPrompt = typeof rawPrompt === 'number' && Number.isFinite(rawPrompt) && rawPrompt >= 0
+    const truncatedPrompt = typeof rawPrompt === clientSettings.NumberType &&
+      Number.isFinite(rawPrompt) &&
+      rawPrompt >= clientSettings.Zero
       ? Math.trunc(rawPrompt)
-      : 0;
-    const promptTokens = truncatedPrompt === 0 ? 0 : truncatedPrompt;
+      : clientSettings.Zero;
+    const promptTokens = truncatedPrompt === clientSettings.Zero ? clientSettings.Zero : truncatedPrompt;
 
     const rawCompletion = rawUsage.completion_tokens;
-    const truncatedCompletion = typeof rawCompletion === 'number' && Number.isFinite(rawCompletion) && rawCompletion >= 0
+    const truncatedCompletion = typeof rawCompletion === clientSettings.NumberType &&
+      Number.isFinite(rawCompletion) &&
+      rawCompletion >= clientSettings.Zero
       ? Math.trunc(rawCompletion)
-      : 0;
-    const completionTokens = truncatedCompletion === 0 ? 0 : truncatedCompletion;
+      : clientSettings.Zero;
+    const completionTokens = truncatedCompletion === clientSettings.Zero ? clientSettings.Zero : truncatedCompletion;
+
+    const promptDetails = rawUsage.prompt_tokens_details;
+    let cachedTokens = null;
+    let cacheWriteTokens = null;
+    if (
+      promptDetails !== undefined &&
+      promptDetails !== null &&
+      typeof promptDetails === clientSettings.ObjectType &&
+      !Array.isArray(promptDetails)
+    ) {
+      const rawCached = promptDetails.cached_tokens;
+      if (typeof rawCached === clientSettings.NumberType && Number.isFinite(rawCached) && rawCached >= clientSettings.Zero) {
+        const truncatedCached = Math.trunc(rawCached);
+        cachedTokens = truncatedCached === clientSettings.Zero ? clientSettings.Zero : truncatedCached;
+      }
+      const rawCacheWrite = promptDetails.cache_write_tokens;
+      if (typeof rawCacheWrite === clientSettings.NumberType && Number.isFinite(rawCacheWrite) && rawCacheWrite >= clientSettings.Zero) {
+        const truncatedCacheWrite = Math.trunc(rawCacheWrite);
+        cacheWriteTokens = truncatedCacheWrite === clientSettings.Zero ? clientSettings.Zero : truncatedCacheWrite;
+      }
+    }
 
     const rawCost = rawUsage.cost;
     let costUsd = null;
-    if (typeof rawCost === 'number' && Number.isFinite(rawCost) && rawCost >= 0) {
-      costUsd = rawCost === 0 ? 0 : rawCost;
+    if (typeof rawCost === clientSettings.NumberType && Number.isFinite(rawCost) && rawCost >= clientSettings.Zero) {
+      costUsd = rawCost === clientSettings.Zero ? clientSettings.Zero : rawCost;
     }
     return {
       promptTokens,
       completionTokens,
+      cachedTokens,
+      cacheWriteTokens,
       costUsd,
     };
   }
 
   /**
-   * @param {{campaignId: string | null, stage: string, model: string, promptChars: number, usage: {promptTokens: number, completionTokens: number, costUsd: number | null}}} spendInput
+   * @param {{campaignId: string | null, stage: string, model: string, promptChars: number, usage: {promptTokens: number, completionTokens: number, cachedTokens: number | null, cacheWriteTokens: number | null, costUsd: number | null}}} spendInput
    * @returns {Promise<string | null>}
    * @throws {Error}
    */

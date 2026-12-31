@@ -62,11 +62,113 @@ export class StorySlice {
       'worldStateSelection',
       'suppressLegacyBelongingRelation',
       'includeWorldStateIds',
+      'capFactsPerCategory',
     ]),
     OptionsSymbolsError: 'StorySlice options must not have symbol keys.',
     UnknownOptionKeyPrefix: 'Unsupported StorySlice option key: ',
     SuppressLegacyBooleanError: 'suppressLegacyBelongingRelation must be a boolean.',
     IncludeWorldStateIdsBooleanError: 'includeWorldStateIds must be a boolean.',
+    CapFactsBooleanError: 'capFactsPerCategory must be a boolean.',
+    UncappedCategories: Object.freeze(new Set([
+      'kind',
+      'age',
+      'eyes',
+      'hair',
+      'build',
+      'skin',
+      'status',
+      'location',
+      'role',
+      'aka',
+      'title',
+      'appearance',
+      'rule',
+      'belonging',
+    ])),
+    CategoryFactCaps: Object.freeze({
+      condition: 4,
+      trait: 5,
+      ability: 5,
+      feature: 5,
+      background: 5,
+    }),
+    DefaultListFactCap: 4,
+    KeywordMinTokenLength: 4,
+    KeywordStopWords: Object.freeze(new Set([
+      'this',
+      'that',
+      'these',
+      'those',
+      'with',
+      'without',
+      'from',
+      'they',
+      'them',
+      'their',
+      'there',
+      'where',
+      'when',
+      'what',
+      'which',
+      'have',
+      'been',
+      'were',
+      'will',
+      'would',
+      'could',
+      'should',
+      'does',
+      'done',
+      'into',
+      'onto',
+      'over',
+      'under',
+      'about',
+      'after',
+      'before',
+      'through',
+      'while',
+      'against',
+      'across',
+      'behind',
+      'between',
+      'within',
+      'inside',
+      'outside',
+      'toward',
+      'towards',
+      'until',
+      'upon',
+      'still',
+      'just',
+      'only',
+      'also',
+      'very',
+      'more',
+      'most',
+      'some',
+      'such',
+      'than',
+      'then',
+      'each',
+      'both',
+      'every',
+      'other',
+      'another',
+      'always',
+      'never',
+      'your',
+      'ours',
+      'hers',
+      'himself',
+      'herself',
+      'itself',
+      'around',
+      'down',
+      'back',
+      'here',
+      'even',
+    ])),
     DayOfWeekTypeError: 'scene.dayOfWeek must be null or a string.',
     FlashbackEraLabelTypeError: 'scene.flashbackEraLabel must be null or a string.',
     BusyLevelTypeError: 'scene.busyLevel must be null or a string.',
@@ -245,7 +347,46 @@ export class StorySlice {
   }
 
   /**
-   * @param {{state: object, viewer: {omniscient: boolean, subjectId: string | null, characterId?: string | null}, scene: {location: string, day: number, dayOfWeek?: string | null, timeLabel: string, sceneType: string, busyLevel?: string | null, setting?: string | null, facts?: ReadonlyArray<{key: string, text: string}>, situation: string, flashbackEraLabel?: string | null} | null, presentSubjectIds?: ReadonlyArray<string>, remoteSubjectIds?: ReadonlyArray<string>, namedText?: string, playerName?: string | null, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number, turnsById?: ReadonlyMap<string, object> | Record<string, object> | null, worldStateSelection?: {items: ReadonlyArray<object>, relationships: ReadonlyArray<object>, pacts: ReadonlyArray<object>} | null, suppressLegacyBelongingRelation?: boolean, includeWorldStateIds?: boolean}} [options]
+   * @param {object | null | undefined} state
+   * @param {object} fact
+   * @returns {boolean}
+   */
+  static isRulingFact(state, fact) {
+    return (
+      fact.pinned === true ||
+      fact.made === true ||
+      fact.origin === ScribeLogCore.Origin.Operator ||
+      fact.origin === ScribeLogCore.Origin.Notes ||
+      (state?.editOrigins !== undefined && Object.hasOwn(state.editOrigins, fact.id)) ||
+      (state?.decidedFacts !== undefined && Object.hasOwn(state.decidedFacts, fact.id))
+    );
+  }
+
+  /**
+   * @param {unknown} text
+   * @param {ReadonlySet<string> | null | undefined} tokenSet
+   * @returns {boolean}
+   * @throws {TypeError}
+   */
+  static hasKeywordOverlap(text, tokenSet) {
+    const settings = StorySlice.Settings;
+    if (typeof text !== settings.StringType || !(tokenSet instanceof Set) || tokenSet.size === settings.Zero) {
+      return false;
+    }
+    for (const token of StorySlice.#tokenizePhrase(text)) {
+      if (
+        token.length >= settings.KeywordMinTokenLength &&
+        !settings.KeywordStopWords.has(token) &&
+        tokenSet.has(token)
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * @param {{state: object, viewer: {omniscient: boolean, subjectId: string | null, characterId?: string | null}, scene: {location: string, day: number, dayOfWeek?: string | null, timeLabel: string, sceneType: string, busyLevel?: string | null, setting?: string | null, facts?: ReadonlyArray<{key: string, text: string}>, situation: string, flashbackEraLabel?: string | null} | null, presentSubjectIds?: ReadonlyArray<string>, remoteSubjectIds?: ReadonlyArray<string>, namedText?: string, playerName?: string | null, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number, turnsById?: ReadonlyMap<string, object> | Record<string, object> | null, worldStateSelection?: {items: ReadonlyArray<object>, relationships: ReadonlyArray<object>, pacts: ReadonlyArray<object>} | null, suppressLegacyBelongingRelation?: boolean, includeWorldStateIds?: boolean, capFactsPerCategory?: boolean}} [options]
    * @returns {Readonly<{text: string, tokens: number}>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -278,6 +419,7 @@ export class StorySlice {
       worldStateSelection = null,
       suppressLegacyBelongingRelation = false,
       includeWorldStateIds = false,
+      capFactsPerCategory = true,
     } = options;
 
     if (typeof suppressLegacyBelongingRelation !== settings.BooleanType) {
@@ -285,6 +427,9 @@ export class StorySlice {
     }
     if (typeof includeWorldStateIds !== settings.BooleanType) {
       throw new TypeError(settings.IncludeWorldStateIdsBooleanError);
+    }
+    if (typeof capFactsPerCategory !== settings.BooleanType) {
+      throw new TypeError(settings.CapFactsBooleanError);
     }
     const structuredFormatted = worldStateSelection === null
       ? null
@@ -546,12 +691,7 @@ export class StorySlice {
         continue;
       }
       if (fact.status === ScribeReplay.Status.InForce && StorySlice.#isFactVisible(state, effectiveViewer, fact)) {
-        const isRuling =
-          fact.pinned === true ||
-          fact.made === true ||
-          fact.origin === ScribeLogCore.Origin.Operator ||
-          fact.origin === ScribeLogCore.Origin.Notes ||
-          (state.editOrigins !== undefined && Object.hasOwn(state.editOrigins, fact.id));
+        const isRuling = StorySlice.isRulingFact(state, fact);
         activeIndexed.push({ fact, isRuling, index });
       }
     }
@@ -642,6 +782,53 @@ export class StorySlice {
         } else {
           bucket.push(fact);
         }
+      }
+    }
+
+    if (capFactsPerCategory) {
+      const relevanceTokenSet = new Set();
+      for (const rawSource of [namedText, scene?.location, scene?.situation]) {
+        if (typeof rawSource !== settings.StringType || rawSource.trim().length === settings.Zero) {
+          continue;
+        }
+        for (const token of StorySlice.#tokenizePhrase(rawSource)) {
+          if (token.length >= settings.KeywordMinTokenLength && !settings.KeywordStopWords.has(token)) {
+            relevanceTokenSet.add(token);
+          }
+        }
+      }
+      for (const [ownerId, subjectFacts] of factsBySubject.entries()) {
+        const keptFacts = new Set();
+        const cappedByCategory = new Map();
+        for (const fact of subjectFacts) {
+          const normalizedCategory = typeof fact.category === settings.StringType
+            ? fact.category.trim().toLowerCase()
+            : settings.EmptyText;
+          if (StorySlice.isRulingFact(state, fact) || settings.UncappedCategories.has(normalizedCategory)) {
+            keptFacts.add(fact);
+            continue;
+          }
+          let categoryBucket = cappedByCategory.get(normalizedCategory);
+          if (categoryBucket === undefined) {
+            categoryBucket = { matched: [], unmatched: [] };
+            cappedByCategory.set(normalizedCategory, categoryBucket);
+          }
+          if (StorySlice.hasKeywordOverlap(fact.text, relevanceTokenSet)) {
+            categoryBucket.matched.push(fact);
+          } else {
+            categoryBucket.unmatched.push(fact);
+          }
+        }
+        for (const [normalizedCategory, categoryBucket] of cappedByCategory.entries()) {
+          const categoryCap = Object.hasOwn(settings.CategoryFactCaps, normalizedCategory)
+            ? settings.CategoryFactCaps[normalizedCategory]
+            : settings.DefaultListFactCap;
+          const prioritized = [...categoryBucket.matched, ...categoryBucket.unmatched];
+          for (const fact of prioritized.slice(settings.Zero, categoryCap)) {
+            keptFacts.add(fact);
+          }
+        }
+        factsBySubject.set(ownerId, subjectFacts.filter((fact) => keptFacts.has(fact)));
       }
     }
 

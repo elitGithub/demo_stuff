@@ -1,5 +1,7 @@
 import { ContentGuidance } from '../engine/ContentGuidance.mjs';
+import { EncounterNpcRoster } from '../engine/EncounterNpcRoster.mjs';
 import { RequestBudget } from '../engine/RequestBudget.mjs';
+import { StorySlice } from '../engine/StorySlice.mjs';
 import { WorldStateSlice } from '../engine/WorldStateSlice.mjs';
 import { FormatRepair } from '../openrouter/FormatRepair.mjs';
 import { OpenRouterClient } from '../openrouter/OpenRouterClient.mjs';
@@ -85,6 +87,24 @@ export class PedantService {
     MentionMinTokenLength: 4,
     FuzzyMentionMinLength: 5,
     FuzzyMentionMaxDistance: 1,
+    AlwaysIncludedPublicCategories: Object.freeze(new Set([
+      'kind',
+      'age',
+      'eyes',
+      'hair',
+      'build',
+      'skin',
+      'status',
+      'location',
+      'role',
+      'appearance',
+      'aka',
+      'title',
+      'rule',
+      'belonging',
+      'relation',
+    ])),
+    ExcludedPublicContradictionCategories: Object.freeze(new Set(['trait'])),
     CapitalizedTokenPattern: /\p{Lu}[\p{L}\p{N}'’-]*/gu,
     MentionStopTokens: Object.freeze([
       'lord', 'lady', 'captain', 'master', 'mistress', 'high', 'archmage', 'marshal',
@@ -645,9 +665,9 @@ export class PedantService {
   }
 
   /**
-   * @param {{campaignId: string, turn: object, beats?: ReadonlyArray<object> | null, signal?: AbortSignal | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null}} options
+   * @param {{campaignId: string, turn: object, beats?: ReadonlyArray<object> | null, signal?: AbortSignal | null, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null}} [options]
    * @returns {Promise<Array<object>>}
-   * @throws {Error}
+   * @throws {TypeError | RangeError | Error}
    */
   async checkTurn({ campaignId, turn, beats = null, signal = null, logContext = null } = {}) {
     if (typeof campaignId !== 'string' || campaignId.trim().length === 0) {
@@ -1065,9 +1085,27 @@ export class PedantService {
     }
 
     const scopedPublicFacts = new Set(
-      publicFacts.filter(
-        (fact) => relevantSubjectIds.has(fact.subject) || (fact.target !== null && relevantSubjectIds.has(fact.target)),
-      ),
+      publicFacts.filter((fact) => {
+        const subjectRelevant =
+          relevantSubjectIds.has(ScribeKnowledge.survivor(state, fact.subject)) ||
+          (fact.target !== null && relevantSubjectIds.has(ScribeKnowledge.survivor(state, fact.target)));
+        if (!subjectRelevant) {
+          return false;
+        }
+        if (StorySlice.isRulingFact(state, fact)) {
+          return true;
+        }
+        const normalizedCategory = typeof fact.category === defaults.StringType
+          ? fact.category.trim().toLowerCase()
+          : settings.EmptyText;
+        if (settings.AlwaysIncludedPublicCategories.has(normalizedCategory)) {
+          return true;
+        }
+        if (settings.ExcludedPublicContradictionCategories.has(normalizedCategory)) {
+          return false;
+        }
+        return StorySlice.hasKeywordOverlap(fact.text, scanTokenSet);
+      }),
     );
     const unknownFactSet = new Set(unknownPairs.map((pair) => pair.fact));
     const ledgerFacts = activeFacts.filter((fact) => scopedPublicFacts.has(fact) || unknownFactSet.has(fact));
@@ -1105,14 +1143,18 @@ export class PedantService {
     if (hasWorldState) {
       const worldStateSubjectRefs = [];
       const seenWorldRefs = new Set();
+      const presentRelationshipRefs = [];
+      const seenPresentRefs = new Set();
       const mentionedPlaceSlugs = [];
 
       /**
+       * @param {Array<{kind: string, ref: string}>} targetRefs
+       * @param {Set<string>} targetSeenKeys
        * @param {string} kind
        * @param {string} ref
        * @returns {void}
        */
-      const addWorldRef = (kind, ref) => {
+      const addScopedWorldRef = (targetRefs, targetSeenKeys, kind, ref) => {
         if (typeof ref !== defaults.StringType) {
           return;
         }
@@ -1121,10 +1163,28 @@ export class PedantService {
           return;
         }
         const refKey = `${kind}${defaults.Colon}${trimmedRef}`;
-        if (!seenWorldRefs.has(refKey)) {
-          seenWorldRefs.add(refKey);
-          worldStateSubjectRefs.push({ kind, ref: trimmedRef });
+        if (!targetSeenKeys.has(refKey)) {
+          targetSeenKeys.add(refKey);
+          targetRefs.push({ kind, ref: trimmedRef });
         }
+      };
+
+      /**
+       * @param {string} kind
+       * @param {string} ref
+       * @returns {void}
+       */
+      const addWorldRef = (kind, ref) => {
+        addScopedWorldRef(worldStateSubjectRefs, seenWorldRefs, kind, ref);
+      };
+
+      /**
+       * @param {string} kind
+       * @param {string} ref
+       * @returns {void}
+       */
+      const addPresentRef = (kind, ref) => {
+        addScopedWorldRef(presentRelationshipRefs, seenPresentRefs, kind, ref);
       };
 
       for (const subjectId of relevantSubjectIds) {
@@ -1144,15 +1204,56 @@ export class PedantService {
           }
         }
       }
+      const scenePresentOrRemoteIds = [...(sceneState?.presentIds ?? []), ...(sceneState?.remoteIds ?? [])];
+      const scenePresentOrRemoteSet = new Set(
+        scenePresentOrRemoteIds
+          .filter((castId) => typeof castId === defaults.StringType && castId.trim().length > settings.Zero)
+          .map((castId) => castId.trim()),
+      );
       if (playerCharacter !== null) {
         addWorldRef(EntityRefKind.Character, playerCharacter.id);
+        const playerInPresentScene =
+          scenePresentOrRemoteSet.has(playerCharacter.id) ||
+          speakers.some(
+            (speakerEntry) =>
+              speakerEntry.speakerKind === EntityRefKind.Character && speakerEntry.speakerRef === playerCharacter.id,
+          );
+        if (playerInPresentScene) {
+          addPresentRef(EntityRefKind.Character, playerCharacter.id);
+          if (
+            typeof playerCharacter.scribeSubjectId === defaults.StringType &&
+            playerCharacter.scribeSubjectId.trim().length > settings.Zero
+          ) {
+            addPresentRef(EntityRefKind.Subject, ScribeKnowledge.survivor(state, playerCharacter.scribeSubjectId.trim()));
+          }
+        }
       }
       for (const speakerEntry of speakers) {
         addWorldRef(speakerEntry.speakerKind, speakerEntry.speakerRef);
+        addPresentRef(speakerEntry.speakerKind, speakerEntry.speakerRef);
+        if (
+          speakerEntry.character !== null &&
+          typeof speakerEntry.character.scribeSubjectId === defaults.StringType &&
+          speakerEntry.character.scribeSubjectId.trim().length > settings.Zero
+        ) {
+          addPresentRef(
+            EntityRefKind.Subject,
+            ScribeKnowledge.survivor(state, speakerEntry.character.scribeSubjectId.trim()),
+          );
+        }
       }
-      for (const castId of [...(sceneState?.presentIds ?? []), ...(sceneState?.remoteIds ?? [])]) {
+      for (const castId of scenePresentOrRemoteIds) {
         if (typeof castId === defaults.StringType && castId.trim().length > settings.Zero) {
           addWorldRef(EntityRefKind.Character, castId);
+          addPresentRef(EntityRefKind.Character, castId);
+          const castCharacter = charactersById.get(castId.trim()) ?? null;
+          if (
+            castCharacter !== null &&
+            typeof castCharacter.scribeSubjectId === defaults.StringType &&
+            castCharacter.scribeSubjectId.trim().length > settings.Zero
+          ) {
+            addPresentRef(EntityRefKind.Subject, ScribeKnowledge.survivor(state, castCharacter.scribeSubjectId.trim()));
+          }
         }
       }
       for (const character of allCharacters) {
@@ -1170,14 +1271,50 @@ export class PedantService {
           addWorldRef(EntityRefKind.Character, character.id);
         }
       }
+      const pedantPresentNpcs = [];
+      const seenPedantNpcHandles = new Set();
       for (const npc of activeEncounterNpcs) {
         if (typeof npc.handle === defaults.StringType && npc.handle.trim().length > settings.Zero) {
           addWorldRef(EntityRefKind.Npc, npc.handle);
+          addPresentRef(EntityRefKind.Npc, npc.handle);
+          const trimmedHandle = npc.handle.trim();
+          if (!seenPedantNpcHandles.has(trimmedHandle)) {
+            seenPedantNpcHandles.add(trimmedHandle);
+            pedantPresentNpcs.push(npc);
+          }
+        }
+      }
+      for (const speakerEntry of speakers) {
+        if (
+          speakerEntry.npc !== null &&
+          typeof speakerEntry.npc.handle === defaults.StringType &&
+          speakerEntry.npc.handle.trim().length > settings.Zero
+        ) {
+          const trimmedHandle = speakerEntry.npc.handle.trim();
+          if (!seenPedantNpcHandles.has(trimmedHandle)) {
+            seenPedantNpcHandles.add(trimmedHandle);
+            pedantPresentNpcs.push(speakerEntry.npc);
+          }
+        }
+      }
+      if (pedantPresentNpcs.length > settings.Zero) {
+        for (const subjectRef of WorldStateSlice.resolveActiveNpcSubjectRefs({
+          characters: allCharacters,
+          scribeState: state,
+          activeNpcs: pedantPresentNpcs,
+        })) {
+          addPresentRef(EntityRefKind.Subject, subjectRef);
         }
       }
       for (const npc of allEncounterNpcs) {
         if (typeof npc.handle !== defaults.StringType || npc.handle.trim().length === settings.Zero) {
           continue;
+        }
+        if (
+          EncounterNpcRoster.isMerged(npc) &&
+          seenPresentRefs.has(`${EntityRefKind.Character}${defaults.Colon}${npc.mergedIntoCharacterId}`)
+        ) {
+          addPresentRef(EntityRefKind.Npc, npc.handle);
         }
         const mentionedInScan = [npc.name, npc.handle].some((rawName) => {
           if (typeof rawName !== defaults.StringType) {
@@ -1207,22 +1344,14 @@ export class PedantService {
       }
       const includeRetiredForTurnIds = [...currentSceneTurnIdSet];
 
-      const worldSelection = WorldStateSlice.select({
-        store: this.#store,
-        campaignId,
-        subjectRefs: worldStateSubjectRefs,
-        sceneLocation: locationText,
-        mentionedPlaceSlugs,
-        viewerRef: null,
-        includeRetiredForTurnIds,
-      });
-
       const structuredUnknownCodes = new Set();
       for (const speakerEntry of speakers) {
         const speakerWorldSelection = WorldStateSlice.select({
           store: this.#store,
           campaignId,
           subjectRefs: worldStateSubjectRefs,
+          relationshipScopeRefs: presentRelationshipRefs,
+          maxFacetsPerRelationship: WorldStateSlice.Settings.DefaultMaxFacetsPerRelationship,
           sceneLocation: locationText,
           mentionedPlaceSlugs,
           viewerRef: { kind: speakerEntry.speakerKind, ref: speakerEntry.speakerRef },
@@ -1240,6 +1369,18 @@ export class PedantService {
           structuredUnknownCodes.add(hiddenRecord.code);
         }
       }
+
+      const worldSelection = WorldStateSlice.select({
+        store: this.#store,
+        campaignId,
+        subjectRefs: worldStateSubjectRefs,
+        relationshipScopeRefs: presentRelationshipRefs,
+        maxFacetsPerRelationship: null,
+        sceneLocation: locationText,
+        mentionedPlaceSlugs,
+        viewerRef: null,
+        includeRetiredForTurnIds,
+      });
 
       for (const item of worldSelection.items) {
         const isHidden = item.visibility === WorldStateVisibility.Hidden;
@@ -1315,11 +1456,21 @@ export class PedantService {
         const activeFacets = Array.isArray(relationship.facets)
           ? relationship.facets.filter((facet) => facet.status === RelationshipFacetStatus.Active)
           : [];
+        const publicFacets = [];
+        const hiddenFacets = [];
         for (const facet of activeFacets) {
-          const facetIsHidden = rootIsHidden || facet.visibility === WorldStateVisibility.Hidden;
-          if (facetIsHidden && !structuredUnknownCodes.has(facet.code)) {
-            continue;
+          if (!rootIsHidden && facet.visibility === WorldStateVisibility.Public) {
+            publicFacets.push(facet);
+          } else if (structuredUnknownCodes.has(facet.code)) {
+            hiddenFacets.push(facet);
           }
+        }
+        const cappedPublicFacets = WorldStateSlice.capFacets(
+          publicFacets,
+          WorldStateSlice.Settings.DefaultMaxFacetsPerRelationship,
+        );
+        for (const facet of [...cappedPublicFacets, ...hiddenFacets]) {
+          const facetIsHidden = rootIsHidden || facet.visibility === WorldStateVisibility.Hidden;
           const facetBookText = `${facet.kind}${defaults.OpenParen}${facet.strength}${defaults.CloseParen}${defaults.FacetDash}${facet.text}`;
           const facetBaseLine = [facet.code, pairLabel, defaults.RelationshipFacetCategory, facetBookText].join(
             PedantService.#Parse.PipeJoin,
@@ -1615,7 +1766,7 @@ export class PedantService {
         const attemptCompletion = await this.#client.complete({
           model: attemptModel,
           messages: [
-            { role: defaults.RoleSystem, content: attemptSystemPrompt },
+            { role: defaults.RoleSystem, content: attemptSystemPrompt, cacheable: true },
             { role: defaults.RoleUser, content: fitted.userPrompt },
           ],
           temperature: attemptSampling.temperature,
@@ -1656,6 +1807,7 @@ export class PedantService {
         client: this.#client,
         model: finalModel,
         systemPrompt: completion.systemPrompt,
+        systemCacheable: true,
         originalUserPrompt: completion.userPrompt,
         invalidOutput: completion.text,
         repairInstructions: settings.RepairLines,

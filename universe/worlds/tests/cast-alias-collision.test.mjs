@@ -211,7 +211,16 @@ function createScriptedClient(handlers, { store = null } = {}) {
      * @throws {Error}
      */
     fetchImpl: async (url, init) => {
-      const payload = JSON.parse(init.body);
+      const wirePayload = JSON.parse(init.body);
+      const payload = Array.isArray(wirePayload.messages)
+        ? {
+            ...wirePayload,
+            messages: wirePayload.messages.map((messageEntry) => ({
+              ...messageEntry,
+              content: OpenRouterClient.flattenMessageContent(messageEntry.content),
+            })),
+          }
+        : wirePayload;
       calls.push(payload);
       const entry = queue.shift();
       if (entry === undefined) {

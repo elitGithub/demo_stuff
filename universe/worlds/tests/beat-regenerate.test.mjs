@@ -5,6 +5,7 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { CampaignLines } from '../src/engine/CampaignLines.mjs';
 import { CharacterBrain } from '../src/engine/CharacterBrain.mjs';
+import { Narrator } from '../src/engine/Narrator.mjs';
 import { ProseDials } from '../src/engine/ProseDials.mjs';
 import { StreetLifeDealer } from '../src/engine/StreetLifeDealer.mjs';
 import { ToneBlock } from '../src/engine/ToneBlock.mjs';
@@ -2813,6 +2814,107 @@ describe('TurnEngine.regenerateBeat', () => {
         assert.equal(promptPair[profileRegenSuite.One].includes(profileRegenSuite.CampaignSample), false);
         assert.equal(promptPair[profileRegenSuite.One].includes(`${ToneBlock.Settings.Label.ContentGuidance}:`), false);
       }
+    } finally {
+      fixture.store.close();
+    }
+  });
+
+  it('regenerateBeat keeps both responding and silent in-scene cast protected in Narrator [Stage note] under Option A1', async () => {
+    const fixture = createEnsembleStoreFixture();
+    try {
+      const { store, campaign, player, taryn, lysandra, morwen } = fixture;
+      const participantIds = [player.id, taryn.id, lysandra.id, morwen.id];
+      const committed = store.commitTurnPair({
+        campaignId: campaign.id,
+        userTurn: {
+          mode: TurnMode.Normal,
+          rawText: SUITE.UserTurnOneText,
+          sceneNumber: SUITE.One,
+          witnessIds: participantIds,
+        },
+        userBeat: {
+          speakerType: SpeakerType.Player,
+          characterId: player.id,
+          speakerName: player.name,
+          text: SUITE.UserTurnOneText,
+          witnessIds: participantIds,
+        },
+        assistantTurn: {
+          mode: TurnMode.Normal,
+          rawText: [SUITE.NarratorTextOne, SUITE.TarynReplyOne].join(SUITE.ParagraphSeparator),
+          sceneNumber: SUITE.One,
+          witnessIds: participantIds,
+          directorPlan: {
+            directorMissed: false,
+            sceneChanged: false,
+            location: SUITE.LocationTower,
+            sceneType: SceneType.Public,
+            narratorDirective: SUITE.NarratorTextOne,
+            situation: SUITE.Premise,
+            responders: [
+              {
+                characterId: taryn.id,
+                slug: taryn.slug,
+                name: taryn.name,
+                reacting: SUITE.ReactingRowan,
+                beatGoal: SUITE.GoalOne,
+              },
+            ],
+            walkOnDirections: [],
+          },
+          truncated: false,
+        },
+        assistantBeats: [
+          {
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: SpeakerType.label(SpeakerType.Narrator),
+            text: SUITE.NarratorTextOne,
+            witnessIds: participantIds,
+            mindPacket: null,
+          },
+          {
+            speakerType: SpeakerType.Character,
+            characterId: null,
+            speakerName: SUITE.WalkOnAfterName,
+            text: SUITE.WalkOnAfterName,
+            witnessIds: participantIds,
+            mindPacket: null,
+          },
+          {
+            speakerType: SpeakerType.Character,
+            characterId: taryn.id,
+            speakerName: taryn.name,
+            text: SUITE.TarynReplyOne,
+            witnessIds: participantIds,
+            mindPacket: {
+              thoughts: SUITE.GoalOne,
+              next: SUITE.NoneToken,
+              direction: { reacting: SUITE.ReactingRowan, beatGoal: SUITE.GoalOne },
+            },
+          },
+        ],
+        nextSceneState: campaign.sceneState,
+        sceneStateBefore: campaign.sceneState,
+      });
+
+      const narratorPrompts = [];
+      const engine = buildScribedEngine(
+        store,
+        createMindReplyClient(buildNarratorXml(SUITE.NarratorTextCollapsed), narratorPrompts),
+      );
+      await engine.regenerateBeat({
+        campaignId: campaign.id,
+        beatId: committed.assistantTurn.beats[SUITE.Zero].id,
+      });
+
+      assert.equal(narratorPrompts.length, SUITE.One);
+      const expectedCastBoundaryLine = `${Narrator.Settings.StageCastPrefix}${[
+        taryn.name,
+        lysandra.name,
+        morwen.name,
+      ].join(Narrator.Settings.CastNameSeparator)}`;
+      assert.equal(narratorPrompts[SUITE.Zero].includes(expectedCastBoundaryLine), true);
     } finally {
       fixture.store.close();
     }

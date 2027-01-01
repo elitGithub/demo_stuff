@@ -483,19 +483,20 @@ export class CharacterBrain {
     zone1Sections.push(...TagBlock.wrapIfAny(settings.Tag.CampaignRules, ruleLines));
     zone1Sections.push(...TagBlock.wrapIfAny(settings.Tag.PlayerOverrules, overruleLines));
     zone1Sections.push(TagBlock.wrap(settings.Tag.Rules, rulesLines));
+
+    const zone2Sections = [];
     if (trimmedActiveEncountersText.length > settings.Zero) {
-      zone1Sections.push(TagBlock.wrapIfNeeded(settings.Tag.ActiveEncounters, trimmedActiveEncountersText));
+      zone2Sections.push(TagBlock.wrapIfNeeded(settings.Tag.ActiveEncounters, trimmedActiveEncountersText));
     }
     if (trimmedRemoteEncountersText.length > settings.Zero) {
-      zone1Sections.push(TagBlock.wrapIfNeeded(settings.Tag.RemoteEncounters, trimmedRemoteEncountersText));
+      zone2Sections.push(TagBlock.wrapIfNeeded(settings.Tag.RemoteEncounters, trimmedRemoteEncountersText));
     }
-
-    const zone2Sections = [
+    zone2Sections.push(
       [
         `${settings.Zone2RoleAnchorPrefix}${characterName}${settings.Zone2RoleAnchorSuffix}`,
         ProseGuidance.ceilingSentence(ProseGuidance.Settings.CeilingSubject.Reply, characterRuleParagraphTarget),
       ].join(settings.LineSeparator),
-    ];
+    );
     const identityBlock = CharacterBrain.identityBlock(parsedCard);
     if (identityBlock !== null) {
       zone2Sections.push(identityBlock);

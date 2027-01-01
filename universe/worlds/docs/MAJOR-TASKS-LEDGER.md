@@ -69,6 +69,14 @@ Living index of completed foundations and upcoming major initiatives discussed f
 
 ## Upcoming Major Tasks
 
+### Director Pacing Restraint, Cache Boundary Hardening & Telemetry (`RP #45`, `GF-42`)
+
+- **Reference:** `docs/superpowers/specs/2027-01-01-pacing-restraint-and-cache-refinements-design.md`, `docs/superpowers/plans/2027-01-01-pacing-restraint-and-cache-refinements.md`, `docs/RP-TUNING-LEDGER.md` (`RP #45`), `docs/GAMEPLAY-FINDINGS-LEDGER.md` (`GF-42`)
+- **Status:** Brainstorm complete 2027-01-01 (Fork 1: A1 with A2-ready split; Fork 2: A 1-breakpoint; Fork 3: A `${campaignId}:${stage}`; Fork 4: A per-call + summary totals; Upgrade 5 dead `proseSample` cleanup folded in). Spec Draft 2 & Plan approved 2027-01-01; **Task 1 Commit-ready** (adversarial review `0H/0M/1L/1N/0CL`, `0` audit hits across 8 files, `775/775` targeted tests pass; awaiting operator commit before Task 2).
+- **Scope:** Restrained `Director.Settings.EnsemblePacingRule` + `<scene_roster>` cast quiet-turn tags (`SceneRoster.computeCastQuietTurns` / `formatForDirector`) + A2-ready responding/silent cast split in `TurnEngine`/`Narrator`; `Narrator` Zone 2 move for `hasCastResponders`-dependent lines & `CharacterBrain` Zone 2 move for encounters ahead of role anchor; OpenRouter `session_id: "${campaignId}:${stage}"`; `ReplyLogReader` per-call and campaign-summary cache telemetry; dead `proseSample` pass-through removal in `Narrator.mjs`.
+
+---
+
 ### Prompt Caching, Scribe Fact Scoping & Present-Only Relationships (`RP #44`)
 
 - **Reference:** `docs/superpowers/specs/2026-12-31-prompt-caching-fact-scoping-and-present-relationships-design.md`, `docs/superpowers/plans/2026-12-31-prompt-caching-fact-scoping-and-present-relationships.md`, `docs/RP-TUNING-LEDGER.md` (`RP #44`)

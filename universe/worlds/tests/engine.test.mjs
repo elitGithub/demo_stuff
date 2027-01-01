@@ -20299,7 +20299,8 @@ const NARRATOR_DIALOGUE_SUITE = Object.freeze({
   EnsembleRuleOne: '1. Role, "Yes, and" & walk-ons: Embrace "yes, and"—accept what the player just introduced and ground the room in sensory texture as far as this turn\'s size in [Stage note] allows. Voice walk-on or non-cast NPCs when they are already in the scene (listed in <active_encounters>), called or introduced by the player, or entering in [Stage note]—never invent uninvited visitors in a private or empty room. Drive active walk-on NPCs in <active_encounters> from their manner and wants within their limit while never voicing or using @Name: for named cast members. When a walk-on or unnamed NPC acts or speaks in a distinct beat (including recurring walk-ons like an innkeeper or slaver), start a new line with @Name: (such as @Slaver: or @Barkeep:) so both their action and double-quoted ("...") dialogue stay in their beat, woven in third-person past-tense book prose; start a new line with @: to return to scene narration.',
   EnsembleRuleTwo: '2. Cast boundary: Never decide a named cast member\'s choices, dialogue, or private thoughts.',
   EnsembleRuleFour: `4. Canon & stage note: Treat <glossary>, <story_state>, <active_encounters>, and any ${SpeakerLabel.PlayerNarratorName}: lines as binding canon; never alter an active walk-on's locked species, gender, age, appearance, or core manner/limit unless the player overrides them. The Intent in [Stage note] says what happens this turn and where to stop; never echo it as prose. Never repeat or summarize what the player just wrote.`,
-  EnsembleRuleFive: '5. Prose style & size: Write continuous third-person past-tense book prose with double-quoted ("...") dialogue (no Name: speaker prefixes inside prose and no *asterisk* stage-direction blocks; use @Name: / @: on its own line only to switch between scene narration and walk-on beats). The Turn size line of [Stage note] says how much this turn holds; it outranks every rule and campaign rule that asks for more, and your part never runs past 3–4 full paragraphs (~320–460 words).',
+  EnsembleRuleFive: '5. Prose style & size: Write continuous third-person past-tense book prose with double-quoted ("...") dialogue (no Name: speaker prefixes inside prose and no *asterisk* stage-direction blocks; use @Name: / @: on its own line only to switch between scene narration and walk-on beats).',
+  EnsembleCeilingLine: 'The Turn size line of [Stage note] says how much this turn holds; it outranks every rule and campaign rule that asks for more, and your part never runs past 3–4 full paragraphs (~320–460 words).',
   EnsembleOutputRule: '6. Output: Write ONLY the in-scene prose directly (using @Name: / @: lines for walk-on beats)—no XML tags, no headings, and no commentary before or after.',
   ForcedLineFrost: 'Forced encounter disposition: Every newly arriving encounter NPC or walk-on starts with this attitude toward Frost unless the player explicitly overrides it: Wary.',
   SoloCueFrost: SOLO_BEAT_CUE_FROST,
@@ -20608,7 +20609,10 @@ describe('Narrator multi-turn history and dialogue prompts', () => {
       campaignType: CampaignType.Ensemble,
       forcedRelation: suite.ForcedRelation,
     }));
-    const systemContent = messages[suite.SystemIndex].content;
+    const systemMessage = messages[suite.SystemIndex];
+    const systemContent = systemMessage.content;
+    const zone1Text = systemContent.slice(suite.SystemIndex, systemMessage.cacheBreakpoint);
+    const zone2Text = systemContent.slice(systemMessage.cacheBreakpoint);
     assert.equal(systemContent.startsWith(suite.EnsembleRoleLine), true);
     for (const expectedText of [
       suite.EnsembleRuleOne,
@@ -20618,8 +20622,9 @@ describe('Narrator multi-turn history and dialogue prompts', () => {
       suite.EnsembleRuleFive,
       suite.EnsembleOutputRule,
     ]) {
-      assert.equal(systemContent.includes(expectedText), true);
+      assert.equal(zone1Text.includes(expectedText), true);
     }
+    assert.equal(zone2Text.includes(suite.EnsembleCeilingLine), true);
     assert.equal(systemContent.indexOf(suite.ForcedLineFrost) >= 0, true);
     assert.equal(systemContent.indexOf(suite.ForcedLineFrost) < systemContent.indexOf(suite.EnsembleOutputRule), true);
     const allText = joinNarratorDialogueMessages(messages);
@@ -25079,6 +25084,8 @@ const WAVE_4_PROSE_ENGINE_SUITE = Object.freeze({
   Direction: Object.freeze({ reacting: 'Kael unlatching the brass lantern', beatGoal: 'Size up his soaked coat.' }),
   RuleOnePrefix: '1. ',
   RuleFivePrefix: '5. ',
+  RuleFiveEndToken: 'walk-on beats).',
+  DoubleSpace: '  ',
   RoleSystem: 'system',
   RoleUser: 'user',
   RoleAssistant: 'assistant',
@@ -25178,10 +25185,14 @@ describe(WAVE_4_PROSE_ENGINE_SUITE.SuiteName, () => {
         thisTurn: suite.ThisTurn,
         turnSize: TurnSize.Scene,
       });
-      const rules = readNarratorRuleLines(messages[suite.Zero].content);
+      const systemMessage = messages[suite.Zero];
+      const rules = readNarratorRuleLines(systemMessage.content);
       const rule5 = rules.find((line) => line.startsWith(suite.RuleFivePrefix));
+      const zone2Text = systemMessage.content.slice(systemMessage.cacheBreakpoint);
       const finalUser = messages[messages.length - suite.One].content;
-      assert.equal(rule5.includes(ProseGuidance.ensembleNarratorRuleParagraphTarget(replyLength)), true);
+      assert.equal(rule5.endsWith(suite.RuleFiveEndToken), true);
+      assert.equal(rule5.includes(ProseGuidance.ensembleNarratorRuleParagraphTarget(replyLength)), false);
+      assert.equal(zone2Text.includes(ProseGuidance.ensembleNarratorRuleParagraphTarget(replyLength)), true);
       assert.equal(finalUser.includes(ProseGuidance.ensembleStageParagraphTarget(replyLength)), true);
     }
 
@@ -25205,6 +25216,7 @@ describe(WAVE_4_PROSE_ENGINE_SUITE.SuiteName, () => {
     assert.equal(rule1.includes(expectedVoice), true);
     assert.equal(rule5.includes(expectedVoice), true);
     assert.equal(rule5.includes(Narrator.Settings.SecondPersonAgencySentence.trim()), true);
+    assert.equal(rule5.includes(suite.DoubleSpace), false);
     assert.equal(secondPresentMessages[secondPresentMessages.length - suite.One].content.includes(expectedStageVoice), true);
 
     assert.throws(() => ProseGuidance.resolve(null), TypeError);
@@ -39989,13 +40001,441 @@ describe('RP #44 Task 3: Ensemble Prompt Caching Prefix Invariance, Shared Cast 
 
       const narratorWithZone2Wire = calls[suite.Five + suite.One].wirePayload.messages[suite.Zero].content;
       const narratorZone1OnlyWire = calls[suite.Five + suite.Two].wirePayload.messages[suite.Zero].content;
+      const expectedCeiling = ProseGuidance.ceilingSentence(
+        ProseGuidance.Settings.CeilingSubject.Part,
+        ProseGuidance.ensembleNarratorRuleParagraphTarget(enrichedCampaign.replyLength, false),
+      );
       assert.equal(narratorWithZone2Wire.length, suite.Two);
       assert.deepEqual(narratorWithZone2Wire[suite.Zero].cache_control, suite.EphemeralControl);
-      assert.equal(narratorWithZone2Wire[suite.One].text.trimStart().startsWith(suite.StoryStateOpen), true);
-      assert.equal(narratorZone1OnlyWire.length, suite.One);
+      assert.equal(narratorWithZone2Wire[suite.One].text.trimStart().startsWith(expectedCeiling), true);
+      assert.equal(narratorWithZone2Wire[suite.One].text.includes(suite.StoryStateOpen), true);
+      assert.equal(narratorZone1OnlyWire.length, suite.Two);
       assert.deepEqual(narratorZone1OnlyWire[suite.Zero], narratorWithZone2Wire[suite.Zero]);
+      assert.equal(narratorZone1OnlyWire[suite.One].text.trimStart().startsWith(expectedCeiling), true);
+      assert.equal(narratorZone1OnlyWire[suite.One].text.includes(suite.StoryStateOpen), false);
     } finally {
       world.store.close();
     }
+  });
+});
+
+const RP45_TASK1_ENGINE_SUITE = Object.freeze({
+  SuiteTitle: 'RP #45 Task 1: Director Pacing Restraint, A2-Ready Cast Split & Zone 1 Cache Invariance',
+  TestDirectorPacingAndQuietTags: 'Ensemble Director emits restrained pacing rule and <scene_roster> quiet-turn tags while Solo Director emits none',
+  TestNarratorZone1Invariance: 'Ensemble Narrator Zone 1 stays byte-identical when hasCastResponders flips while Zone 2 updates ceiling and handoff rule',
+  TestNarratorSilentCastA1: 'Narrator validates silentCastNames and TurnEngine protects both responding and silent in-scene cast in [Stage note]',
+  TestCharacterBrainEncountersZone2: 'CharacterBrain keeps Zone 1 byte-identical across encounter updates and places encounters before role anchor in Zone 2',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  ModelMini: 'openai/gpt-4.1-mini',
+  ModelMain: 'openai/gpt-4.1',
+  LargeContext: 128000,
+  ReplyReserve: 1000,
+  LocationHall: 'Lantern Hall',
+  TurnInput: 'Frost sets the lantern down and looks at Lize.',
+  NarratorDirective: 'Rain ticks against the iron shutters.',
+  NarratorLine: 'Rain ticks steadily against the iron shutters.',
+  LizeGoal: 'Answer Frost briefly.',
+  LizeThoughts: 'Keep it brief.',
+  LizeReply: 'The ledger is locked in the vault.',
+  PriorUserText: 'Who watched the gate?',
+  PriorLizeReply: 'I watched the east gate.',
+  LizeSpokeTag: '- [cast | key: lize] Lize (spoke last turn)',
+  ViolaQuietTwoTag: '- [cast | key: viola] Viola (quiet: 2 turns)',
+  NewcomerPlainTag: '- [cast | key: dorn] Dorn',
+  NewcomerSlug: 'dorn',
+  NewcomerName: 'Dorn',
+  NewcomerInitials: 'DN',
+  SpokeSuffixFragment: ' (spoke last turn)',
+  QuietPrefixFragment: ' (quiet:',
+  RuleFiveEndToken: 'walk-on beats).',
+  DoubleSpace: '  ',
+  BadSilentCastString: 'Viola',
+  BadSilentCastNumber: 77,
+  ActiveEncounterOne: '- [guard] Gate Guard (watching the arch)',
+  ActiveEncounterTwo: '- [guard] Gate Guard (hand on his hilt)\n- [clerk] Wharf Clerk (tallying crates)',
+  RemoteEncounterOne: '- [courier] Harbor Courier (sending signal flare)',
+  RemoteEncounterTwo: '- [courier] Harbor Courier (waiting at the pier)',
+  ActiveEncountersOpen: '<active_encounters>',
+  RemoteEncountersOpen: '<remote_encounters>',
+  LizeAnchor: 'You are playing Lize.',
+  ViolaAnchor: 'You are playing Viola.',
+  StoryStateSample: 'Location: Lantern Hall',
+  IdleEnsembleRoll: Object.freeze({
+    triggered: false,
+    forced: false,
+    plausibilityRequired: false,
+    targetKind: null,
+    stance: null,
+  }),
+  IdleSoloRoll: Object.freeze({
+    triggered: false,
+    forced: false,
+    plausibilityRequired: false,
+    targetKind: null,
+    stance: null,
+    slots: Object.freeze([]),
+    groupCount: 0,
+    additionalCount: 0,
+  }),
+  SoloValidPlan: [
+    '<scene changed="no">Lantern Hall | day 1 | Morning | public</scene>',
+    '<duration>moment</duration>',
+    '<busy>sparse</busy>',
+    '<setting>indoors</setting>',
+    '<situation>Rain ticks on the glass.</situation>',
+    '<input>player</input>',
+    '<encounter accepted="no"></encounter>',
+    '<pacing>narrator_only</pacing>',
+    '<narrator size="beat">Rain ticks against the shutters as the lamp settles.</narrator>',
+    '<style>none</style>',
+  ].join('\n'),
+  EmptyDirection: Object.freeze({ reacting: 'Frost', beatGoal: 'Answer briefly.' }),
+  CardData: Object.freeze({ personalitySummary: 'Measured keeper of harbor keys.' }),
+});
+
+describe(RP45_TASK1_ENGINE_SUITE.SuiteTitle, () => {
+  it(RP45_TASK1_ENGINE_SUITE.TestDirectorPacingAndQuietTags, async () => {
+    const suite = RP45_TASK1_ENGINE_SUITE;
+    const world = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize, viola } = world;
+      const dorn = store.createCharacter(campaign.id, {
+        slug: suite.NewcomerSlug,
+        name: suite.NewcomerName,
+        tier: CharacterTier.Main,
+        avatarToken: AvatarToken.Slate,
+        avatarInitials: suite.NewcomerInitials,
+      });
+      const validPlan = buildTaggedDirectorPlan({
+        location: suite.LocationHall,
+        presentSlugs: [frost.slug, lize.slug, viola.slug, dorn.slug],
+        pacing: Director.Settings.Pacing.FocusedOne,
+        narratorDirective: suite.NarratorDirective,
+        responders: [{ slug: lize.slug, beatGoal: suite.LizeGoal }],
+      });
+      const { client, calls } = createScriptedClient([
+        { text: validPlan },
+        { text: suite.SoloValidPlan },
+      ], { store });
+
+      const recentTurns = [
+        {
+          seq: suite.One,
+          role: TurnRole.Assistant,
+          beats: [{
+            speakerType: SpeakerType.Narrator,
+            characterId: null,
+            speakerName: SpeakerType.label(SpeakerType.Narrator),
+            text: suite.NarratorLine,
+          }],
+          sceneStateAfter: { presentIds: [frost.id, lize.id, viola.id], remoteIds: [] },
+        },
+        {
+          seq: suite.Two,
+          role: TurnRole.User,
+          beats: [{
+            speakerType: SpeakerType.Player,
+            characterId: frost.id,
+            speakerName: frost.name,
+            text: suite.PriorUserText,
+          }],
+        },
+        {
+          seq: suite.Three,
+          role: TurnRole.Assistant,
+          beats: [{
+            speakerType: SpeakerType.Character,
+            characterId: lize.id,
+            speakerName: lize.name,
+            text: suite.PriorLizeReply,
+          }],
+          sceneStateAfter: { presentIds: [frost.id, lize.id, viola.id], remoteIds: [] },
+        },
+      ];
+
+      await Director.planTurn({
+        campaign,
+        characters: [frost, lize, viola, dorn],
+        preState: {
+          ...campaign.sceneState,
+          location: suite.LocationHall,
+          presentIds: [frost.id, lize.id, viola.id, dorn.id],
+          remoteIds: [],
+        },
+        recentTurns,
+        turnInput: suite.TurnInput,
+        mode: TurnMode.Normal,
+        encounterRoll: suite.IdleEnsembleRoll,
+        model: suite.ModelMini,
+        client,
+      });
+
+      const ensembleSystem = calls[suite.Zero].payload.messages[suite.Zero].content;
+      const ensembleUser = calls[suite.Zero].payload.messages[suite.One].content;
+      const ensembleUserLines = ensembleUser.split(Director.Settings.LineSeparator);
+      assert.equal(ensembleSystem.includes(Director.Settings.EnsemblePacingRule), true);
+      assert.equal(ensembleUserLines.includes(suite.LizeSpokeTag), true);
+      assert.equal(ensembleUserLines.includes(suite.ViolaQuietTwoTag), true);
+      assert.equal(ensembleUserLines.includes(suite.NewcomerPlainTag), true);
+
+      const soloCampaign = {
+        ...campaign,
+        campaignType: CampaignType.Solo,
+      };
+      await Director.planTurn({
+        campaign: soloCampaign,
+        characters: [frost, lize, viola],
+        preState: {
+          ...campaign.sceneState,
+          location: suite.LocationHall,
+          presentIds: [frost.id, lize.id, viola.id],
+          remoteIds: [],
+        },
+        recentTurns,
+        turnInput: suite.TurnInput,
+        mode: TurnMode.Normal,
+        encounterRoll: suite.IdleSoloRoll,
+        model: suite.ModelMini,
+        client,
+      });
+
+      const soloSystem = calls[suite.One].payload.messages[suite.Zero].content;
+      const soloUser = calls[suite.One].payload.messages[suite.One].content;
+      assert.equal(soloSystem.includes(Director.Settings.EnsemblePacingRule), false);
+      assert.equal(soloUser.includes(suite.SpokeSuffixFragment), false);
+      assert.equal(soloUser.includes(suite.QuietPrefixFragment), false);
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it(RP45_TASK1_ENGINE_SUITE.TestNarratorZone1Invariance, () => {
+    const suite = RP45_TASK1_ENGINE_SUITE;
+    for (const prosePov of [ProsePov.ThirdPerson, ProsePov.SecondPerson]) {
+      const baseOptions = {
+        campaign: {
+          id: WAVE_4_PROSE_ENGINE_SUITE.CampaignId,
+          premise: WAVE_4_PROSE_ENGINE_SUITE.Premise,
+          replyLength: ReplyLength.Detailed,
+          prosePov,
+        },
+        campaignType: CampaignType.Ensemble,
+        playerName: WAVE_4_PROSE_ENGINE_SUITE.PlayerName,
+        storyState: suite.StoryStateSample,
+        thisTurn: suite.TurnInput,
+      };
+      const withCast = Narrator.buildMessages({ ...baseOptions, hasCastResponders: true });
+      const withoutCast = Narrator.buildMessages({ ...baseOptions, hasCastResponders: false });
+      const withSystem = withCast[suite.Zero];
+      const withoutSystem = withoutCast[suite.Zero];
+
+      assert.equal(withSystem.cacheBreakpoint, withoutSystem.cacheBreakpoint);
+      const withZone1 = withSystem.content.slice(suite.Zero, withSystem.cacheBreakpoint);
+      const withoutZone1 = withoutSystem.content.slice(suite.Zero, withoutSystem.cacheBreakpoint);
+      assert.equal(withZone1, withoutZone1);
+      assert.equal(withZone1.includes(Narrator.Settings.CastHandoffBoundaryRule), false);
+
+      const withZone2 = withSystem.content.slice(withSystem.cacheBreakpoint);
+      const withoutZone2 = withoutSystem.content.slice(withoutSystem.cacheBreakpoint);
+      assert.equal(withZone2.includes(Narrator.Settings.CastHandoffBoundaryRule), true);
+      assert.equal(withoutZone2.includes(Narrator.Settings.CastHandoffBoundaryRule), false);
+      assert.equal(
+        withZone2.includes(ProseGuidance.ensembleNarratorRuleParagraphTarget(ReplyLength.Detailed, true)),
+        true,
+      );
+      assert.equal(
+        withoutZone2.includes(ProseGuidance.ensembleNarratorRuleParagraphTarget(ReplyLength.Detailed, false)),
+        true,
+      );
+
+      const rulesBody = TagReader.read(withZone1, Narrator.Settings.Tag.Rules)[suite.Zero].body;
+      const rule5 = rulesBody
+        .split(Narrator.Settings.LineSeparator)
+        .find((line) => line.startsWith(WAVE_4_PROSE_ENGINE_SUITE.RuleFivePrefix));
+      if (prosePov === ProsePov.ThirdPerson) {
+        assert.equal(rule5.endsWith(suite.RuleFiveEndToken), true);
+      } else {
+        assert.equal(rule5.includes(suite.DoubleSpace), false);
+        assert.equal(rule5.includes(Narrator.Settings.SecondPersonAgencySentence.trim()), true);
+      }
+    }
+  });
+
+  it(RP45_TASK1_ENGINE_SUITE.TestNarratorSilentCastA1, async () => {
+    const suite = RP45_TASK1_ENGINE_SUITE;
+    const baseCampaign = {
+      id: WAVE_4_PROSE_ENGINE_SUITE.CampaignId,
+      premise: WAVE_4_PROSE_ENGINE_SUITE.Premise,
+    };
+    assert.throws(
+      () => Narrator.buildMessages({
+        campaign: baseCampaign,
+        silentCastNames: suite.BadSilentCastString,
+      }),
+      TypeError,
+    );
+    assert.throws(
+      () => Narrator.buildMessages({
+        campaign: baseCampaign,
+        silentCastNames: [suite.BadSilentCastNumber],
+      }),
+      TypeError,
+    );
+
+    const directSplit = Narrator.buildMessages({
+      campaign: baseCampaign,
+      campaignType: CampaignType.Ensemble,
+      stageCastNames: [RP44_TASK3_CACHE_SUITE.LizeAnchor],
+      silentCastNames: [RP44_TASK3_CACHE_SUITE.ViolaAnchor, RP44_TASK3_CACHE_SUITE.LizeAnchor],
+      thisTurn: suite.TurnInput,
+    });
+    const directStage = directSplit[directSplit.length - suite.One].content;
+    assert.equal(
+      directStage.includes(
+        `${Narrator.Settings.StageCastPrefix}${RP44_TASK3_CACHE_SUITE.LizeAnchor}${Narrator.Settings.CastNameSeparator}${RP44_TASK3_CACHE_SUITE.ViolaAnchor}`,
+      ),
+      true,
+    );
+
+    const allSilent = Narrator.buildMessages({
+      campaign: baseCampaign,
+      campaignType: CampaignType.Ensemble,
+      stageCastNames: [],
+      silentCastNames: [RP44_TASK3_CACHE_SUITE.ViolaAnchor],
+      thisTurn: suite.TurnInput,
+    });
+    assert.equal(
+      allSilent[allSilent.length - suite.One].content.includes(
+        `${Narrator.Settings.StageCastPrefix}${RP44_TASK3_CACHE_SUITE.ViolaAnchor}`,
+      ),
+      true,
+    );
+
+    const world = createWorldFixture({ pedantEnabled: false });
+    try {
+      const { store, campaign, frost, lize, viola } = world;
+      store.updateCampaign(campaign.id, {
+        sceneState: {
+          ...campaign.sceneState,
+          location: suite.LocationHall,
+          presentIds: [frost.id, lize.id, viola.id],
+        },
+      });
+      const singleResponderPlan = buildTaggedDirectorPlan({
+        location: suite.LocationHall,
+        presentSlugs: [frost.slug, lize.slug, viola.slug],
+        pacing: Director.Settings.Pacing.FocusedOne,
+        narratorDirective: suite.NarratorDirective,
+        responders: [{ slug: lize.slug, beatGoal: suite.LizeGoal }],
+      });
+      const { client, calls } = createScriptedClient([
+        { text: singleResponderPlan },
+        buildNarratorStreamEntry(suite.NarratorLine),
+        buildBrainStreamEntry({ thoughts: suite.LizeThoughts, reply: suite.LizeReply }),
+      ], { store });
+      const engine = new TurnEngine({
+        store,
+        client,
+        scribeService: new ScribeService({ store }),
+        modelCatalog: createContextCatalog({
+          [suite.ModelMini]: suite.LargeContext,
+          [suite.ModelMain]: suite.LargeContext,
+        }),
+      });
+
+      await engine.runTurn({ campaignId: campaign.id, text: suite.TurnInput });
+
+      assert.equal(calls.length, suite.Three);
+      const narratorMessages = calls[suite.One].payload.messages;
+      const narratorUserContent = narratorMessages[narratorMessages.length - suite.One].content;
+      assert.equal(
+        narratorUserContent.includes(
+          `${Narrator.Settings.StageCastPrefix}${lize.name}${Narrator.Settings.CastNameSeparator}${viola.name}`,
+        ),
+        true,
+      );
+
+      await assert.rejects(
+        () => Narrator.narrate({
+          campaign,
+          silentCastNames: suite.BadSilentCastString,
+          thisTurn: suite.TurnInput,
+          model: suite.ModelMain,
+          replyReserve: suite.ReplyReserve,
+          client,
+        }),
+        TypeError,
+      );
+    } finally {
+      world.store.close();
+    }
+  });
+
+  it(RP45_TASK1_ENGINE_SUITE.TestCharacterBrainEncountersZone2, () => {
+    const suite = RP45_TASK1_ENGINE_SUITE;
+    const campaign = {
+      id: WAVE_4_PROSE_ENGINE_SUITE.CampaignId,
+      premise: WAVE_4_PROSE_ENGINE_SUITE.Premise,
+    };
+    const lizeFirst = CharacterBrain.buildMessages({
+      campaign,
+      character: { name: RP45_TASK1_ENGINE_SUITE.NewcomerName },
+      card: suite.CardData,
+      activeEncountersText: suite.ActiveEncounterOne,
+      remoteEncountersText: suite.RemoteEncounterOne,
+      direction: suite.EmptyDirection,
+    })[suite.Zero];
+    const lizeMutated = CharacterBrain.buildMessages({
+      campaign,
+      character: { name: RP45_TASK1_ENGINE_SUITE.NewcomerName },
+      card: suite.CardData,
+      activeEncountersText: suite.ActiveEncounterTwo,
+      remoteEncountersText: suite.RemoteEncounterTwo,
+      direction: suite.EmptyDirection,
+    })[suite.Zero];
+    const lizeCleared = CharacterBrain.buildMessages({
+      campaign,
+      character: { name: RP45_TASK1_ENGINE_SUITE.NewcomerName },
+      card: suite.CardData,
+      direction: suite.EmptyDirection,
+    })[suite.Zero];
+
+    const firstZone1 = lizeFirst.content.slice(suite.Zero, lizeFirst.cacheBreakpoint);
+    const mutatedZone1 = lizeMutated.content.slice(suite.Zero, lizeMutated.cacheBreakpoint);
+    const clearedZone1 = lizeCleared.content.slice(suite.Zero, lizeCleared.cacheBreakpoint);
+    assert.equal(firstZone1, mutatedZone1);
+    assert.equal(firstZone1, clearedZone1);
+    assert.equal(firstZone1.includes(suite.ActiveEncountersOpen), false);
+    assert.equal(firstZone1.includes(suite.RemoteEncountersOpen), false);
+
+    const lizeTurn = CharacterBrain.buildMessages({
+      campaign,
+      character: { name: WAVE_4_PROSE_ENGINE_SUITE.CharacterMeta.name },
+      card: suite.CardData,
+      activeEncountersText: suite.ActiveEncounterOne,
+      remoteEncountersText: suite.RemoteEncounterOne,
+      direction: suite.EmptyDirection,
+    })[suite.Zero];
+    const violaTurn = CharacterBrain.buildMessages({
+      campaign,
+      character: { name: suite.ViolaAnchor.slice(CharacterBrain.Settings.Zone2RoleAnchorPrefix.length, -suite.One) },
+      card: suite.CardData,
+      activeEncountersText: suite.ActiveEncounterOne,
+      remoteEncountersText: suite.RemoteEncounterOne,
+      direction: suite.EmptyDirection,
+    })[suite.Zero];
+
+    const lizeZone2 = lizeTurn.content.slice(lizeTurn.cacheBreakpoint);
+    const violaZone2 = violaTurn.content.slice(violaTurn.cacheBreakpoint);
+    assert.equal(lizeZone2.indexOf(suite.ActiveEncountersOpen) >= suite.Zero, true);
+    assert.equal(lizeZone2.indexOf(suite.RemoteEncountersOpen) > lizeZone2.indexOf(suite.ActiveEncountersOpen), true);
+    assert.equal(lizeZone2.indexOf(suite.LizeAnchor) > lizeZone2.indexOf(suite.RemoteEncountersOpen), true);
+    assert.equal(
+      lizeZone2.slice(suite.Zero, lizeZone2.indexOf(suite.LizeAnchor)),
+      violaZone2.slice(suite.Zero, violaZone2.indexOf(suite.ViolaAnchor)),
+    );
   });
 });

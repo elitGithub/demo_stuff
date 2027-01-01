@@ -1471,6 +1471,16 @@ export class TurnEngine {
             isStandaloneContinue && effectiveIncludePlayer,
           );
           const ensembleHasCastResponders = firstCastIndex < assistantTurn.beats.length;
+          const responderCharacterIds = assistantTurn.beats
+            .slice(firstCastIndex)
+            .filter((beat) => {
+              return (
+                beat.speakerType === SpeakerType.Character &&
+                typeof beat.characterId === engineSettings.StringType &&
+                beat.characterId.trim().length > engineSettings.Zero
+              );
+            })
+            .map((beat) => beat.characterId);
           const narratorContext = this.#prepareNarratorRunnerContext({
             campaign,
             profile,
@@ -1516,6 +1526,7 @@ export class TurnEngine {
             remoteSubjectIds: sceneContext.remoteSubjectIds,
             sliceScene: sceneContext.sliceScene,
             ensembleHasCastResponders,
+            responderCharacterIds,
             composerModel,
             replyReserve: settings.replyReserve,
           });
@@ -4133,7 +4144,7 @@ export class TurnEngine {
   }
 
   /**
-   * @param {{campaign: object, profile: Readonly<{type: string, usesSoloEncounterSlots: boolean, crossSceneNarratorHistory: boolean}>, playerChar: object | null, playerName: string | null, nonArchivedById: ReadonlyMap<string, object>, allCharacters?: ReadonlyArray<object>, nextState: object, scribeState: object | null, timelineTurns: ReadonlyArray<object>, currentSceneTurns: ReadonlyArray<object>, inSceneUserTurnLines: ReadonlyArray<string>, userTurnText: string, playerNote: string, normalizedOocNudge: string | null, nextEncounterNpcs: ReadonlyArray<object>, suspendedEncounterNpcs?: ReadonlyArray<object>, glossaryEntries: ReadonlyArray<object>, startedHooks: ReadonlyArray<object>, situation: string, narratorDirective: string, encounterBrief: string, narratorDirection: string, narratorSize: string, intentNamed: boolean, playerVoiceText: string, effectiveStyle: string, styleText: string, sceneStyleProfile: Readonly<{text: string, proseDensity: string, showTell: string, proseSample: string}>, sceneAnchor: string, clockLine: string, forcedRelation: string, hasSceneFacts: boolean, isStandaloneContinue: boolean, effectiveIncludePlayer: boolean, flashbackFrame: object | null, flashbackEraLabel: string | null, inFlashback: boolean, narratorRuleLines: ReadonlyArray<string>, narratorStyleRuleLines: ReadonlyArray<string>, overruleLines: ReadonlyArray<string>, presentSubjectIds: ReadonlyArray<string>, remoteSubjectIds: ReadonlyArray<string>, sliceScene: object, ensembleHasCastResponders: boolean, composerModel: string, replyReserve: number}} options
+   * @param {{campaign: object, profile: Readonly<{type: string, usesSoloEncounterSlots: boolean, crossSceneNarratorHistory: boolean}>, playerChar: object | null, playerName: string | null, nonArchivedById: ReadonlyMap<string, object>, allCharacters?: ReadonlyArray<object>, nextState: object, scribeState: object | null, timelineTurns: ReadonlyArray<object>, currentSceneTurns: ReadonlyArray<object>, inSceneUserTurnLines: ReadonlyArray<string>, userTurnText: string, playerNote: string, normalizedOocNudge: string | null, nextEncounterNpcs: ReadonlyArray<object>, suspendedEncounterNpcs?: ReadonlyArray<object>, glossaryEntries: ReadonlyArray<object>, startedHooks: ReadonlyArray<object>, situation: string, narratorDirective: string, encounterBrief: string, narratorDirection: string, narratorSize: string, intentNamed: boolean, playerVoiceText: string, effectiveStyle: string, styleText: string, sceneStyleProfile: Readonly<{text: string, proseDensity: string, showTell: string, proseSample: string}>, sceneAnchor: string, clockLine: string, forcedRelation: string, hasSceneFacts: boolean, isStandaloneContinue: boolean, effectiveIncludePlayer: boolean, flashbackFrame: object | null, flashbackEraLabel: string | null, inFlashback: boolean, narratorRuleLines: ReadonlyArray<string>, narratorStyleRuleLines: ReadonlyArray<string>, overruleLines: ReadonlyArray<string>, presentSubjectIds: ReadonlyArray<string>, remoteSubjectIds: ReadonlyArray<string>, sliceScene: object, ensembleHasCastResponders: boolean, responderCharacterIds?: ReadonlyArray<string>, composerModel: string, replyReserve: number}} options
    * @returns {{ensembleCastNames: ReadonlyArray<string>, primaryNarratorPayload: object, buildNarratorPayload: (attemptParams: {attemptModel: string, attemptBudget: ReturnType<typeof RequestBudget.create>, nonExplicitRetry: boolean}) => object}}
    * @throws {Error}
    */
@@ -4182,6 +4193,7 @@ export class TurnEngine {
     remoteSubjectIds,
     sliceScene,
     ensembleHasCastResponders,
+    responderCharacterIds = TurnEngine.Settings.EmptyCastIds,
     composerModel,
     replyReserve,
   }) {
@@ -4463,8 +4475,11 @@ export class TurnEngine {
       inSceneCastChars,
       nextEncounterNpcs ?? engineSettings.EmptyEncounterNpcs,
     );
-    const rawStageCastNames = [];
-    const seenStageCastLower = new Set();
+    const responderCharacterIdSet = new Set(responderCharacterIds);
+    const rawRespondingStageCastNames = [];
+    const seenRespondingStageCastLower = new Set();
+    const rawSilentStageCastNames = [];
+    const seenSilentStageCastLower = new Set();
     for (const participantChar of inSceneCastChars) {
       if (typeof participantChar.name !== engineSettings.StringType) {
         continue;
@@ -4474,14 +4489,21 @@ export class TurnEngine {
         continue;
       }
       const lowerName = trimmedName.toLowerCase();
-      if (seenStageCastLower.has(lowerName)) {
-        continue;
+      if (responderCharacterIdSet.has(participantChar.id)) {
+        if (!seenRespondingStageCastLower.has(lowerName)) {
+          seenRespondingStageCastLower.add(lowerName);
+          rawRespondingStageCastNames.push(trimmedName);
+        }
+      } else if (!seenSilentStageCastLower.has(lowerName)) {
+        seenSilentStageCastLower.add(lowerName);
+        rawSilentStageCastNames.push(trimmedName);
       }
-      seenStageCastLower.add(lowerName);
-      rawStageCastNames.push(trimmedName);
     }
-    const ensembleStageCastNames = rawStageCastNames.length > engineSettings.Zero
-      ? Object.freeze(rawStageCastNames)
+    const respondingStageCastNames = rawRespondingStageCastNames.length > engineSettings.Zero
+      ? Object.freeze(rawRespondingStageCastNames)
+      : engineSettings.EmptyCastNames;
+    const silentStageCastNames = rawSilentStageCastNames.length > engineSettings.Zero
+      ? Object.freeze(rawSilentStageCastNames)
       : engineSettings.EmptyCastNames;
     const earlierNameCast = Object.freeze(inSceneCastChars.flatMap((participantChar) => {
       const labels = EncounterNpcRoster.earlierLabels(nextEncounterNpcs, participantChar.id);
@@ -4559,7 +4581,8 @@ export class TurnEngine {
             styleRuleLines: attemptStyle.styleRuleLines,
             overruleLines,
             castNames: ensembleCastNames,
-            stageCastNames: ensembleStageCastNames,
+            stageCastNames: respondingStageCastNames,
+            silentCastNames: silentStageCastNames,
             earlierNameCast,
           });
         },
@@ -4614,7 +4637,8 @@ export class TurnEngine {
         styleRuleLines: attemptStyle.styleRuleLines,
         overruleLines,
         castNames: ensembleCastNames,
-        stageCastNames: ensembleStageCastNames,
+        stageCastNames: respondingStageCastNames,
+        silentCastNames: silentStageCastNames,
         earlierNameCast,
       };
     };
@@ -7103,6 +7127,7 @@ export class TurnEngine {
         remoteSubjectIds,
         sliceScene,
         ensembleHasCastResponders: finalRosterResult.responders.length > engineSettings.Zero,
+        responderCharacterIds: finalRosterResult.responders.map((entry) => entry.characterId),
         composerModel,
         replyReserve: settings.replyReserve,
       });

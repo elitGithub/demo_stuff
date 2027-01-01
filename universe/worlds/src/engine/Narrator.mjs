@@ -75,6 +75,7 @@ export class Narrator {
     PlayerNameTypeError: 'playerName must be null or a string.',
     CastNamesTypeError: 'castNames must be an array of strings.',
     StageCastNamesTypeError: 'stageCastNames must be an array of strings.',
+    SilentCastNamesTypeError: 'silentCastNames must be an array of strings.',
     OptionsError: 'Narrator options must be a plain object.',
     CampaignObjectError: 'campaign must be an object.',
     CastNameSeparator: ', ',
@@ -174,7 +175,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id?: string, premise?: string, secretPremise?: string, styleNotes?: string, worldDirection?: string, proseContentGuidance?: string | null, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, styleAnchor?: string, proseDensity?: string, vocabularyRegister?: string, showTell?: string, povTightness?: string, genreFlavor?: string, avoidWords?: string, sessionFocus?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, sceneStyle?: string, styleText?: string, sceneStyleProfile?: Readonly<{text?: string, proseDensity: string, showTell: string, proseSample?: string}>, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, hasCastResponders?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], stageCastNames?: readonly string[], earlierNameCast?: ReadonlyArray<{name: string, labels: string}>, turnSize?: string, intentNamed?: boolean}} [options]
+   * @param {{campaign: {id?: string, premise?: string, secretPremise?: string, styleNotes?: string, worldDirection?: string, proseContentGuidance?: string | null, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, styleAnchor?: string, proseDensity?: string, vocabularyRegister?: string, showTell?: string, povTightness?: string, genreFlavor?: string, avoidWords?: string, sessionFocus?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, sceneStyle?: string, styleText?: string, sceneStyleProfile?: Readonly<{text?: string, proseDensity: string, showTell: string, proseSample?: string}>, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, hasCastResponders?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], stageCastNames?: readonly string[], silentCastNames?: readonly string[], earlierNameCast?: ReadonlyArray<{name: string, labels: string}>, turnSize?: string, intentNamed?: boolean}} [options]
    * @returns {readonly Readonly<{role: string, content: string, cacheable?: boolean, cacheBreakpoint?: number}>[]}
    * @throws {TypeError | RangeError}
    */
@@ -215,6 +216,7 @@ export class Narrator {
       overruleLines = TagBlock.Settings.NoLines,
       castNames = settings.EmptyCastNames,
       stageCastNames,
+      silentCastNames = settings.EmptyCastNames,
       earlierNameCast = settings.EmptyEarlierNameCast,
       turnSize = TurnSize.Default,
       intentNamed,
@@ -251,6 +253,16 @@ export class Narrator {
     const normalizedCastNames = Narrator.#normalizeNameList(castNames, settings.CastNamesTypeError, false);
     const normalizedStageCastNames = Narrator.#normalizeNameList(
       stageCastNames === undefined ? normalizedCastNames : stageCastNames,
+      settings.StageCastNamesTypeError,
+      true,
+    );
+    const normalizedSilentCastNames = Narrator.#normalizeNameList(
+      silentCastNames,
+      settings.SilentCastNamesTypeError,
+      true,
+    );
+    const blockedStageCastNames = Narrator.#normalizeNameList(
+      [...normalizedStageCastNames, ...normalizedSilentCastNames],
       settings.StageCastNamesTypeError,
       true,
     );
@@ -291,7 +303,6 @@ export class Narrator {
       replyLength: campaign.replyLength,
       prosePov: campaign.prosePov,
       proseTense: campaign.proseTense,
-      proseSample: campaign.proseSample,
     });
     const narratorRuleVoice = ProseGuidance.narratorRuleVoice(prose.prosePov, prose.proseTense);
     const narratorStageVoice = ProseGuidance.narratorStageVoice(prose.prosePov, prose.proseTense);
@@ -378,7 +389,7 @@ export class Narrator {
           ensembleCastBoundaryRule,
           `3. ${playerOwnershipRule}`,
           `4. Canon & stage note: Treat <glossary>, <story_state>, <active_encounters>, and any ${SpeakerLabel.PlayerNarratorName}: lines as binding canon; never alter an active walk-on's locked species, gender, age, appearance, or core manner/limit unless the player overrides them. The Intent in [Stage note] says what happens this turn and where to stop; never echo it as prose. Never repeat or summarize what the player just wrote.`,
-          `5. Prose style & size: Write continuous ${narratorRuleVoice} book prose with double-quoted ("...") dialogue (no Name: speaker prefixes inside prose and no *asterisk* stage-direction blocks; use @Name: / @: on its own line only to switch between scene narration and walk-on beats). ${ProseGuidance.ceilingSentence(ProseGuidance.Settings.CeilingSubject.Part, ensembleRuleParagraphTarget)}${secondPersonHint}`,
+          `5. Prose style & size: Write continuous ${narratorRuleVoice} book prose with double-quoted ("...") dialogue (no Name: speaker prefixes inside prose and no *asterisk* stage-direction blocks; use @Name: / @: on its own line only to switch between scene narration and walk-on beats).${secondPersonHint}`,
         ];
     if (trimmedForcedRelation.length > settings.Zero) {
       rulesLines.push(
@@ -413,7 +424,6 @@ export class Narrator {
       );
     } else {
       rulesLines.push(
-        ...(hasCastResponders ? [settings.CastHandoffBoundaryRule] : []),
         settings.RemoteEncountersRule,
         settings.EpistemicRule,
         settings.GlossaryKnowledgeDepthRule,
@@ -441,6 +451,12 @@ export class Narrator {
         zone2Sections.push(TagBlock.wrapIfNeeded(settings.Tag.Glossary, trimmedGlossaryText));
       }
     } else {
+      zone2Sections.push(
+        [
+          ProseGuidance.ceilingSentence(ProseGuidance.Settings.CeilingSubject.Part, ensembleRuleParagraphTarget),
+          ...(hasCastResponders ? [settings.CastHandoffBoundaryRule] : []),
+        ].join(settings.LineSeparator),
+      );
       if (trimmedActiveEncountersText.length > settings.Zero) {
         zone2Sections.push(TagBlock.wrapIfNeeded(settings.Tag.ActiveEncounters, trimmedActiveEncountersText));
       }
@@ -509,8 +525,8 @@ export class Narrator {
     if (trimmedDirection.length > settings.Zero) {
       stageLines.push(`${settings.IntentPrefix}${trimmedDirection}`);
     }
-    if (!isSolo && normalizedStageCastNames.length > settings.Zero) {
-      stageLines.push(`${settings.StageCastPrefix}${normalizedStageCastNames.join(settings.CastNameSeparator)}`);
+    if (!isSolo && blockedStageCastNames.length > settings.Zero) {
+      stageLines.push(`${settings.StageCastPrefix}${blockedStageCastNames.join(settings.CastNameSeparator)}`);
     }
     stageLines.push(settings.StageEpistemicCue);
     const stageParagraphTarget = isSolo
@@ -549,7 +565,7 @@ export class Narrator {
   }
 
   /**
-   * @param {{campaign: {id: string, premise?: string, secretPremise?: string, styleNotes?: string, worldDirection?: string, proseContentGuidance?: string | null, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, styleAnchor?: string, proseDensity?: string, vocabularyRegister?: string, showTell?: string, povTightness?: string, genreFlavor?: string, avoidWords?: string, sessionFocus?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, sceneStyle?: string, styleText?: string, sceneStyleProfile?: Readonly<{text?: string, proseDensity: string, showTell: string, proseSample?: string}>, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, hasCastResponders?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], stageCastNames?: readonly string[], earlierNameCast?: ReadonlyArray<{name: string, labels: string}>, turnSize?: string, intentNamed?: boolean, model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null, refused?: boolean, refusal?: string | null, finishReason?: string | null}>}, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
+   * @param {{campaign: {id: string, premise?: string, secretPremise?: string, styleNotes?: string, worldDirection?: string, proseContentGuidance?: string | null, replyLength?: string, prosePov?: string, proseTense?: string, proseSample?: string, styleAnchor?: string, proseDensity?: string, vocabularyRegister?: string, showTell?: string, povTightness?: string, genreFlavor?: string, avoidWords?: string, sessionFocus?: string, contentCeiling?: string}, campaignType?: string, playerName?: string | null, playerSummary?: string, playerVoiceText?: string, sceneStateText?: string, glossaryText?: string, activeEncountersText?: string, remoteEncountersText?: string, storyState?: string, historyMessages?: readonly Readonly<{role: string, content: string}>[], thisTurn?: string, sceneStyle?: string, styleText?: string, sceneStyleProfile?: Readonly<{text?: string, proseDensity: string, showTell: string, proseSample?: string}>, sceneAnchor?: string, clockLine?: string, direction?: string, forcedRelation?: string, hasSceneFacts?: boolean, hasCastResponders?: boolean, continueScene?: boolean, includePlayer?: boolean, nonExplicitRetry?: boolean, flashbackFrame?: {mode: string, povName: string, eraLabel?: string, location: string} | null, ruleLines?: readonly string[], styleRuleLines?: readonly string[], overruleLines?: readonly string[], castNames?: readonly string[], stageCastNames?: readonly string[], silentCastNames?: readonly string[], earlierNameCast?: ReadonlyArray<{name: string, labels: string}>, turnSize?: string, intentNamed?: boolean, model: string, temperature?: number | null, minP?: number | null, frequencyPenalty?: number | null, presencePenalty?: number | null, reasoning?: string | null, replyReserve: number, client: {stream: (requestOptions: object) => Promise<{text?: string, truncated?: boolean, spendId?: string | null, refused?: boolean, refusal?: string | null, finishReason?: string | null}>}, logContext?: {runId?: string | null, turnSeq?: number | null, action?: string | null, characterName?: string | null, campaignTitle?: string | null} | null, signal?: AbortSignal | null, onDelta?: ((delta: string) => void | Promise<void>) | null}} [options]
    * @returns {Promise<Readonly<{narration: string, truncated: boolean, spendId: string | null, refused: boolean, refusal: string | null, finishReason: string | null, raw: string}>>}
    * @throws {TypeError | RangeError | Error}
    */
@@ -590,6 +606,7 @@ export class Narrator {
       overruleLines = TagBlock.Settings.NoLines,
       castNames = settings.EmptyCastNames,
       stageCastNames,
+      silentCastNames = settings.EmptyCastNames,
       earlierNameCast = settings.EmptyEarlierNameCast,
       turnSize = TurnSize.Default,
       intentNamed,
@@ -641,6 +658,7 @@ export class Narrator {
       overruleLines,
       castNames,
       stageCastNames,
+      silentCastNames,
       earlierNameCast,
       turnSize,
       intentNamed,

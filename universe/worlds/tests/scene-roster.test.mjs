@@ -4,7 +4,9 @@ import { EncounterNpcRoster } from '../src/engine/EncounterNpcRoster.mjs';
 import { RequestBudget } from '../src/engine/RequestBudget.mjs';
 import { SceneRoster } from '../src/engine/SceneRoster.mjs';
 import { EncounterNpcPresence } from '../src/store/enums/EncounterNpcPresence.mjs';
+import { SpeakerType } from '../src/store/enums/SpeakerType.mjs';
 import { TurnMode } from '../src/store/enums/TurnMode.mjs';
+import { TurnRole } from '../src/store/enums/TurnRole.mjs';
 import { TurnSize } from '../src/store/enums/TurnSize.mjs';
 
 const Fixtures = Object.freeze({
@@ -2793,5 +2795,296 @@ describe(RP41_TASK4_ROSTER_SUITE.SuiteTitle, () => {
 
     assert.deepEqual(morwenResponder.refs, suite.EmptyRefs);
     assert.equal(morwenResponder.focus, suite.EmptyText);
+  });
+});
+
+const RP45_TASK1_QUIET_SUITE = Object.freeze({
+  SuiteTitle: 'RP #45 Task 1: SceneRoster quiet-turn tracking and <scene_roster> recency tags',
+  TestComputeQuietTurns: 'computes spoke-last-turn, multi-turn quiet counts, arrival cutoffs, witnessIds fallback, newly-arrived omission, and strict option validation',
+  TestFormatForDirectorQuietTags: 'appends quiet-turn suffixes on Ensemble non-player cast lines only, keeps Solo and player unchanged, and rejects invalid option keys or maps',
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  Three: 3,
+  NegativeOne: -1,
+  FractionalCount: 1.5,
+  GenerousContext: 4000,
+  ReplyReserve: 100,
+  CharsPerToken: 3,
+  EmptyText: '',
+  BlankText: '   ',
+  NonStringValue: 'two',
+  NotAnArray: 'not-an-array',
+  NotAMap: Object.freeze({}),
+  UnknownKeyName: 'unknownExtraOption',
+  SymbolKeyDescription: 'unexpectedRosterSymbol',
+  SpokeText: 'I check the seal.',
+  UserText: 'What do you all think?',
+  PlayerId: 'char-rp45-player',
+  PlayerSlug: 'frost',
+  PlayerName: 'Frost',
+  SeraphinaId: 'char-rp45-seraphina',
+  SeraphinaSlug: 'seraphina',
+  SeraphinaName: 'Seraphina',
+  FayeId: 'char-rp45-faye',
+  FayeSlug: 'faye',
+  FayeName: 'Faye',
+  LizeId: 'char-rp45-lize',
+  LizeSlug: 'lize',
+  LizeName: 'Lize',
+  ViolaId: 'char-rp45-viola',
+  ViolaSlug: 'viola',
+  ViolaName: 'Viola',
+  NewcomerId: 'char-rp45-newcomer',
+  NewcomerSlug: 'dorn',
+  NewcomerName: 'Dorn',
+  RemoteId: 'char-rp45-remote',
+  RemoteSlug: 'mira',
+  RemoteName: 'Mira',
+  NpcId: 'npc-rp45-guard',
+  NpcHandle: 'gate_guard',
+  NpcName: 'Gate Guard',
+  NpcStatus: 'watching the gate',
+  ExpectedSeraphinaLine: '- [cast | key: seraphina] Seraphina (spoke last turn)',
+  ExpectedLizeLine: '- [cast | key: lize] Lize (quiet: 1 turn)',
+  ExpectedFayeLine: '- [cast | key: faye] Faye (quiet: 3 turns)',
+  ExpectedNewcomerLine: '- [cast | key: dorn] Dorn',
+  ExpectedRemoteLine: '- [cast | key: mira] Mira (quiet: 2 turns)',
+  ExpectedPlayerLine: '- [cast, player | key: frost] Frost',
+  SpokeSuffixFragment: ' (spoke last turn)',
+  QuietPrefixFragment: ' (quiet:',
+  EmptyArray: Object.freeze([]),
+});
+
+describe(RP45_TASK1_QUIET_SUITE.SuiteTitle, () => {
+  it(RP45_TASK1_QUIET_SUITE.TestComputeQuietTurns, () => {
+    const suite = RP45_TASK1_QUIET_SUITE;
+    const characters = [
+      { id: suite.PlayerId, slug: suite.PlayerSlug, name: suite.PlayerName, aliases: suite.EmptyArray, isPlayer: true, archived: false },
+      { id: suite.SeraphinaId, slug: suite.SeraphinaSlug, name: suite.SeraphinaName, aliases: suite.EmptyArray, isPlayer: false, archived: false },
+      { id: suite.FayeId, slug: suite.FayeSlug, name: suite.FayeName, aliases: suite.EmptyArray, isPlayer: false, archived: false },
+      { id: suite.LizeId, slug: suite.LizeSlug, name: suite.LizeName, aliases: suite.EmptyArray, isPlayer: false, archived: false },
+      { id: suite.ViolaId, slug: suite.ViolaSlug, name: suite.ViolaName, aliases: suite.EmptyArray, isPlayer: false, archived: false },
+      { id: suite.NewcomerId, slug: suite.NewcomerSlug, name: suite.NewcomerName, aliases: suite.EmptyArray, isPlayer: false, archived: false },
+      { id: suite.RemoteId, slug: suite.RemoteSlug, name: suite.RemoteName, aliases: suite.EmptyArray, isPlayer: false, archived: false },
+    ];
+    const preRoster = SceneRoster.fromState({
+      characters,
+      playerCharacterId: suite.PlayerId,
+      preState: {
+        presentIds: [suite.PlayerId, suite.SeraphinaId, suite.FayeId, suite.LizeId, suite.ViolaId, suite.NewcomerId],
+        remoteIds: [suite.RemoteId],
+      },
+      preEncounterNpcs: [
+        {
+          id: suite.NpcId,
+          handle: suite.NpcHandle,
+          name: suite.NpcName,
+          status: suite.NpcStatus,
+          presence: EncounterNpcPresence.Active,
+          active: true,
+          introducedTurnSeq: suite.One,
+        },
+      ],
+      isSolo: false,
+    });
+
+    const turnOneEmpty = SceneRoster.computeCastQuietTurns({ preRoster, recentTurns: suite.EmptyArray });
+    assert.equal(turnOneEmpty.size, suite.Zero);
+
+    const userOnlyTurns = SceneRoster.computeCastQuietTurns({
+      preRoster,
+      recentTurns: [{ role: TurnRole.User, text: suite.UserText }],
+    });
+    assert.equal(userOnlyTurns.size, suite.Zero);
+
+    const recentTurns = [
+      null,
+      { text: suite.UserText },
+      {
+        role: TurnRole.Assistant,
+        beats: [{ speakerType: SpeakerType.Character, characterId: suite.FayeId, text: suite.SpokeText }],
+        sceneStateAfter: {
+          presentIds: [suite.PlayerId, suite.SeraphinaId, suite.FayeId, suite.LizeId],
+          remoteIds: [suite.RemoteId],
+        },
+      },
+      {
+        role: TurnRole.User,
+        beats: [{ speakerType: SpeakerType.Player, characterId: suite.PlayerId, text: suite.UserText }],
+      },
+      {
+        role: TurnRole.Assistant,
+        witnessIds: [suite.PlayerId, suite.SeraphinaId, suite.FayeId, suite.LizeId, suite.RemoteId],
+        beats: [{ speakerType: SpeakerType.Narrator, characterId: null, text: suite.SpokeText }],
+      },
+      {
+        role: TurnRole.Assistant,
+        beats: [
+          null,
+          { speakerType: SpeakerType.Character, characterId: suite.LizeId, text: suite.SpokeText },
+        ],
+        sceneStateAfter: {
+          presentIds: [suite.PlayerId, suite.SeraphinaId, suite.FayeId, suite.LizeId, suite.ViolaId],
+          remoteIds: [suite.RemoteId],
+        },
+      },
+      {
+        role: TurnRole.Assistant,
+        beats: [
+          { speakerType: SpeakerType.Character, characterId: suite.SeraphinaId, text: suite.SpokeText },
+          { speakerType: SpeakerType.Character, characterId: null, text: suite.SpokeText },
+        ],
+        sceneStateAfter: {
+          presentIds: [suite.PlayerId, suite.SeraphinaId, suite.FayeId, suite.LizeId, suite.ViolaId],
+          remoteIds: [suite.RemoteId],
+        },
+      },
+    ];
+
+    const quietMap = SceneRoster.computeCastQuietTurns({ preRoster, recentTurns });
+    assert.equal(quietMap.get(suite.SeraphinaId), suite.Zero);
+    assert.equal(quietMap.get(suite.LizeId), suite.One);
+    assert.equal(quietMap.get(suite.ViolaId), suite.Two);
+    assert.equal(quietMap.get(suite.FayeId), suite.Three);
+    assert.equal(quietMap.get(suite.RemoteId), suite.Three + suite.One);
+    assert.equal(quietMap.has(suite.NewcomerId), false);
+    assert.equal(quietMap.has(suite.PlayerId), false);
+    assert.equal(quietMap.has(suite.NpcId), false);
+
+    const syntheticTurnQuiet = SceneRoster.computeCastQuietTurns({
+      preRoster,
+      recentTurns: [{ role: TurnRole.Assistant }],
+    });
+    assert.equal(syntheticTurnQuiet.get(suite.SeraphinaId), suite.One);
+    assert.equal(syntheticTurnQuiet.get(suite.NewcomerId), suite.One);
+
+    const unexpectedSymbol = Symbol(suite.SymbolKeyDescription);
+    assert.throws(() => SceneRoster.computeCastQuietTurns(null), TypeError);
+    assert.throws(
+      () => SceneRoster.computeCastQuietTurns({ preRoster, [suite.UnknownKeyName]: true }),
+      TypeError,
+    );
+    assert.throws(
+      () => SceneRoster.computeCastQuietTurns({ preRoster, [unexpectedSymbol]: true }),
+      TypeError,
+    );
+    assert.throws(() => SceneRoster.computeCastQuietTurns({ preRoster: suite.NotAMap }), TypeError);
+    assert.throws(
+      () => SceneRoster.computeCastQuietTurns({ preRoster, recentTurns: suite.NotAnArray }),
+      TypeError,
+    );
+  });
+
+  it(RP45_TASK1_QUIET_SUITE.TestFormatForDirectorQuietTags, () => {
+    const suite = RP45_TASK1_QUIET_SUITE;
+    const budget = RequestBudget.create({
+      contextLength: suite.GenerousContext,
+      replyReserve: suite.ReplyReserve,
+      charsPerToken: suite.CharsPerToken,
+    });
+    const characters = [
+      { id: suite.PlayerId, slug: suite.PlayerSlug, name: suite.PlayerName, aliases: suite.EmptyArray, isPlayer: true, archived: false },
+      { id: suite.SeraphinaId, slug: suite.SeraphinaSlug, name: suite.SeraphinaName, aliases: suite.EmptyArray, isPlayer: false, archived: false },
+      { id: suite.LizeId, slug: suite.LizeSlug, name: suite.LizeName, aliases: suite.EmptyArray, isPlayer: false, archived: false },
+      { id: suite.FayeId, slug: suite.FayeSlug, name: suite.FayeName, aliases: suite.EmptyArray, isPlayer: false, archived: false },
+      { id: suite.NewcomerId, slug: suite.NewcomerSlug, name: suite.NewcomerName, aliases: suite.EmptyArray, isPlayer: false, archived: false },
+      { id: suite.RemoteId, slug: suite.RemoteSlug, name: suite.RemoteName, aliases: suite.EmptyArray, isPlayer: false, archived: false },
+    ];
+    const roster = SceneRoster.fromState({
+      characters,
+      playerCharacterId: suite.PlayerId,
+      preState: {
+        presentIds: [suite.PlayerId, suite.SeraphinaId, suite.LizeId, suite.FayeId, suite.NewcomerId],
+        remoteIds: [suite.RemoteId],
+      },
+      preEncounterNpcs: [
+        {
+          id: suite.NpcId,
+          handle: suite.NpcHandle,
+          name: suite.NpcName,
+          status: suite.NpcStatus,
+          presence: EncounterNpcPresence.Active,
+          active: true,
+          introducedTurnSeq: suite.One,
+        },
+      ],
+      isSolo: false,
+    });
+    const quietMap = new Map([
+      [suite.PlayerId, suite.Two],
+      [suite.SeraphinaId, suite.Zero],
+      [suite.LizeId, suite.One],
+      [suite.FayeId, suite.Three],
+      [suite.RemoteId, suite.Two],
+      [suite.NpcId, suite.Three],
+    ]);
+
+    const ensembleFormatted = roster.formatForDirector({
+      budget,
+      usedTokens: suite.Zero,
+      isSolo: false,
+      castQuietTurnsById: quietMap,
+    });
+    const ensembleLines = ensembleFormatted.text.split(SceneRoster.Settings.LineSeparator);
+    assert.equal(ensembleLines.includes(suite.ExpectedPlayerLine), true);
+    assert.equal(ensembleLines.includes(suite.ExpectedSeraphinaLine), true);
+    assert.equal(ensembleLines.includes(suite.ExpectedLizeLine), true);
+    assert.equal(ensembleLines.includes(suite.ExpectedFayeLine), true);
+    assert.equal(ensembleLines.includes(suite.ExpectedNewcomerLine), true);
+    assert.equal(ensembleLines.includes(suite.ExpectedRemoteLine), true);
+    const npcLine = ensembleLines.find((line) => line.includes(suite.NpcHandle));
+    assert.equal(npcLine.includes(suite.QuietPrefixFragment), false);
+    assert.equal(npcLine.includes(suite.SpokeSuffixFragment), false);
+
+    const soloWithoutMap = roster.formatForDirector({
+      budget,
+      usedTokens: suite.Zero,
+      isSolo: true,
+      castQuietTurnsById: null,
+    });
+    const soloWithMap = roster.formatForDirector({
+      budget,
+      usedTokens: suite.Zero,
+      isSolo: true,
+      castQuietTurnsById: quietMap,
+    });
+    assert.equal(soloWithMap.text, soloWithoutMap.text);
+    assert.equal(soloWithMap.text.includes(suite.SpokeSuffixFragment), false);
+    assert.equal(soloWithMap.text.includes(suite.QuietPrefixFragment), false);
+
+    const unexpectedSymbol = Symbol(suite.SymbolKeyDescription);
+    assert.throws(
+      () => roster.formatForDirector({ budget, [suite.UnknownKeyName]: true }),
+      TypeError,
+    );
+    assert.throws(
+      () => roster.formatForDirector({ budget, [unexpectedSymbol]: true }),
+      TypeError,
+    );
+    assert.throws(
+      () => roster.formatForDirector({ budget, castQuietTurnsById: suite.NotAMap }),
+      TypeError,
+    );
+    assert.throws(
+      () => roster.formatForDirector({ budget, castQuietTurnsById: new Map([[suite.EmptyText, suite.One]]) }),
+      TypeError,
+    );
+    assert.throws(
+      () => roster.formatForDirector({ budget, castQuietTurnsById: new Map([[suite.BlankText, suite.One]]) }),
+      TypeError,
+    );
+    assert.throws(
+      () => roster.formatForDirector({ budget, castQuietTurnsById: new Map([[suite.SeraphinaId, suite.NonStringValue]]) }),
+      TypeError,
+    );
+    assert.throws(
+      () => roster.formatForDirector({ budget, castQuietTurnsById: new Map([[suite.SeraphinaId, suite.NegativeOne]]) }),
+      RangeError,
+    );
+    assert.throws(
+      () => roster.formatForDirector({ budget, castQuietTurnsById: new Map([[suite.SeraphinaId, suite.FractionalCount]]) }),
+      RangeError,
+    );
   });
 });

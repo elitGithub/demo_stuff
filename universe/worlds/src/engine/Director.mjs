@@ -273,7 +273,7 @@ export class Director {
     SceneAwareStanceRule: 'Scene-checked encounter stance: When no forcedRelation is set, treat encounterRoll.stance as a scene-checked baseline, not a rigid mandate—weigh current location, scene visibility (public/private), busy level, and story context. In safe or controlled spaces (such as the player\'s own room in their castle, a friendly home, or a guarded ally hub), downgrade an enemy or hostile roll to a neutral, curious, or friendly arrival unless active story threats (ongoing siege, active bounty/assassin plot, enemy territory) make hostility plausible.',
     SoloEncounterRule: '2. Player-authored vs rolled encounters: emit <npc_add> for scene participants who approach, address, join, or interact with the player, whom the player approaches, addresses, or names as active participants, OR a specific person the player spotlights in narration to seed an encounter—matching the player\'s exact count, species, gender, age, and appearance, using ENCOUNTER CONFIG only for unspecified traits. NEVER emit <npc_add> for passing ambient crowd, background couples, or scenery vignettes the player walks past without pausing or singling them out; keep them as background color in <situation> and <narrator>, and promote one to <npc_add> only if the player engages them on a later turn. Otherwise, if encounterRoll.triggered is true: when encounterRoll.plausibilityRequired is true, accept (<encounter accepted="yes">) only if plausible in the current scene (emitting <npc_add> only for the profiled slots as leaders or acting representatives and, when encounterRoll.additionalCount > 0, representing the remaining additionalCount people collectively as crowd, entourage, or formation in <situation> and <narrator> rather than emitting extra <npc_add> rows), else emit <encounter accepted="no"></encounter>; when encounterRoll.plausibilityRequired is false, accept unconditionally and emit one <npc_add> only for each profiled slot (leaders or acting representatives) and, when encounterRoll.additionalCount > 0, represent the remaining additionalCount people collectively as crowd, entourage, or formation in <situation> and <narrator> rather than emitting extra <npc_add> rows. Whenever accepting a rolled encounter, emit one <npc_add> per rolled slot in ENCOUNTER ROLL matching the exact rolled species, gender, and ageBracket, using group stance as a scene-checked baseline (or forcedRelation when set). When a scene starts or changes, you may also emit <npc_add> for people who naturally belong to the current place (such as a slaver in a slaver\'s hall, a barkeep in a tavern, or a merchant in a shop) without needing encounterRoll.triggered, and likewise when the player turns to someone—only as many as the current busyLevel fits. Otherwise, do not invent out-of-nowhere external arrivals; active NPCs already in the scene, ticking clocks, and people or consequences already on their way in RECENT TURNS or active hooks still advance on their own schedule as your Director initiative setting directs. <npc_add> is ONLY for people physically present in or entering the current location—never emit <npc_add> for people communicating remotely (phone calls, texts, group chats, letters, radio) or merely mentioned in conversation; for a new non-cast NPC actively communicating remotely (never merely mentioned), emit <npc_add presence="remote" ...>.',
     EnsembleWalkOnIntentRule: 'Walk-on direction & intent: Emit <direction to="{handle}"> for active or remote walk-ons in <scene_roster> who should take a beat this turn; use <narrator> ONLY for room ambience, transitions, arrivals, and unscripted background crowd—never cue a cast member\'s reaction, dialogue, or reply inside <narrator>, even under an anonymous label like "the stranger" or "the woman".',
-    EnsemblePacingRule: 'Pacing & responder routing: Match <pacing> to the beat and cap <direction> cast counts accordingly: narrator_only = 0 cast responders (world/walk-on beat); focused_one = 1 cast responder (1-on-1 exchange or single directly engaged character); intimate_deep = 1–2 cast responders (close personal, emotional, or intimate beat); group_banter = 2–3 cast responders (lively multi-character exchange—quiet characters stay quiet); full_group = all present cast responders (reserved for whole-party shocks, reveals, or group-wide actions). Player-addressed rule: Every present or remote cast member the player directly names or addresses MUST receive a <direction> tag.',
+    EnsemblePacingRule: 'Pacing & responder routing: Match <pacing> to the actual scope of the beat rather than defaulting to group_banter. Default to focused_one (1 cast responder) for direct 1-on-1 exchanges, brief player moves, or single-character actions, and intimate_deep (1–2 cast responders) for close personal, emotional, or paired tactical beats; use group_banter (2–3 cast responders) only when multiple characters genuinely have distinct stakes or conflicting impulses in this beat, narrator_only (0 cast responders) for pure world/walk-on beats, and full_group only for whole-party shocks, reveals, or group-wide actions. Check each cast member\'s (spoke last turn) / (quiet: N turns) tag in <scene_roster> so you rotate who steps in instead of repeating the same speakers every turn while leaving quiet present characters forgotten. Player-addressed rule: Every present or remote cast member the player directly names or addresses MUST receive a <direction> tag.',
     RelationshipContinuityRule: 'Relationship continuity: Check <relationships> before writing <direction>. When a bond, active facet (RF#), or milestone (RM#) bears on how a speaker feels or reacts right now (even during practical/tactical scenes), set focus="..." so their true dynamic shapes their tone, and cite the facets and milestones that bear on it in refs="RF#,RM#". Only RF# and RM# codes can be cited; the R# at the start of a pair line cannot. Never copy another character\'s private facet into <situation>, <narrator>, or a different character\'s <direction>.',
     RelationshipsTextTypeError: 'relationshipsText must be a string.',
     EmptyRefs: Object.freeze([]),
@@ -696,7 +696,7 @@ export class Director {
   }
 
   /**
-   * @param {{preRoster: SceneRoster, encounterNpcs: ReadonlyArray<object>, usesEncounterNpcs: boolean, isSolo: boolean, systemPrompt: string, beforeRoster: ReadonlyArray<string>, afterRoster: ReadonlyArray<string>, recentTurnsPlaceholder: string, afterHistory: ReadonlyArray<string>, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, attemptModel: string}} options
+   * @param {{preRoster: SceneRoster, encounterNpcs: ReadonlyArray<object>, usesEncounterNpcs: boolean, isSolo: boolean, castQuietTurnsById?: ReadonlyMap<string, number> | null, systemPrompt: string, beforeRoster: ReadonlyArray<string>, afterRoster: ReadonlyArray<string>, recentTurnsPlaceholder: string, afterHistory: ReadonlyArray<string>, budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, attemptModel: string}} options
    * @returns {Array<string>}
    * @throws {Error}
    */
@@ -705,6 +705,7 @@ export class Director {
     encounterNpcs,
     usesEncounterNpcs,
     isSolo,
+    castQuietTurnsById = null,
     systemPrompt,
     beforeRoster,
     afterRoster,
@@ -727,6 +728,7 @@ export class Director {
       budget,
       usedTokens: usedWithoutRoster,
       isSolo,
+      castQuietTurnsById,
     });
     const mandatoryUserText = [
       ...beforeRoster,
@@ -1447,6 +1449,7 @@ export class Director {
           encounterNpcs,
           usesEncounterNpcs,
           isSolo: true,
+          castQuietTurnsById: null,
           systemPrompt: systemBundle.systemPrompt,
           beforeRoster: soloFixedBefore,
           afterRoster: soloAfterRoster,
@@ -1730,11 +1733,13 @@ export class Director {
         }
 
         const recentTurnsPlaceholder = `${settings.RecentTurnsHeader}${settings.NoneLabel}`;
+        const ensembleCastQuietTurns = SceneRoster.computeCastQuietTurns({ preRoster, recentTurns });
         const ensembleRosterSections = Director.#packSceneRosterBlocks({
           preRoster,
           encounterNpcs,
           usesEncounterNpcs,
           isSolo: false,
+          castQuietTurnsById: ensembleCastQuietTurns,
           systemPrompt: systemBundle.systemPrompt,
           beforeRoster: fixedBeforeHistory,
           afterRoster: ensembleAfterRoster,

@@ -1,5 +1,7 @@
 import { EncounterNpcPresence } from '../store/enums/EncounterNpcPresence.mjs';
+import { SpeakerType } from '../store/enums/SpeakerType.mjs';
 import { TurnMode } from '../store/enums/TurnMode.mjs';
+import { TurnRole } from '../store/enums/TurnRole.mjs';
 import { TurnSize } from '../store/enums/TurnSize.mjs';
 import { CastNameMatcher } from './CastNameMatcher.mjs';
 import { EncounterNpcRoster } from './EncounterNpcRoster.mjs';
@@ -80,6 +82,12 @@ export class SceneRoster {
     CastPrefix: '- [cast | key: ',
     NpcPrefix: '- [npc | handle: ',
     KeyCloseBracket: '] ',
+    AllowedComputeQuietOptionKeys: Object.freeze(['preRoster', 'recentTurns']),
+    AllowedFormatOptionKeys: Object.freeze(['budget', 'usedTokens', 'isSolo', 'castQuietTurnsById']),
+    SpokeLastTurnSuffix: ' (spoke last turn)',
+    QuietOneTurnSuffix: ' (quiet: 1 turn)',
+    QuietTurnsPrefix: ' (quiet: ',
+    QuietTurnsSuffix: ' turns)',
     InputKind: Object.freeze({
       PlayerInScene: 'player_in_scene',
       NarratorDirection: 'narrator_direction',
@@ -169,6 +177,11 @@ export class SceneRoster {
       AllowedKindValue: 'Invalid allowed kind: ',
       PreferNonAbsentBoolean: 'preferNonAbsent must be a boolean.',
       FormatOptionsObject: 'formatForDirector options must be a plain object.',
+      ComputeQuietOptionsObject: 'computeCastQuietTurns options must be a plain object.',
+      UnknownComputeQuietOptionPrefix: 'Unsupported computeCastQuietTurns option: ',
+      RecentTurnsArray: 'recentTurns must be an array.',
+      UnknownFormatOptionPrefix: 'Unsupported formatForDirector option: ',
+      CastQuietTurnsMap: 'castQuietTurnsById must be null or a Map of non-empty string ids to non-negative safe integers.',
       ApplyPlanOptionsObject: 'SceneRoster.applyPlan options must be a plain object.',
       PreRosterInstance: 'preRoster must be a SceneRoster instance.',
       PlanObject: 'plan must be a plain object.',
@@ -310,6 +323,21 @@ export class SceneRoster {
     }
     const prototype = Object.getPrototypeOf(value);
     return prototype === Object.prototype || prototype === null;
+  }
+
+  /**
+   * @param {object} options
+   * @param {ReadonlyArray<string>} allowedKeys
+   * @param {string} errorPrefix
+   * @returns {void}
+   * @throws {TypeError}
+   */
+  static #assertAllowedOptionKeys(options, allowedKeys, errorPrefix) {
+    for (const optionKey of Reflect.ownKeys(options)) {
+      if (typeof optionKey !== SceneRoster.Settings.StringType || !allowedKeys.includes(optionKey)) {
+        throw new TypeError(`${errorPrefix}${String(optionKey)}`);
+      }
+    }
   }
 
   /**
@@ -824,7 +852,97 @@ export class SceneRoster {
   }
 
   /**
-   * @param {{budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number, isSolo?: boolean}} [options]
+   * @param {{preRoster: SceneRoster, recentTurns?: ReadonlyArray<object>}} [options]
+   * @returns {Map<string, number>}
+   * @throws {TypeError}
+   */
+  static computeCastQuietTurns(options = {}) {
+    const settings = SceneRoster.Settings;
+    if (!SceneRoster.#isPlainObject(options)) {
+      throw new TypeError(settings.Errors.ComputeQuietOptionsObject);
+    }
+    SceneRoster.#assertAllowedOptionKeys(
+      options,
+      settings.AllowedComputeQuietOptionKeys,
+      settings.Errors.UnknownComputeQuietOptionPrefix,
+    );
+    const { preRoster, recentTurns = [] } = options;
+    if (!(preRoster instanceof SceneRoster)) {
+      throw new TypeError(settings.Errors.PreRosterInstance);
+    }
+    if (!Array.isArray(recentTurns)) {
+      throw new TypeError(settings.Errors.RecentTurnsArray);
+    }
+
+    const assistantTurns = [];
+    for (let index = recentTurns.length - settings.One; index >= settings.Zero; index -= settings.One) {
+      const turn = recentTurns[index];
+      if (turn !== null && typeof turn === settings.ObjectType && turn.role === TurnRole.Assistant) {
+        assistantTurns.push(turn);
+      }
+    }
+
+    const quietTurnsById = new Map();
+    if (assistantTurns.length === settings.Zero) {
+      return quietTurnsById;
+    }
+
+    const inSceneEntries = [...preRoster.presentEntries, ...preRoster.remoteEntries];
+    for (const entry of inSceneEntries) {
+      if (entry.kind !== SceneRoster.Kind.Cast || entry.isPlayer) {
+        continue;
+      }
+      let quietCount = settings.Zero;
+      let spokeOnNewestTurn = false;
+      for (let turnIndex = settings.Zero; turnIndex < assistantTurns.length; turnIndex += settings.One) {
+        const turn = assistantTurns[turnIndex];
+        const spoke = Array.isArray(turn.beats) && turn.beats.some((beat) => {
+          return (
+            beat !== null &&
+            typeof beat === settings.ObjectType &&
+            beat.speakerType === SpeakerType.Character &&
+            beat.characterId === entry.id
+          );
+        });
+        if (spoke) {
+          if (turnIndex === settings.Zero) {
+            spokeOnNewestTurn = true;
+          }
+          break;
+        }
+        const hasSceneStateAfter =
+          SceneRoster.#isPlainObject(turn.sceneStateAfter) &&
+          (
+            Array.isArray(turn.sceneStateAfter.presentIds) ||
+            Array.isArray(turn.sceneStateAfter.remoteIds)
+          );
+        if (hasSceneStateAfter) {
+          const wasPresent = Array.isArray(turn.sceneStateAfter.presentIds) &&
+            turn.sceneStateAfter.presentIds.includes(entry.id);
+          const wasRemote = Array.isArray(turn.sceneStateAfter.remoteIds) &&
+            turn.sceneStateAfter.remoteIds.includes(entry.id);
+          if (!wasPresent && !wasRemote) {
+            break;
+          }
+        } else if (Array.isArray(turn.witnessIds) && turn.witnessIds.length > settings.Zero) {
+          if (!turn.witnessIds.includes(entry.id)) {
+            break;
+          }
+        }
+        quietCount += settings.One;
+      }
+      if (spokeOnNewestTurn) {
+        quietTurnsById.set(entry.id, settings.Zero);
+      } else if (quietCount > settings.Zero) {
+        quietTurnsById.set(entry.id, quietCount);
+      }
+    }
+
+    return quietTurnsById;
+  }
+
+  /**
+   * @param {{budget: {limitTokens: number | null, estimate: (text: string) => number, fits: (usedTokens: number, text: string) => boolean}, usedTokens?: number, isSolo?: boolean, castQuietTurnsById?: ReadonlyMap<string, number> | null}} [options]
    * @returns {Readonly<{mandatoryText: string, text: string, tokens: number, includedNpcHandles: ReadonlyArray<string>}>}
    * @throws {TypeError | RangeError}
    */
@@ -833,14 +951,36 @@ export class SceneRoster {
     if (!SceneRoster.#isPlainObject(options)) {
       throw new TypeError(settings.Errors.FormatOptionsObject);
     }
+    SceneRoster.#assertAllowedOptionKeys(
+      options,
+      settings.AllowedFormatOptionKeys,
+      settings.Errors.UnknownFormatOptionPrefix,
+    );
     const {
       budget,
       usedTokens = settings.Zero,
       isSolo = false,
+      castQuietTurnsById = null,
     } = options;
     RequestBudget.validateUsage(budget, usedTokens);
     if (typeof isSolo !== settings.BooleanType) {
       throw new TypeError(settings.Errors.IsSoloBoolean);
+    }
+    if (castQuietTurnsById !== null) {
+      if (!(castQuietTurnsById instanceof Map)) {
+        throw new TypeError(settings.Errors.CastQuietTurnsMap);
+      }
+      for (const [castId, quietCount] of castQuietTurnsById.entries()) {
+        if (typeof castId !== settings.StringType || castId.trim().length === settings.Zero) {
+          throw new TypeError(settings.Errors.CastQuietTurnsMap);
+        }
+        if (typeof quietCount !== settings.NumberType) {
+          throw new TypeError(settings.Errors.CastQuietTurnsMap);
+        }
+        if (!Number.isSafeInteger(quietCount) || quietCount < settings.Zero) {
+          throw new RangeError(settings.Errors.CastQuietTurnsMap);
+        }
+      }
     }
 
     /**
@@ -849,7 +989,24 @@ export class SceneRoster {
      */
     const formatCastLine = (entry) => {
       const prefix = entry.isPlayer ? settings.CastPlayerPrefix : settings.CastPrefix;
-      return `${prefix}${entry.key}${settings.KeyCloseBracket}${entry.name}`;
+      let quietSuffix = settings.EmptyText;
+      if (
+        !isSolo &&
+        entry.kind === SceneRoster.Kind.Cast &&
+        !entry.isPlayer &&
+        castQuietTurnsById !== null &&
+        castQuietTurnsById.has(entry.id)
+      ) {
+        const quietCount = castQuietTurnsById.get(entry.id);
+        if (quietCount === settings.Zero) {
+          quietSuffix = settings.SpokeLastTurnSuffix;
+        } else if (quietCount === settings.One) {
+          quietSuffix = settings.QuietOneTurnSuffix;
+        } else {
+          quietSuffix = `${settings.QuietTurnsPrefix}${quietCount}${settings.QuietTurnsSuffix}`;
+        }
+      }
+      return `${prefix}${entry.key}${settings.KeyCloseBracket}${entry.name}${quietSuffix}`;
     };
 
     const presentCastLines = this.#presentEntries

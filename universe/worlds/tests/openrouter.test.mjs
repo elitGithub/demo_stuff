@@ -7148,3 +7148,391 @@ describe('OpenRouterClient prompt caching and cachedTokens telemetry', () => {
     }
   });
 });
+
+const SESSION_ID_SUITE = Object.freeze({
+  Zero: 0,
+  One: 1,
+  Two: 2,
+  ApiKey: 'sk-or-session-id-test',
+  BaseUrl: 'https://openrouter.example/api/v1',
+  Model: 'google/gemini-2.5-flash',
+  ImageModel: 'google/gemini-2.5-flash-image',
+  RoleUser: 'user',
+  UserContent: 'Stay sticky on one provider.',
+  ReplyText: 'Sticky reply.',
+  EmptyText: '',
+  FinishStop: 'stop',
+  FinishLength: 'length',
+  StatusOk: 200,
+  StatusBadRequest: 400,
+  NoRetries: Object.freeze([]),
+  JsonHeaders: Object.freeze({ 'Content-Type': 'application/json' }),
+  SseHeaders: Object.freeze({ 'Content-Type': 'text/event-stream; charset=utf-8' }),
+  SsePrefix: 'data: ',
+  SseDoubleNewline: '\n\n',
+  SseDone: 'data: [DONE]\n\n',
+  SessionIdKey: 'session_id',
+  CampaignId: 'camp-sticky-42',
+  PaddedCampaignId: '  camp-sticky-42  ',
+  ExplicitSessionId: 'custom-session-99',
+  PaddedExplicitSessionId: '  custom-session-99  ',
+  ExpectedDirectorSessionId: 'camp-sticky-42:director',
+  ExpectedMindSessionId: 'camp-sticky-42:mind',
+  ExpectedComposerSessionId: 'camp-sticky-42:composer',
+  MaxTokens: 256,
+  PromptTokens: 120,
+  CompletionTokens: 40,
+  MandatoryReasoningBody: JSON.stringify({
+    error: {
+      message: 'Reasoning is mandatory for this endpoint and cannot be disabled.',
+      code: 400,
+    },
+  }),
+  ImagePrompt: 'A lantern hanging in fog.',
+  ImageMimePng: 'image/png',
+  TinyPngBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z0X8AAAAASUVORK5CYII=',
+  CharA: 'a',
+  MaxLength: 256,
+  OverMaxLength: 257,
+  ExactDerivedCampaignLength: 247,
+  OverDerivedCampaignLength: 248,
+  InvalidTypeValues: Object.freeze([123, true, Object.freeze({}), Object.freeze([])]),
+  InvalidRangeValues: Object.freeze([
+    '',
+    '   ',
+    'bad\nsession',
+    'bad\rsession',
+    'bad\0session',
+    'trailing-newline\n',
+    'trailing-cr\r',
+  ]),
+  InvalidCampaignIds: Object.freeze([
+    'camp\nbad',
+    'camp\rbad',
+    'camp\0bad',
+    'camp-newline\n',
+    'camp-cr\r',
+  ]),
+});
+
+describe('OpenRouterClient session_id sticky routing', () => {
+  it('derives session_id from campaignId and stage, omits it without campaignId, and honors explicit overrides and null opt-out', async () => {
+    const suite = SESSION_ID_SUITE;
+    const capturedPayloads = [];
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      baseUrl: suite.BaseUrl,
+      retryOptions: { delaysMs: suite.NoRetries },
+      fetchImpl: async (url, init) => {
+        const parsed = JSON.parse(init.body);
+        capturedPayloads.push(parsed);
+        if (parsed.stream) {
+          const sseBody = [
+            `${suite.SsePrefix}${JSON.stringify({ choices: [{ delta: { content: suite.ReplyText }, finish_reason: suite.FinishStop }] })}${suite.SseDoubleNewline}`,
+            suite.SseDone,
+          ].join(suite.EmptyText);
+          return new Response(sseBody, { status: suite.StatusOk, headers: suite.SseHeaders });
+        }
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: suite.ReplyText }, finish_reason: suite.FinishStop }],
+          }),
+          { status: suite.StatusOk, headers: suite.JsonHeaders },
+        );
+      },
+    });
+
+    const baseMessages = [{ role: suite.RoleUser, content: suite.UserContent }];
+
+    await client.complete({
+      model: suite.Model,
+      messages: baseMessages,
+      stage: SpendStage.Director,
+      campaignId: suite.PaddedCampaignId,
+    });
+    await client.stream({
+      model: suite.Model,
+      messages: baseMessages,
+      stage: SpendStage.Mind,
+      campaignId: suite.CampaignId,
+    });
+    await client.complete({
+      model: suite.Model,
+      messages: baseMessages,
+      stage: SpendStage.Director,
+      campaignId: null,
+    });
+    await client.stream({
+      model: suite.Model,
+      messages: baseMessages,
+      stage: SpendStage.Mind,
+    });
+    await client.complete({
+      model: suite.Model,
+      messages: baseMessages,
+      stage: SpendStage.Director,
+      campaignId: suite.CampaignId,
+      sessionId: suite.PaddedExplicitSessionId,
+    });
+    await client.stream({
+      model: suite.Model,
+      messages: baseMessages,
+      stage: SpendStage.Mind,
+      campaignId: suite.CampaignId,
+      sessionId: suite.ExplicitSessionId,
+    });
+    await client.complete({
+      model: suite.Model,
+      messages: baseMessages,
+      stage: SpendStage.Director,
+      campaignId: suite.CampaignId,
+      sessionId: null,
+    });
+    await client.stream({
+      model: suite.Model,
+      messages: baseMessages,
+      stage: SpendStage.Mind,
+      campaignId: suite.CampaignId,
+      sessionId: null,
+    });
+
+    const exactLengthSessionId = suite.CharA.repeat(suite.MaxLength);
+    await client.complete({
+      model: suite.Model,
+      messages: baseMessages,
+      stage: SpendStage.Director,
+      sessionId: exactLengthSessionId,
+    });
+    const exactDerivedCampaignId = suite.CharA.repeat(suite.ExactDerivedCampaignLength);
+    await client.complete({
+      model: suite.Model,
+      messages: baseMessages,
+      stage: SpendStage.Director,
+      campaignId: exactDerivedCampaignId,
+    });
+
+    let payloadCursor = suite.Zero;
+    assert.equal(capturedPayloads[payloadCursor].session_id, suite.ExpectedDirectorSessionId);
+    payloadCursor += suite.One;
+    assert.equal(capturedPayloads[payloadCursor].session_id, suite.ExpectedMindSessionId);
+    payloadCursor += suite.One;
+    assert.equal(Object.hasOwn(capturedPayloads[payloadCursor], suite.SessionIdKey), false);
+    payloadCursor += suite.One;
+    assert.equal(Object.hasOwn(capturedPayloads[payloadCursor], suite.SessionIdKey), false);
+    payloadCursor += suite.One;
+    assert.equal(capturedPayloads[payloadCursor].session_id, suite.ExplicitSessionId);
+    payloadCursor += suite.One;
+    assert.equal(capturedPayloads[payloadCursor].session_id, suite.ExplicitSessionId);
+    payloadCursor += suite.One;
+    assert.equal(Object.hasOwn(capturedPayloads[payloadCursor], suite.SessionIdKey), false);
+    payloadCursor += suite.One;
+    assert.equal(Object.hasOwn(capturedPayloads[payloadCursor], suite.SessionIdKey), false);
+    payloadCursor += suite.One;
+    assert.equal(capturedPayloads[payloadCursor].session_id, exactLengthSessionId);
+    payloadCursor += suite.One;
+    assert.equal(
+      capturedPayloads[payloadCursor].session_id,
+      `${exactDerivedCampaignId}${OpenRouterClient.Settings.SessionIdSeparator}${SpendStage.Director}`,
+    );
+  });
+
+  it('rejects invalid explicit and derived session_id values without calling fetch', async () => {
+    const suite = SESSION_ID_SUITE;
+    let fetchCalls = suite.Zero;
+    const client = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      baseUrl: suite.BaseUrl,
+      retryOptions: { delaysMs: suite.NoRetries },
+      fetchImpl: async () => {
+        fetchCalls += suite.One;
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: suite.ReplyText }, finish_reason: suite.FinishStop }],
+          }),
+          { status: suite.StatusOk, headers: suite.JsonHeaders },
+        );
+      },
+    });
+    const baseMessages = [{ role: suite.RoleUser, content: suite.UserContent }];
+
+    for (const invalidTypeValue of suite.InvalidTypeValues) {
+      await assert.rejects(
+        () => client.complete({
+          model: suite.Model,
+          messages: baseMessages,
+          stage: SpendStage.Director,
+          sessionId: invalidTypeValue,
+        }),
+        TypeError,
+      );
+      await assert.rejects(
+        () => client.stream({
+          model: suite.Model,
+          messages: baseMessages,
+          stage: SpendStage.Mind,
+          sessionId: invalidTypeValue,
+        }),
+        TypeError,
+      );
+    }
+
+    const overMaxSessionId = suite.CharA.repeat(suite.OverMaxLength);
+    for (const invalidRangeValue of [...suite.InvalidRangeValues, overMaxSessionId]) {
+      await assert.rejects(
+        () => client.complete({
+          model: suite.Model,
+          messages: baseMessages,
+          stage: SpendStage.Director,
+          sessionId: invalidRangeValue,
+        }),
+        RangeError,
+      );
+      await assert.rejects(
+        () => client.stream({
+          model: suite.Model,
+          messages: baseMessages,
+          stage: SpendStage.Mind,
+          sessionId: invalidRangeValue,
+        }),
+        RangeError,
+      );
+    }
+
+    const overMaxDerivedCampaignId = suite.CharA.repeat(suite.OverDerivedCampaignLength);
+    for (const badCampaignId of [...suite.InvalidCampaignIds, overMaxDerivedCampaignId]) {
+      await assert.rejects(
+        () => client.complete({
+          model: suite.Model,
+          messages: baseMessages,
+          stage: SpendStage.Director,
+          campaignId: badCampaignId,
+        }),
+        RangeError,
+      );
+      await assert.rejects(
+        () => client.stream({
+          model: suite.Model,
+          messages: baseMessages,
+          stage: SpendStage.Director,
+          campaignId: badCampaignId,
+        }),
+        RangeError,
+      );
+    }
+
+    assert.equal(fetchCalls, suite.Zero);
+  });
+
+  it('preserves session_id across complete() reasoning-fallback retry and stream() mandatory-reasoning retry and omits it on generateImage()', async () => {
+    const suite = SESSION_ID_SUITE;
+    const completePayloads = [];
+    let completeAttempt = suite.Zero;
+    const completeClient = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      baseUrl: suite.BaseUrl,
+      retryOptions: { delaysMs: suite.NoRetries },
+      fetchImpl: async (url, init) => {
+        completeAttempt += suite.One;
+        completePayloads.push(JSON.parse(init.body));
+        if (completeAttempt === suite.One) {
+          return new Response(
+            JSON.stringify({
+              choices: [{ message: { content: suite.EmptyText }, finish_reason: suite.FinishLength }],
+              usage: { prompt_tokens: suite.PromptTokens, completion_tokens: suite.CompletionTokens },
+            }),
+            { status: suite.StatusOk, headers: suite.JsonHeaders },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: suite.ReplyText }, finish_reason: suite.FinishStop }],
+            usage: { prompt_tokens: suite.PromptTokens, completion_tokens: suite.CompletionTokens },
+          }),
+          { status: suite.StatusOk, headers: suite.JsonHeaders },
+        );
+      },
+    });
+
+    const fallbackResult = await completeClient.complete({
+      model: suite.Model,
+      messages: [{ role: suite.RoleUser, content: suite.UserContent }],
+      stage: SpendStage.Composer,
+      campaignId: suite.CampaignId,
+      reasoning: ReasoningEffort.Low,
+      maxTokens: suite.MaxTokens,
+    });
+    assert.equal(fallbackResult.reasoningFallback, true);
+    assert.equal(completePayloads.length, suite.Two);
+    assert.equal(completePayloads[suite.Zero].session_id, suite.ExpectedComposerSessionId);
+    assert.equal(completePayloads[suite.One].session_id, suite.ExpectedComposerSessionId);
+
+    const streamPayloads = [];
+    let streamAttempt = suite.Zero;
+    const streamClient = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      baseUrl: suite.BaseUrl,
+      retryOptions: { delaysMs: suite.NoRetries },
+      fetchImpl: async (url, init) => {
+        streamAttempt += suite.One;
+        streamPayloads.push(JSON.parse(init.body));
+        if (streamAttempt === suite.One) {
+          return new Response(suite.MandatoryReasoningBody, {
+            status: suite.StatusBadRequest,
+            headers: suite.JsonHeaders,
+          });
+        }
+        const sseBody = [
+          `${suite.SsePrefix}${JSON.stringify({ choices: [{ delta: { content: suite.ReplyText }, finish_reason: suite.FinishStop }] })}${suite.SseDoubleNewline}`,
+          suite.SseDone,
+        ].join(suite.EmptyText);
+        return new Response(sseBody, { status: suite.StatusOk, headers: suite.SseHeaders });
+      },
+    });
+
+    const streamResult = await streamClient.stream({
+      model: suite.Model,
+      messages: [{ role: suite.RoleUser, content: suite.UserContent }],
+      stage: SpendStage.Mind,
+      campaignId: suite.CampaignId,
+      sessionId: suite.ExplicitSessionId,
+      reasoning: ReasoningEffort.None,
+    });
+    assert.equal(streamResult.text, suite.ReplyText);
+    assert.equal(streamPayloads.length, suite.Two);
+    assert.equal(streamPayloads[suite.Zero].session_id, suite.ExplicitSessionId);
+    assert.equal(streamPayloads[suite.One].session_id, suite.ExplicitSessionId);
+
+    const imagePayloads = [];
+    const imageClient = new OpenRouterClient({
+      apiKeyProvider: () => suite.ApiKey,
+      baseUrl: suite.BaseUrl,
+      retryOptions: { delaysMs: suite.NoRetries },
+      fetchImpl: async (url, init) => {
+        imagePayloads.push(JSON.parse(init.body));
+        return new Response(
+          JSON.stringify({
+            data: [{ b64_json: suite.TinyPngBase64, media_type: suite.ImageMimePng }],
+          }),
+          { status: suite.StatusOk, headers: suite.JsonHeaders },
+        );
+      },
+    });
+
+    await imageClient.generateImage({
+      model: suite.ImageModel,
+      prompt: suite.ImagePrompt,
+      campaignId: suite.CampaignId,
+    });
+    assert.equal(imagePayloads.length, suite.One);
+    assert.equal(Object.hasOwn(imagePayloads[suite.Zero], suite.SessionIdKey), false);
+    await assert.rejects(
+      () => imageClient.generateImage({
+        model: suite.ImageModel,
+        prompt: suite.ImagePrompt,
+        campaignId: suite.CampaignId,
+        sessionId: suite.ExplicitSessionId,
+      }),
+      TypeError,
+    );
+  });
+});

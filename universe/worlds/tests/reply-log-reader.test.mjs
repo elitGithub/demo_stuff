@@ -1351,4 +1351,343 @@ describe('ReplyLogReader', () => {
     const markdownOutput = ReplyLogReader.formatTimeline(timeline, { markdown: true });
     assert.equal(markdownOutput.includes(placeSuite.ExpectedPlaceFragment), true);
   });
+
+  it('formats per-call cache telemetry before think= and via provider while handling zero/invalid promptTokens and legacy nulls', (testContext) => {
+    const cacheCallSuite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      Three: 3,
+      Four: 4,
+      PromptHigh: 2000,
+      CompletionCount: 80,
+      CachedHit: 1500,
+      CacheWriteHit: 250,
+      CachedWithoutPrompt: 120,
+      CachedStringPrompt: 50,
+      StringPromptTokens: '2000',
+      NegativeNumber: -10,
+      RunIdCache: 'run-cache-call',
+      ExpectedFullCell: '2000/80 tok cached=1500 (75%) write=250 think=47 via Sail Research',
+      ExpectedZeroPromptCell: '0/80 tok cached=120',
+      ExpectedZeroValuesCell: '2000/80 tok cached=0 (0%) write=0',
+      ExpectedInfinityPromptCell: 'Infinity/80 tok cached=50',
+      ExpectedStringPromptCell: '2000/80 tok cached=50',
+      ExpectedLegacyCell: '200/60 tok',
+      PercentSign: '%',
+      NanText: 'NaN',
+    });
+
+    const logDir = createTempDir(testContext);
+    writeJsonlFile(path.join(logDir, READER_SUITE.CampaignAlphaFile), [
+      buildCallRecord({
+        timestamp: READER_SUITE.TsAlphaTurn10,
+        runId: cacheCallSuite.RunIdCache,
+        stage: SpendStage.Mind,
+        provider: READER_SUITE.ProviderSailResearch,
+        reasoningTokens: READER_SUITE.ReasoningTokensSailResearch,
+        usage: {
+          promptTokens: cacheCallSuite.PromptHigh,
+          completionTokens: cacheCallSuite.CompletionCount,
+          cachedTokens: cacheCallSuite.CachedHit,
+          cacheWriteTokens: cacheCallSuite.CacheWriteHit,
+          costUsd: READER_SUITE.CostSmall,
+        },
+      }),
+      buildCallRecord({
+        timestamp: READER_SUITE.TsAlphaTurn12,
+        runId: cacheCallSuite.RunIdCache,
+        stage: SpendStage.Director,
+        usage: {
+          promptTokens: cacheCallSuite.Zero,
+          completionTokens: cacheCallSuite.CompletionCount,
+          cachedTokens: cacheCallSuite.CachedWithoutPrompt,
+          cacheWriteTokens: null,
+          costUsd: null,
+        },
+      }),
+      buildCallRecord({
+        timestamp: READER_SUITE.TsAlphaTurn14Call1,
+        runId: cacheCallSuite.RunIdCache,
+        stage: SpendStage.Composer,
+        usage: {
+          promptTokens: cacheCallSuite.PromptHigh,
+          completionTokens: cacheCallSuite.CompletionCount,
+          cachedTokens: cacheCallSuite.Zero,
+          cacheWriteTokens: cacheCallSuite.Zero,
+          costUsd: READER_SUITE.CostSmall,
+        },
+      }),
+      buildCallRecord({
+        timestamp: READER_SUITE.TsAlphaTurn14Call2,
+        runId: cacheCallSuite.RunIdCache,
+        stage: SpendStage.Scribe,
+        usage: {
+          promptTokens: READER_SUITE.PromptTokens,
+          completionTokens: READER_SUITE.CompletionTokens,
+          cachedTokens: null,
+          cacheWriteTokens: null,
+          costUsd: READER_SUITE.CostSmall,
+        },
+      }),
+    ]);
+
+    const timeline = new ReplyLogReader({ logDir }).queryCampaign(READER_SUITE.CampaignAlphaId);
+    const plain = ReplyLogReader.formatTimeline(timeline);
+    assert.equal(plain.includes(cacheCallSuite.ExpectedFullCell), true);
+    assert.equal(plain.includes(cacheCallSuite.ExpectedZeroPromptCell), true);
+    assert.equal(plain.includes(cacheCallSuite.ExpectedZeroValuesCell), true);
+    assert.equal(plain.includes(cacheCallSuite.NanText), false);
+
+    const markdown = ReplyLogReader.formatTimeline(timeline, { markdown: true });
+    const rows = parseMarkdownCallRows(markdown);
+    assert.equal(rows.length, cacheCallSuite.Four);
+    for (const row of rows) {
+      assert.equal(row.length, READER_SUITE.ExpectedMarkdownCellCount);
+    }
+    assert.equal(rows[cacheCallSuite.Zero][cacheCallSuite.Three], cacheCallSuite.ExpectedFullCell);
+    assert.equal(rows[cacheCallSuite.One][cacheCallSuite.Three], cacheCallSuite.ExpectedZeroPromptCell);
+    assert.equal(rows[cacheCallSuite.One][cacheCallSuite.Three].includes(cacheCallSuite.PercentSign), false);
+    assert.equal(rows[cacheCallSuite.Two][cacheCallSuite.Three], cacheCallSuite.ExpectedZeroValuesCell);
+    assert.equal(rows[cacheCallSuite.Three][cacheCallSuite.Three], cacheCallSuite.ExpectedLegacyCell);
+
+    const edgeTimeline = {
+      campaign: null,
+      entries: [
+        {
+          runId: cacheCallSuite.RunIdCache,
+          turnSeq: null,
+          timestamp: READER_SUITE.TsAlphaTurn10,
+          turn: null,
+          calls: [
+            buildCallRecord({
+              usage: {
+                promptTokens: Number.POSITIVE_INFINITY,
+                completionTokens: cacheCallSuite.CompletionCount,
+                cachedTokens: cacheCallSuite.CachedStringPrompt,
+                cacheWriteTokens: cacheCallSuite.NegativeNumber,
+              },
+            }),
+            buildCallRecord({
+              usage: {
+                promptTokens: cacheCallSuite.StringPromptTokens,
+                completionTokens: cacheCallSuite.CompletionCount,
+                cachedTokens: cacheCallSuite.CachedStringPrompt,
+                cacheWriteTokens: Number.NaN,
+              },
+            }),
+            buildCallRecord({
+              usage: [],
+            }),
+          ],
+        },
+      ],
+    };
+    const edgeRows = parseMarkdownCallRows(ReplyLogReader.formatTimeline(edgeTimeline, { markdown: true }));
+    assert.equal(edgeRows.length, cacheCallSuite.Three);
+    assert.equal(edgeRows[cacheCallSuite.Zero][cacheCallSuite.Three], cacheCallSuite.ExpectedInfinityPromptCell);
+    assert.equal(edgeRows[cacheCallSuite.One][cacheCallSuite.Three], cacheCallSuite.ExpectedStringPromptCell);
+    assert.equal(edgeRows[cacheCallSuite.Two][cacheCallSuite.Three], ReplyLogReader.Settings.TokensUnavailable);
+    assert.equal(edgeRows[cacheCallSuite.Zero][cacheCallSuite.Three].includes(cacheCallSuite.PercentSign), false);
+    assert.equal(edgeRows[cacheCallSuite.One][cacheCallSuite.Three].includes(cacheCallSuite.PercentSign), false);
+  });
+
+  it('aggregates campaign cache telemetry with measuredPromptTokens denominator and formats Cache column cleanly', (testContext) => {
+    const campaignCacheSuite = Object.freeze({
+      Zero: 0,
+      One: 1,
+      Two: 2,
+      Three: 3,
+      Six: 6,
+      Seven: 7,
+      ExpectedCampaignColumns: 9,
+      LegacyPromptTokens: 10000,
+      MeasuredPromptOne: 2000,
+      MeasuredPromptTwo: 1000,
+      CachedOne: 1500,
+      CachedTwo: 900,
+      WriteOne: 250,
+      WriteOnlyPrompt: 500,
+      WriteOnlyTokens: 400,
+      ExpectedMixedTotalPrompt: 13000,
+      ExpectedMixedMeasuredPrompt: 3000,
+      ExpectedMixedCached: 2400,
+      ExpectedMixedWrite: 250,
+      ExpectedMixedCacheCell: '2400/3000 (80%) w=250',
+      ExpectedWriteOnlyCacheCell: '0 w=400',
+      ExpectedNoWriteCacheCell: '600/1000 (60%)',
+      NoWriteCached: 600,
+      NoWriteMeasured: 1000,
+      NoWriteCampaignId: 'camp-nowrite-4444',
+      NoWriteShortId: 'campnowr',
+      NoWriteTitle: 'Steady Cache',
+      BrokenRawShortId: 'rawbad01',
+      BrokenRawTitle: 'Raw Bad Telemetry',
+      MalformedStringValue: 'not-a-number',
+      NegativeValue: -20,
+      ExpectedBrokenCacheCell: '0',
+      MarkdownHeaderSnippet: '| Cost | Cache | Size |',
+      NanText: 'NaN',
+    });
+
+    const logDir = createTempDir(testContext);
+    writeJsonlFile(path.join(logDir, READER_SUITE.CampaignAlphaFile), [
+      buildCallRecord({
+        timestamp: READER_SUITE.TsAlphaTurn10,
+        usage: {
+          promptTokens: campaignCacheSuite.LegacyPromptTokens,
+          completionTokens: READER_SUITE.CompletionTokens,
+          costUsd: READER_SUITE.CostSmall,
+        },
+      }),
+      buildCallRecord({
+        timestamp: READER_SUITE.TsAlphaTurn12,
+        usage: {
+          promptTokens: campaignCacheSuite.MeasuredPromptOne,
+          completionTokens: READER_SUITE.CompletionTokens,
+          cachedTokens: campaignCacheSuite.CachedOne,
+          cacheWriteTokens: campaignCacheSuite.WriteOne,
+          costUsd: READER_SUITE.CostSmall,
+        },
+      }),
+      buildCallRecord({
+        timestamp: READER_SUITE.TsAlphaTurn14Call1,
+        usage: {
+          promptTokens: campaignCacheSuite.MeasuredPromptTwo,
+          completionTokens: READER_SUITE.CompletionTokens,
+          cachedTokens: campaignCacheSuite.CachedTwo,
+          cacheWriteTokens: null,
+          costUsd: READER_SUITE.CostSmall,
+        },
+      }),
+      buildCallRecord({
+        timestamp: READER_SUITE.TsAlphaTurn14Call2,
+        usage: [],
+      }),
+    ]);
+    writeJsonlFile(path.join(logDir, READER_SUITE.CampaignBetaFile), [
+      buildCallRecord({
+        timestamp: READER_SUITE.TsBetaTurn,
+        campaignId: READER_SUITE.CampaignBetaId,
+        campaignTitle: READER_SUITE.CampaignBetaTitle,
+        usage: {
+          promptTokens: campaignCacheSuite.LegacyPromptTokens,
+          completionTokens: READER_SUITE.CompletionTokens,
+          costUsd: READER_SUITE.CostSmall,
+        },
+      }),
+    ]);
+    writeJsonlFile(path.join(logDir, READER_SUITE.CampaignGammaFile), [
+      buildCallRecord({
+        timestamp: READER_SUITE.TsGammaTurn,
+        campaignId: READER_SUITE.CampaignGammaId,
+        campaignTitle: READER_SUITE.CampaignGammaTitle,
+        usage: {
+          promptTokens: campaignCacheSuite.WriteOnlyPrompt,
+          completionTokens: READER_SUITE.CompletionTokens,
+          cachedTokens: null,
+          cacheWriteTokens: campaignCacheSuite.WriteOnlyTokens,
+          costUsd: READER_SUITE.CostSmall,
+        },
+      }),
+    ]);
+
+    const reader = new ReplyLogReader({ logDir });
+    const listResult = reader.listCampaigns();
+    assert.equal(listResult.campaigns.length, campaignCacheSuite.Three);
+
+    const betaSummary = listResult.campaigns[campaignCacheSuite.Zero];
+    const alphaSummary = listResult.campaigns[campaignCacheSuite.One];
+    const gammaSummary = listResult.campaigns[campaignCacheSuite.Two];
+
+    assert.equal(betaSummary.campaignId, READER_SUITE.CampaignBetaId);
+    assert.equal(betaSummary.totalPromptTokens, campaignCacheSuite.LegacyPromptTokens);
+    assert.equal(betaSummary.measuredPromptTokens, campaignCacheSuite.Zero);
+    assert.equal(betaSummary.totalCachedTokens, campaignCacheSuite.Zero);
+    assert.equal(betaSummary.totalCacheWriteTokens, campaignCacheSuite.Zero);
+    assert.equal(betaSummary.hasCacheTelemetry, false);
+
+    assert.equal(alphaSummary.campaignId, READER_SUITE.CampaignAlphaId);
+    assert.equal(alphaSummary.totalPromptTokens, campaignCacheSuite.ExpectedMixedTotalPrompt);
+    assert.equal(alphaSummary.measuredPromptTokens, campaignCacheSuite.ExpectedMixedMeasuredPrompt);
+    assert.equal(alphaSummary.totalCachedTokens, campaignCacheSuite.ExpectedMixedCached);
+    assert.equal(alphaSummary.totalCacheWriteTokens, campaignCacheSuite.ExpectedMixedWrite);
+    assert.equal(alphaSummary.hasCacheTelemetry, true);
+
+    assert.equal(gammaSummary.campaignId, READER_SUITE.CampaignGammaId);
+    assert.equal(gammaSummary.totalPromptTokens, campaignCacheSuite.WriteOnlyPrompt);
+    assert.equal(gammaSummary.measuredPromptTokens, campaignCacheSuite.Zero);
+    assert.equal(gammaSummary.totalCachedTokens, campaignCacheSuite.Zero);
+    assert.equal(gammaSummary.totalCacheWriteTokens, campaignCacheSuite.WriteOnlyTokens);
+    assert.equal(gammaSummary.hasCacheTelemetry, true);
+
+    const plainTable = ReplyLogReader.formatCampaignList(listResult);
+    assert.equal(plainTable.includes(ReplyLogReader.Settings.Columns.Cache), true);
+    assert.equal(plainTable.includes(campaignCacheSuite.ExpectedMixedCacheCell), true);
+    assert.equal(plainTable.includes(campaignCacheSuite.ExpectedWriteOnlyCacheCell), true);
+    assert.equal(plainTable.includes(campaignCacheSuite.NanText), false);
+
+    const mdTable = ReplyLogReader.formatCampaignList(listResult, { markdown: true });
+    assert.equal(mdTable.includes(campaignCacheSuite.MarkdownHeaderSnippet), true);
+    const mdLines = mdTable.split(READER_SUITE.Newline);
+    const settings = ReplyLogReader.Settings;
+    const dataRows = mdLines.slice(campaignCacheSuite.Two).map((line) => line
+      .slice(settings.MarkdownRowPrefix.length, -settings.MarkdownRowSuffix.length)
+      .split(settings.MarkdownCellSeparator));
+    assert.equal(dataRows.length, campaignCacheSuite.Three);
+    for (const row of dataRows) {
+      assert.equal(row.length, campaignCacheSuite.ExpectedCampaignColumns);
+    }
+    assert.equal(dataRows[campaignCacheSuite.Zero][campaignCacheSuite.Six], settings.Dash);
+    assert.equal(dataRows[campaignCacheSuite.One][campaignCacheSuite.Six], campaignCacheSuite.ExpectedMixedCacheCell);
+    assert.equal(dataRows[campaignCacheSuite.Two][campaignCacheSuite.Six], campaignCacheSuite.ExpectedWriteOnlyCacheCell);
+
+    const rawCampaignArray = [
+      {
+        campaignId: campaignCacheSuite.NoWriteCampaignId,
+        shortId: campaignCacheSuite.NoWriteShortId,
+        title: campaignCacheSuite.NoWriteTitle,
+        turnsCount: campaignCacheSuite.One,
+        callsCount: campaignCacheSuite.Two,
+        errorsCount: campaignCacheSuite.Zero,
+        totalCostUsd: READER_SUITE.CostSmall,
+        measuredPromptTokens: campaignCacheSuite.NoWriteMeasured,
+        totalCachedTokens: campaignCacheSuite.NoWriteCached,
+        totalCacheWriteTokens: campaignCacheSuite.Zero,
+        hasCacheTelemetry: true,
+        totalBytes: campaignCacheSuite.Zero,
+        backupFileCount: campaignCacheSuite.Zero,
+        lastTimestamp: READER_SUITE.TsAlphaTurn10,
+      },
+      {
+        shortId: campaignCacheSuite.BrokenRawShortId,
+        title: campaignCacheSuite.BrokenRawTitle,
+        hasCacheTelemetry: true,
+        totalCachedTokens: Number.NaN,
+        measuredPromptTokens: Number.POSITIVE_INFINITY,
+        totalCacheWriteTokens: campaignCacheSuite.NegativeValue,
+      },
+      {
+        shortId: campaignCacheSuite.BrokenRawShortId,
+        title: campaignCacheSuite.BrokenRawTitle,
+        hasCacheTelemetry: true,
+        totalCachedTokens: campaignCacheSuite.MalformedStringValue,
+        measuredPromptTokens: null,
+      },
+      {
+        shortId: campaignCacheSuite.BrokenRawShortId,
+        title: campaignCacheSuite.BrokenRawTitle,
+      },
+    ];
+    const rawMd = ReplyLogReader.formatCampaignList(rawCampaignArray, { markdown: true });
+    assert.equal(rawMd.includes(campaignCacheSuite.NanText), false);
+    const rawRows = rawMd.split(READER_SUITE.Newline).slice(campaignCacheSuite.Two).map((line) => line
+      .slice(settings.MarkdownRowPrefix.length, -settings.MarkdownRowSuffix.length)
+      .split(settings.MarkdownCellSeparator));
+    assert.equal(rawRows[campaignCacheSuite.Zero][campaignCacheSuite.Six], campaignCacheSuite.ExpectedNoWriteCacheCell);
+    assert.equal(rawRows[campaignCacheSuite.One][campaignCacheSuite.Six], campaignCacheSuite.ExpectedBrokenCacheCell);
+    assert.equal(rawRows[campaignCacheSuite.Two][campaignCacheSuite.Six], campaignCacheSuite.ExpectedBrokenCacheCell);
+    assert.equal(rawRows[campaignCacheSuite.Three][campaignCacheSuite.Six], settings.Dash);
+    assert.equal(rawRows[campaignCacheSuite.Zero][campaignCacheSuite.Seven].length > campaignCacheSuite.Zero, true);
+  });
 });

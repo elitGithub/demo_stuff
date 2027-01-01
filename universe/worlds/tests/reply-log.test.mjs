@@ -1030,6 +1030,8 @@ describe('ReplyLogReader multimodal requestMessages formatting', () => {
       Zero: 0,
       One: 1,
       Two: 2,
+      ExpectedCampaignCacheSummary: '3200/4000 (80%) w=400',
+      ExpectedCallCacheSummary: '4000/120 tok cached=3200 (80%) write=400',
     });
     const logDir = path.join(createTempDir(testContext), cacheUsageSuite.LogDirName);
     const replyLog = new ReplyLog({ logDir });
@@ -1076,5 +1078,23 @@ describe('ReplyLogReader multimodal requestMessages formatting', () => {
     assert.equal(records[cacheUsageSuite.Zero].usage.cacheWriteTokens, cacheUsageSuite.CacheWriteTokens);
     assert.equal(records[cacheUsageSuite.One].usage.cachedTokens, null);
     assert.equal(records[cacheUsageSuite.One].usage.cacheWriteTokens, null);
+
+    const reader = new ReplyLogReader({ logDir });
+    const listResult = reader.listCampaigns();
+    assert.equal(listResult.campaigns.length, cacheUsageSuite.One);
+    const summary = listResult.campaigns[cacheUsageSuite.Zero];
+    assert.equal(summary.totalPromptTokens, cacheUsageSuite.PromptTokens * cacheUsageSuite.Two);
+    assert.equal(summary.measuredPromptTokens, cacheUsageSuite.PromptTokens);
+    assert.equal(summary.totalCachedTokens, cacheUsageSuite.CachedTokens);
+    assert.equal(summary.totalCacheWriteTokens, cacheUsageSuite.CacheWriteTokens);
+    assert.equal(summary.hasCacheTelemetry, true);
+
+    const listFormatted = ReplyLogReader.formatCampaignList(listResult);
+    assert.equal(listFormatted.includes(ReplyLogReader.Settings.Columns.Cache), true);
+    assert.equal(listFormatted.includes(cacheUsageSuite.ExpectedCampaignCacheSummary), true);
+
+    const timeline = reader.queryCampaign(cacheUsageSuite.CampaignId);
+    const timelineFormatted = ReplyLogReader.formatTimeline(timeline);
+    assert.equal(timelineFormatted.includes(cacheUsageSuite.ExpectedCallCacheSummary), true);
   });
 });

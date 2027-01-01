@@ -48,6 +48,12 @@ export class ReplyLogReader {
     SamplingUnavailable: 'sampling=-',
     TokensUnavailable: 'tok=-',
     TokensUnit: ' tok',
+    CachedTokensPrefix: ' cached=',
+    CacheWriteTokensPrefix: ' write=',
+    CachePercentOpen: ' (',
+    CachePercentClose: '%)',
+    PercentMultiplier: 100,
+    CacheWriteSummaryPrefix: ' w=',
     ThinkingTokensPrefix: ' think=',
     ProviderPrefix: ' via ',
     DurationUnit: 'ms',
@@ -170,6 +176,7 @@ export class ReplyLogReader {
       Calls: 'Calls',
       Errors: 'Errors',
       Cost: 'Cost',
+      Cache: 'Cache',
       Size: 'Size',
       LastActivity: 'Last Activity',
       Stage: 'Stage',
@@ -270,7 +277,7 @@ export class ReplyLogReader {
 
   /**
    * @param {{includeBackups?: boolean}} [options]
-   * @returns {Readonly<{campaigns: readonly Readonly<{campaignId: string | null, shortId: string, title: string | null, turnsCount: number, callsCount: number, errorsCount: number, totalCostUsd: number, firstTimestamp: string | null, lastTimestamp: string | null, activeFiles: readonly string[], backupFileCount: number, totalBytes: number}>[], corruptLineCount: number}>}
+   * @returns {Readonly<{campaigns: readonly Readonly<{campaignId: string | null, shortId: string, title: string | null, turnsCount: number, callsCount: number, errorsCount: number, totalCostUsd: number, totalPromptTokens: number, measuredPromptTokens: number, totalCachedTokens: number, totalCacheWriteTokens: number, hasCacheTelemetry: boolean, firstTimestamp: string | null, lastTimestamp: string | null, activeFiles: readonly string[], backupFileCount: number, totalBytes: number}>[], corruptLineCount: number}>}
    * @throws {TypeError | Error}
    */
   listCampaigns(options = {}) {
@@ -578,6 +585,7 @@ export class ReplyLogReader {
       settings.Columns.Calls,
       settings.Columns.Errors,
       settings.Columns.Cost,
+      settings.Columns.Cache,
       settings.Columns.Size,
       settings.Columns.LastActivity,
     ];
@@ -599,6 +607,24 @@ export class ReplyLogReader {
         formattedSize = `${(rawByteCount / settings.Megabyte).toFixed(settings.SizeFractionDigits)}${settings.MegabytesUnit}`;
       }
       const sizeText = `${formattedSize}${backupSuffix}`;
+      let cacheCell = settings.Dash;
+      if (campaign.hasCacheTelemetry === true) {
+        const safeCached = ReplyLogReader.#isNonNegativeFiniteNumber(campaign.totalCachedTokens)
+          ? campaign.totalCachedTokens
+          : settings.Zero;
+        const safeMeasured = ReplyLogReader.#isNonNegativeFiniteNumber(campaign.measuredPromptTokens)
+          ? campaign.measuredPromptTokens
+          : settings.Zero;
+        const safeWrite = ReplyLogReader.#isNonNegativeFiniteNumber(campaign.totalCacheWriteTokens)
+          ? campaign.totalCacheWriteTokens
+          : settings.Zero;
+        const baseCache = safeMeasured > settings.Zero
+          ? `${safeCached}${settings.Slash}${safeMeasured}${settings.CachePercentOpen}${Math.round((safeCached / safeMeasured) * settings.PercentMultiplier)}${settings.CachePercentClose}`
+          : String(safeCached);
+        cacheCell = safeWrite > settings.Zero
+          ? `${baseCache}${settings.CacheWriteSummaryPrefix}${safeWrite}`
+          : baseCache;
+      }
       return [
         String(campaign.shortId ?? settings.Dash),
         titleText,
@@ -606,6 +632,7 @@ export class ReplyLogReader {
         String(campaign.callsCount ?? settings.Zero),
         String(campaign.errorsCount ?? settings.Zero),
         ReplyLogReader.#formatUsd(campaign.totalCostUsd ?? settings.Zero),
+        cacheCell,
         sizeText,
         String(campaign.lastTimestamp ?? settings.Dash),
       ];
@@ -1109,7 +1136,7 @@ export class ReplyLogReader {
 
   /**
    * @param {{includeBackups: boolean}} options
-   * @returns {Readonly<{campaigns: readonly Readonly<Record<string, unknown>>[], recordsByCampaign: Map<string | null, {record: Readonly<Record<string, unknown>>, readOrder: number}[]>, slugsByCampaign: Map<string | null, string[]>, corruptLineCount: number}>}
+   * @returns {Readonly<{campaigns: readonly Readonly<{campaignId: string | null, shortId: string, title: string | null, turnsCount: number, callsCount: number, errorsCount: number, totalCostUsd: number, totalPromptTokens: number, measuredPromptTokens: number, totalCachedTokens: number, totalCacheWriteTokens: number, hasCacheTelemetry: boolean, firstTimestamp: string | null, lastTimestamp: string | null, activeFiles: readonly string[], backupFileCount: number, totalBytes: number}>[], recordsByCampaign: Map<string | null, {record: Readonly<Record<string, unknown>>, readOrder: number}[]>, slugsByCampaign: Map<string | null, string[]>, corruptLineCount: number}>}
    * @throws {Error}
    */
   #indexCampaigns({ includeBackups }) {
@@ -1281,6 +1308,11 @@ export class ReplyLogReader {
       let callsCount = settings.Zero;
       let errorsCount = settings.Zero;
       let totalCostUsd = settings.Zero;
+      let totalPromptTokens = settings.Zero;
+      let measuredPromptTokens = settings.Zero;
+      let totalCachedTokens = settings.Zero;
+      let totalCacheWriteTokens = settings.Zero;
+      let hasCacheTelemetry = false;
       let firstTimestamp = null;
       let lastTimestamp = null;
 
@@ -1311,10 +1343,27 @@ export class ReplyLogReader {
           if (
             record.usage !== null
             && typeof record.usage === settings.TypeNames.Object
-            && typeof record.usage.costUsd === settings.TypeNames.Number
-            && Number.isFinite(record.usage.costUsd)
+            && !Array.isArray(record.usage)
           ) {
-            totalCostUsd += record.usage.costUsd;
+            if (
+              typeof record.usage.costUsd === settings.TypeNames.Number
+              && Number.isFinite(record.usage.costUsd)
+            ) {
+              totalCostUsd += record.usage.costUsd;
+            }
+            const validPrompt = ReplyLogReader.#isNonNegativeFiniteNumber(record.usage.promptTokens)
+              ? record.usage.promptTokens
+              : settings.Zero;
+            totalPromptTokens += validPrompt;
+            if (ReplyLogReader.#isNonNegativeFiniteNumber(record.usage.cachedTokens)) {
+              totalCachedTokens += record.usage.cachedTokens;
+              measuredPromptTokens += validPrompt;
+              hasCacheTelemetry = true;
+            }
+            if (ReplyLogReader.#isNonNegativeFiniteNumber(record.usage.cacheWriteTokens)) {
+              totalCacheWriteTokens += record.usage.cacheWriteTokens;
+              hasCacheTelemetry = true;
+            }
           }
         }
       }
@@ -1366,6 +1415,11 @@ export class ReplyLogReader {
         callsCount,
         errorsCount,
         totalCostUsd,
+        totalPromptTokens,
+        measuredPromptTokens,
+        totalCachedTokens,
+        totalCacheWriteTokens,
+        hasCacheTelemetry,
         firstTimestamp,
         lastTimestamp,
         activeFiles: Object.freeze(activeFiles),
@@ -1640,8 +1694,27 @@ export class ReplyLogReader {
 
     let tokensCell = settings.TokensUnavailable;
     let costCell = settings.Dash;
-    if (call.usage !== null && typeof call.usage === settings.TypeNames.Object) {
+    if (
+      call.usage !== null
+      && typeof call.usage === settings.TypeNames.Object
+      && !Array.isArray(call.usage)
+    ) {
       tokensCell = `${call.usage.promptTokens ?? settings.Dash}${settings.Slash}${call.usage.completionTokens ?? settings.Dash}${settings.TokensUnit}`;
+      const validPrompt =
+        ReplyLogReader.#isNonNegativeFiniteNumber(call.usage.promptTokens)
+        && call.usage.promptTokens > settings.Zero
+          ? call.usage.promptTokens
+          : settings.Zero;
+      if (ReplyLogReader.#isNonNegativeFiniteNumber(call.usage.cachedTokens)) {
+        if (validPrompt > settings.Zero) {
+          tokensCell = `${tokensCell}${settings.CachedTokensPrefix}${call.usage.cachedTokens}${settings.CachePercentOpen}${Math.round((call.usage.cachedTokens / validPrompt) * settings.PercentMultiplier)}${settings.CachePercentClose}`;
+        } else {
+          tokensCell = `${tokensCell}${settings.CachedTokensPrefix}${call.usage.cachedTokens}`;
+        }
+      }
+      if (ReplyLogReader.#isNonNegativeFiniteNumber(call.usage.cacheWriteTokens)) {
+        tokensCell = `${tokensCell}${settings.CacheWriteTokensPrefix}${call.usage.cacheWriteTokens}`;
+      }
       if (typeof call.usage.costUsd === settings.TypeNames.Number && Number.isFinite(call.usage.costUsd)) {
         costCell = ReplyLogReader.#formatUsd(call.usage.costUsd);
       }
@@ -1742,6 +1815,18 @@ export class ReplyLogReader {
       }
       lines.push(`${settings.CorruptNoticePrefix}${corruptLineCount}${settings.CorruptNoticeSuffix}`);
     }
+  }
+
+  /**
+   * @param {unknown} value
+   * @returns {boolean}
+   */
+  static #isNonNegativeFiniteNumber(value) {
+    return (
+      typeof value === ReplyLogReader.Settings.TypeNames.Number
+      && Number.isFinite(value)
+      && value >= ReplyLogReader.Settings.Zero
+    );
   }
 
   static {

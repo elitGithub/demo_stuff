@@ -2,7 +2,7 @@
 
 **Date:** 2027-01-01
 **Ledger:** `RP #45` (`docs/RP-TUNING-LEDGER.md`, `docs/MAJOR-TASKS-LEDGER.md`), `GF-42` (`docs/GAMEPLAY-FINDINGS-LEDGER.md`)
-**Status:** Draft 2 — approved by operator 2027-01-01; implementation plan drafted (`docs/superpowers/plans/2027-01-01-pacing-restraint-and-cache-refinements.md`).
+**Status:** Draft 2 — approved by operator 2027-01-01; **Task 1 Done** (`751b63a`), **Task 2 Commit-ready** (`docs/superpowers/plans/2027-01-01-pacing-restraint-and-cache-refinements.md`).
 
 ---
 

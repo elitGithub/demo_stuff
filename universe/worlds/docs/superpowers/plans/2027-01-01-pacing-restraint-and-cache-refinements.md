@@ -3,7 +3,7 @@
 **Date:** 2027-01-01
 **Spec:** [2027-01-01-pacing-restraint-and-cache-refinements-design.md](file:///var/www/demo_stuff/universe/worlds/docs/superpowers/specs/2027-01-01-pacing-restraint-and-cache-refinements-design.md) (Draft 2 — approved 2027-01-01)
 **Ledgers:** `RP #45` (`docs/RP-TUNING-LEDGER.md`, `docs/MAJOR-TASKS-LEDGER.md`), `GF-42` (`docs/GAMEPLAY-FINDINGS-LEDGER.md`)
-**Status:** Approved by operator 2027-01-01 — **Task 1 Commit-ready** (`0H / 0M / 1L / 1N / 0 CL`, `audit-js-diff.mjs` 0 hits across 8 files, `775/775` targeted tests pass); awaiting operator commit before Task 2.
+**Status:** Approved by operator 2027-01-01 — **Task 1 Done** (`751b63a`); **Task 2 Commit-ready** (Fix Round 1 scoped re-review clean `0H / 0M / 0L / 0N / 0 CL`, `audit-js-diff.mjs` 0 hits across 5 files, `170/170` targeted tests pass). **RP #45 All 2 Tasks Complete.**
 
 ---
 
